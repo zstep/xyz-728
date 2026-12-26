@@ -3,6 +3,14 @@ import CoreMedia
 import CoreVideo
 import UIKit
 
+// The fixture is a separate app bundle. It supplies the renderer's production
+// localization boundary without linking the full Runner plugin graph.
+enum AppLocalizer {
+  static func string(_ key: String) -> String {
+    Bundle.main.localizedString(forKey: key, value: key, table: nil)
+  }
+}
+
 // Same signature as the real app's navigation bridge. The fixture records
 // requests only: no chat, agent, phone operation or approval is executed.
 enum SystemEntries {
