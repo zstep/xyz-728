@@ -65,17 +65,15 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   compile:
-    if: github.ref == 'refs/heads/prod'
     needs: resolve
-    if: ${{ inputs.aot_run_id == '' }}
+    if: ${{ github.ref == 'refs/heads/prod' && inputs.aot_run_id == '' }}
     uses: ./.github/workflows/ohos-compile.yml
     with:
       source_sha: ${{ needs.resolve.outputs.sha }}
 
   package:
-    if: github.ref == 'refs/heads/prod'
     needs: [resolve, compile]
-    if: ${{ always() && needs.resolve.result == 'success' && (needs.compile.result == 'success' || needs.compile.result == 'skipped') }}
+    if: ${{ always() && github.ref == 'refs/heads/prod' && needs.resolve.result == 'success' && (needs.compile.result == 'success' || needs.compile.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

@@ -209,6 +209,7 @@ OpenAI 官方登录（`openai-siwc`）由 `app/assets/engine/auth/siwc/provider.
 | 功能垂线 | UI 入口 | State / 核心逻辑 | Client / Bridge / 原生 / 云端 | 关键契约 / 生成脚本 | 最小验证命令 |
 |---|---|---|---|---|---|
 | **外壳、三模式与深链** | `app/lib/ui/shell/root_gate.dart`、`app/lib/ui/shell/home_shell.dart`、`app/lib/ui/modes/mode_switch.dart`、`app/lib/ui/features/feature_catalog.dart`、`app/lib/ui/settings/slim_mode_section.dart`、`app/lib/ui/onboarding/slim_step.dart` | `app/lib/main.dart`、`app/lib/app.dart`、`app/lib/state/app_mode_state.dart`、`app/lib/state/ui_mode_state.dart`、`app/lib/state/slim_mode_state.dart`、`app/lib/links/page_links.dart`、`app/lib/ui_config/` | `dsh/app`、`dsh/links`、`dsh/shortcuts` | 新页用 `AppPage`；守 `app/test/arch/import_direction_test.dart` 与 `app/test/ui_config/schema_sync_test.dart` | `(cd app && flutter test test/arch/ test/ui_config/schema_sync_test.dart)` |
+| **鹏宝 AI 账号与文本聊天** | `app/lib/ui/account/account_page.dart` → `app/lib/pengbao/pengbao_page.dart` | `app/lib/pengbao/pengbao_service.dart`、`app/lib/secrets/secure_storage.dart` | 鹏宝 HTTPS 账号、模型目录与聊天完成接口 | 凭据限定在鹏宝主站，禁用 HTTP 重定向。鸿蒙走现有 HUKS 通道 | `(cd app && flutter test test/pengbao/)` |
 | **对话页与流式渲染** | `app/lib/ui/chat/chat_screen.dart`、`app/lib/ui/chat/chat_list.dart`、`app/lib/ui/chat/chat_rows.dart`、`app/lib/ui/chat/chat_rows_cache.dart`、`app/lib/ui/chat/render/` | `app/lib/state/chat_state.dart`、`app/lib/state/reply_versions_state.dart`、`app/lib/state/cot_translation_state.dart` | `packages/dsh_client/lib/src/session_api.dart`、`packages/dsh_client/lib/src/messages_api.dart`、`packages/dsh_client/lib/src/transcript.dart`、`packages/dsh_client/lib/src/mux.dart` | 守 §2.3 流式性能契约；改行模型必跑 chat 行缓存与几何回归 | `(cd app && flutter test test/chat/chat_rows_test.dart test/chat/chat_rows_cache_test.dart test/chat/stream_geometry_test.dart)` |
 | **会话列表、搜索与安全删除** | `app/lib/ui/shell/sessions_drawer.dart`、`app/lib/ui/shell/session_search_page.dart`、`app/lib/ui/session/`、`app/lib/ui/replay/` | `app/lib/state/sessions_state.dart`、`app/lib/state/session_deletion_state.dart`、`app/lib/state/session_export.dart`、`app/lib/state/session_search.dart` | `packages/dsh_client/lib/src/session_deletion_api.dart`、`runtime/bridge/dsh-go-bridge/lib/session-deletion.js`、`runtime/patches/dsh-session-persistence-jsonl.diff` | 删除前必先读 `/sessions/deletion` `supported:true`；各包删除接缝须与 `runtime/session-deletion/core.mjs` 一起安装 | `node --test runtime/tests/*deletion*.test.mjs` + `(cd packages/dsh_client && dart test)` |
 | **冷会话标题与投影刷新** | `app/lib/ui/shell/sessions_drawer.dart` | `runtime/patches/dsh-api-session-controller.diff`、`runtime/patches/dsh-session-projection-cache.diff` | `runtime/patches/dsh-storage-domain.diff`、`runtime/patches/dsh-storage-json.diff` | 按记录刷新外部 checkpoint；缺失时只读 JSONL；继承删除读写围栏 | `DSH_PREFIX=<engine-prefix> node --test runtime/tests/title-projection-refresh.test.mjs`；`node runtime/tests/title-cache-stat-regression.mjs <engine-prefix>` |
@@ -275,14 +276,14 @@ OpenAI 官方登录（`openai-siwc`）由 `app/assets/engine/auth/siwc/provider.
 
 ### 4.2 CI 工作流分工（`.github/workflows/`）
 
+鹏宝的公开开发分支为 `prod`。本地 `main` 只跟踪上游且不推送。同步代码时将经审查的上游变更移植到 `prod`，避免合入未清理的原始历史。桌面共享代码保留在仓库中，CI 仅打包移动端。正式签名需独立的手动流程和受保护环境。
+
 | 分组 | 工作流 | 职责 |
 |---|---|---|
-| **通用 CI 与准入** | `ci.yml`、`pr-gate.yml`、`goldens.yml` | PR 按路径筛选 / `main` 全量验证（含文档卫生门禁，看 `CI OK`）、自动关闭外部 PR、手动渲染 golden |
-| **Android 运行时与发布** | `runtime.yml`、`tawcroot-compat.yml`、`release-apk.yml`、`phone-delay-benchmark.yml` | rootfs 运行时构建、tawcroot 兼容检查、手动发版 APK、手机操控延迟基准 |
-| **iOS 验证** | `ios-compile.yml`、`ios-guest.yml`、`ios-ui-tour.yml` | 模拟器/未签名 IPA 与嵌入式引擎回归、iSH guest 策略与构建、iOS UI 巡检 |
-| **HarmonyOS 构建** | `ohos-compile.yml`、`ohos-hap.yml`、`ohos-release-dispatch.yml` | macOS 编译 Dart AOT 产物（监听 `main`/`ohos/**` 等）、公开未签名 HAP 组装、发版派发 |
-| **macOS 桌面端构建** | `desktop-macos.yml` | macos-26 上打两种芯片的 `.dmg`，安装 Apple 芯片那份并走查（主机启动、红绿灯、全屏、关窗与退出），截图存产物；推 `macos/**` 分支也会触发 |
-| **桌面端构建** | `desktop-linux.yml` | Ubuntu 22.04（glibc 2.35 基线）构建与验收 Linux x64 单文件 AppImage 与便携 `tar.gz`（含 Node 22.24.0、随包插件库、`AppRun`、`dsh-go.desktop`、`install-linux.sh`） |
+| **通用 CI 与准入** | `ci.yml`、`pr-gate.yml` | `prod` 验证，汇总结果见 `CI OK`。PR 门禁按仓库限定运行 |
+| **Android 测试包** | `pengbao-mobile.yml` | `prod` 的 arm64 运行时、鹏宝服务测试和 debug APK。无需生产签名 |
+| **iOS 验证** | `ios-compile.yml` | `prod` 的模拟器、设备未签名编译及内嵌引擎回归 |
+| **HarmonyOS 构建** | `ohos-compile.yml`、`ohos-hap.yml` | `prod` 的 Dart AOT 编译与手动组装未签名 HAP |
 
 > 完整本地验证命令见 [`CONTRIBUTING.md`](../CONTRIBUTING.md)。
 

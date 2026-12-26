@@ -1,3 +1,10 @@
+# 鹏宝 AI
+
+鹏宝 AI 基于 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 开发，面向 Android、iOS 和鸿蒙。在 **设置 → 账号 → 鹏宝 AI** 登录后，可选择账号可用的模型进行聊天。
+
+对应源码在 [prod 分支](https://github.com/zstep/xyz-728/tree/prod)，测试包在构建通过后可从 [GitHub Actions](https://github.com/zstep/xyz-728/actions) 获取。项目保留 [AGPL-3.0 许可证](LICENSE) 和上游第三方许可声明。
+
+
 <p align="center">
   <a href="README.md">English</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>

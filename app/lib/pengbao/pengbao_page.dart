@@ -137,6 +137,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
   @override
   void dispose() {
     _cancelChat();
+    _service.close();
     _email.dispose();
     _password.dispose();
     _code.dispose();

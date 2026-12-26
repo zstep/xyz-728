@@ -1,3 +1,10 @@
+# Pengbao AI
+
+Pengbao AI is based on [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) and targets Android, iOS, and HarmonyOS. Open **Settings → Account → Pengbao AI** to sign in and chat with the models available to your account.
+
+The [prod branch](https://github.com/zstep/xyz-728/tree/prod) contains the corresponding source, and [GitHub Actions](https://github.com/zstep/xyz-728/actions) contains test builds when available. This fork retains the [AGPL-3.0 license](LICENSE) and upstream third-party notices.
+
+
 <p align="center">
   <b>English</b> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>

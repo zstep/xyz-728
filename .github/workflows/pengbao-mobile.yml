@@ -65,7 +65,9 @@ jobs:
         run: echo "$HOME/flutter-sdk/flutter/bin" >> "$GITHUB_PATH"
 
       - name: Build the Android runtime
-        run: runtime/build-runtime.sh arm64-v8a
+        run: |
+          runtime/build-runtime.sh arm64-v8a
+          python3 -I tooling/check_runtime_bundle.py arm64
 
       - name: Install the CJK test fonts
         run: |

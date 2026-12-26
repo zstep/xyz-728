@@ -82,6 +82,8 @@ void main() {
     expect(await service.signIn('person@example.invalid', 'password', code: '123456'), isTrue);
     final models = await service.models();
     expect(models.map((model) => model.id), ['text-model']);
+    expect(await const FlutterSecureStorage().read(key: 'pengbao.refresh'), 'refresh');
+    expect(await const FlutterSecureStorage().read(key: 'pengbao.access'), isNull);
     expect(paths, ['/api/v1/auths/signin', '/api/v1/auths/mfa/verify', '/api/v1/auths/sessions', '/api/v1/models']);
   });
 
