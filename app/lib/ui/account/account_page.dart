@@ -127,10 +127,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       children: [
         Card(
           child: ListTile(
-            leading: const Icon(Icons.auto_awesome),
+            leading: const Icon(AppIcons.askAi),
             title: const Text('鹏宝 AI'),
             subtitle: const Text('登录鹏宝账号并使用可用模型'),
-            trailing: const Icon(Icons.chevron_right),
+            trailing: const Icon(AppIcons.disclosure),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PengbaoPage())),
           ),
         ),

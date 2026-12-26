@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../ui/theme/app_icons.dart';
 import 'pengbao_service.dart';
 
 class PengbaoPage extends StatefulWidget {
@@ -151,7 +152,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
     appBar: AppBar(
       title: const Text('鹏宝 AI'),
       actions: [
-        if (_service.signedIn) IconButton(tooltip: '退出登录', onPressed: _signOut, icon: const Icon(Icons.logout)),
+        if (_service.signedIn) IconButton(tooltip: '退出登录', onPressed: _signOut, icon: const Icon(AppIcons.logout)),
       ],
     ),
     body: _service.signedIn ? _chatView() : _loginView(),
@@ -273,7 +274,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
               IconButton.filled(
                 onPressed: _busy ? _cancelChat : _send,
                 tooltip: _busy ? '停止生成' : '发送',
-                icon: Icon(_busy ? Icons.stop : Icons.send),
+                icon: Icon(_busy ? AppIcons.stopGenerating : AppIcons.send),
               ),
             ],
           ),
