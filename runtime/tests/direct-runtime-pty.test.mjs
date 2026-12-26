@@ -20,6 +20,7 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
   const cwd = join(rootfs, 'work');
   const bin = join(rootfs, 'direct/bin');
   const executable = join(rootfs, 'usr/bin/direct-pty-fixture');
+  const previousPath = process.env.PATH;
   await Promise.all([mkdir(cwd, { recursive: true }), mkdir(bin, { recursive: true }), mkdir(join(rootfs, 'usr/bin'), { recursive: true })]);
   // This native exec wrapper is the explicit guest boundary; no PRoot or Android claim.
   await writeFile(join(bin, 'guest'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
@@ -32,6 +33,7 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
       if (handle) await handle.terminate();
       await ctx.fiber.dispose();
     } finally {
+      process.env.PATH = previousPath;
       if (previous === undefined) delete globalThis[key];
       else globalThis[key] = previous;
       await rm(root, { recursive: true, force: true });
@@ -42,6 +44,9 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
     const commands = createCommands({ rootfs, bin, node: process.execPath, hostShell: '/bin/sh' }, paths);
     globalThis[key] = { ...paths, ...commands };
   } else delete globalThis[key];
+  // GitHub hosted Linux runners can have systemd-run without a working user
+  // manager. Keep this argv test on the subprocess fallback path there.
+  process.env.PATH = bin;
   await ctx.plugin(LocalSubprocessRuntime);
   const literal = 'keep /root $HOME ; single\' double" text';
   handle = await ctx.subprocess.spawnTerminal({

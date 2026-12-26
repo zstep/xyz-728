@@ -28,7 +28,7 @@ class _TunnelHostPeer {
   final X25519KeyPair keys;
   final Set<String> knownDevices;
   final List<String> caps;
-  final Map<int, Socket> _sockets = {};
+  final Map<int, Future<Socket?>> _sockets = {};
   NoiseIkSession? _noise;
   GatewayByteChannel? _channel;
   int openedStreams = 0;
@@ -116,20 +116,20 @@ class _TunnelHostPeer {
         _send(6, 0);
       case 0: // open
         openedStreams++;
-        unawaited(_openSocket(id));
+        // Data can arrive in the same frame batch before loopback connect completes.
+        _sockets[id] = _openSocket(id);
       case 1: // data
-        _sockets[id]?.add(content);
+        unawaited(_sockets[id]?.then((socket) => socket?.add(content)));
       case 2: // end
-        unawaited(_sockets[id]?.close());
+        unawaited(_sockets[id]?.then((socket) => socket?.close()));
       case 3: // reset
-        _sockets.remove(id)?.destroy();
+        unawaited(_sockets.remove(id)?.then((socket) => socket?.destroy()));
     }
   }
 
-  Future<void> _openSocket(int id) async {
+  Future<Socket?> _openSocket(int id) async {
     try {
       final socket = await Socket.connect(InternetAddress.loopbackIPv4, _httpPort);
-      _sockets[id] = socket;
       socket.listen(
         (data) => _send(1, id, data),
         onDone: () {
@@ -141,8 +141,11 @@ class _TunnelHostPeer {
           _send(3, id);
         },
       );
+      return socket;
     } on Object {
+      _sockets.remove(id);
       _send(3, id);
+      return null;
     }
   }
 
@@ -166,7 +169,7 @@ class _TunnelHostPeer {
     final sockets = _sockets.values.toList();
     _sockets.clear();
     for (final socket in sockets) {
-      socket.destroy();
+      unawaited(socket.then((s) => s?.destroy()));
     }
   }
 }

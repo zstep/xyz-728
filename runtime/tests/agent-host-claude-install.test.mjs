@@ -13,6 +13,7 @@ import { serve } from '../agent-host/lib/agents/routes.js';
 
 const run = promisify(execFile);
 const installer = new URL('../agent-host/lib/agents/claude-sdk.js', import.meta.url).href;
+const packageInstaller = new URL('../agent-host/lib/agents/package-install.js', import.meta.url).href;
 const hubModule = new URL('../agent-host/lib/agents/hub.js', import.meta.url).href;
 const VERSION = '0.3.287';
 const WINDOWS = process.platform === 'win32';
@@ -102,12 +103,14 @@ async function installFixture(options = {}) {
       console.log(JSON.stringify({result:results[0], progress, progress2, before, after, bindings}));
     ` : `
       const controller = new AbortController();
-      const result = await installClaudeSdk(root, version, {signal:controller.signal, onProgress:event => {progress.push(event); if (event.stage === ${JSON.stringify(options.abort)}) controller.abort();}});
+      const result = await installClaudeSdk(root, version, {signal:controller.signal, managerLookup, onProgress:event => {progress.push(event); if (event.stage === ${JSON.stringify(options.abort)}) controller.abort();}});
       console.log(JSON.stringify({result, progress}));
     `;
     const script = `
       process.execPath = ${JSON.stringify(node)};
       const {installClaudeSdk} = await import(${JSON.stringify(installer)});
+      const {managerCommand} = await import(${JSON.stringify(packageInstaller)});
+      const managerLookup = (name, {env}) => managerCommand(name, {env, allowFallback:false});
       const root = ${JSON.stringify(root)}, version = ${JSON.stringify(VERSION)};
       const progress = [];
       ${body}

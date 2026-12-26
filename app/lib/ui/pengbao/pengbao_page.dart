@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../ui/theme/app_icons.dart';
-import 'pengbao_service.dart';
+import '../theme/app_icons.dart';
+import '../../pengbao/pengbao_service.dart';
 
 class PengbaoPage extends StatefulWidget {
   const PengbaoPage({super.key});

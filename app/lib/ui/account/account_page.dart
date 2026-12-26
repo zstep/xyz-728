@@ -19,7 +19,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'account_widgets.dart';
 import '../common/brief_notice.dart';
-import '../../pengbao/pengbao_page.dart';
+import '../pengbao/pengbao_page.dart';
 
 /// 账号: the DeepSeek account of the on-device engine (profile, wallets, top-up,
 /// sign-out; the browser sign-in otherwise) and the API Key, the other way in.
