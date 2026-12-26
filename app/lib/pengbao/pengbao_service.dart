@@ -1,10 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
+import 'package:cryptography/dart.dart' show DartSha256;
 import 'package:http/http.dart' as http;
+import 'package:mime/mime.dart';
+import 'package:uuid/uuid.dart';
 
 import '../secrets/secure_storage.dart';
+
+part 'pengbao_cloud.dart';
+part 'pengbao_upload.dart';
 
 const _server = 'https://pengbao.ecombus.net';
 const _refreshKey = 'pengbao.refresh';
@@ -40,14 +47,24 @@ class PengbaoService {
   final AppSecureStorage _storage;
   String? _access;
   String? _refresh;
+  int _session = 0;
+  Future<void>? _rotating;
+  String? _rotationId;
+
+  void _check(int session) {
+    if (session != _session) throw const PengbaoFailure('鹏宝账号已切换');
+  }
 
   Future<void> restore() async {
-    _refresh = await _storage.read(key: _refreshKey);
+    final session = _session;
+    final saved = await _storage.read(key: _refreshKey);
+    _check(session);
+    _refresh = saved;
     if (_refresh != null) {
       try {
         await _rotate();
       } on PengbaoFailure catch (error) {
-        if (error.needsSignIn) await signOut();
+        if (error.needsSignIn && session == _session) await _clear();
         rethrow;
       }
     }
@@ -56,6 +73,10 @@ class PengbaoService {
   bool get signedIn => _access != null;
 
   Future<bool> signIn(String email, String password, {String? code, bool recovery = false}) async {
+    final session = ++_session;
+    // A new login must never renew a previous account's session.
+    _rotating = null;
+    _refresh = _access = _rotationId = null;
     final result = await _json(
       code == null ? '/api/v1/auths/signin' : '/api/v1/auths/mfa/verify',
       body: code == null
@@ -63,6 +84,7 @@ class PengbaoService {
           : {'challenge_token': _challenge, 'code': code, 'recovery': recovery},
       authenticated: false,
     );
+    _check(session);
     if (code == null && result['challenge_token'] is String) {
       if (result['next_step'] == 'enroll') {
         throw const PengbaoFailure('请先在鹏宝网页完成 MFA 设置');
@@ -77,9 +99,10 @@ class PengbaoService {
     if (access is! String) throw const PengbaoFailure('鹏宝登录响应无效');
     try {
       _access = access;
-      final credential = await _json('/api/v1/auths/sessions', body: {'name': 'Pengbao AI'}, method: 'POST');
-      await _save(credential);
+      final credential = await _json('/api/v1/auths/sessions', body: {'name': 'Pengbao AI'});
+      await _save(credential, session);
     } catch (_) {
+      _check(session);
       _access = null;
       _refresh = null;
       rethrow;
@@ -90,47 +113,57 @@ class PengbaoService {
 
   String? _challenge;
 
-  void close() => _client.close();
+  void close() {
+    _session++;
+    _client.close();
+  }
+
+  Future<void> _clear() {
+    _session++;
+    _rotating = null;
+    _refresh = _access = _challenge = _rotationId = null;
+    return _storage.delete(key: _refreshKey);
+  }
 
   Future<void> signOut() async {
-    try {
-      final credential = _refresh ?? _access;
-      if (credential != null) {
-        final request = http.Request('POST', Uri.parse('$_server/api/v1/auths/signout'))
-          ..followRedirects = false
-          ..headers['Authorization'] = 'Bearer $credential';
-        final response = await _client.send(request);
-        await response.stream.drain<void>();
-      }
-    } finally {
-      _access = null;
-      _refresh = null;
-      _challenge = null;
-      await _storage.delete(key: _refreshKey);
+    final credential = _refresh ?? _access;
+    await _clear();
+    if (credential == null) return;
+    final request = http.Request('POST', Uri.parse('$_server/api/v1/auths/signout'))
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer $credential';
+    final response = await _client.send(request);
+    await response.stream.drain<void>();
+    if (response.statusCode >= 300 && response.statusCode != 401) {
+      throw const PengbaoFailure('已退出本机，鹏宝服务端注销失败');
     }
   }
 
-  Future<void> _rotate() async {
-    final refresh = _refresh;
-    if (refresh == null) return;
-    final random = Random.secure();
-    final requestId = List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-    final result = await _json(
-      '/api/v1/auths/sessions/refresh',
-      method: 'POST',
-      body: {'refresh_token': refresh, 'request_id': requestId},
-      authenticated: false,
-    );
-    await _save(result);
+  Future<void> _rotate() => _rotating ??= _rotateOnce(_session);
+
+  Future<void> _rotateOnce(int session) async {
+    try {
+      final result = await _json(
+        '/api/v1/auths/sessions/refresh',
+        body: {'refresh_token': _refresh, 'request_id': _rotationId ??= const Uuid().v4()},
+        authenticated: false,
+      );
+      await _save(result, session);
+    } finally {
+      if (session == _session) _rotating = null;
+    }
   }
 
-  Future<void> _save(Map<String, dynamic> result) async {
+  Future<void> _save(Map<String, dynamic> result, int session) async {
+    _check(session);
     final access = result['token'] ?? result['access_token'];
     final refresh = result['refresh_token'];
     if (access is! String || refresh is! String || access.isEmpty || refresh.isEmpty) {
       throw const PengbaoFailure('鹏宝续期凭据响应无效');
     }
     await _storage.write(key: _refreshKey, value: refresh);
+    _check(session);
+    _rotationId = null;
     _refresh = refresh;
     _access = access;
   }
@@ -163,18 +196,30 @@ class PengbaoService {
         (access['types'] as List).contains('text');
   }
 
-  Stream<String> chat(String model, List<Map<String, String>> messages, {Future<void>? abortTrigger}) async* {
-    final body = jsonEncode({'model': model, 'messages': messages, 'stream': true});
-    http.StreamedResponse response = await _sendChat(body, abortTrigger);
-    if (response.statusCode == 401 && _refresh != null) {
-      await _rotate();
-      response = await _sendChat(body, abortTrigger);
-    }
+  Stream<String> chat(
+    String model,
+    List<Map<String, dynamic>> messages, {
+    List<Map<String, dynamic>> files = const [],
+    Future<void>? abortTrigger,
+  }) async* {
+    final session = _session;
+    final body = jsonEncode({
+      'model': model,
+      'messages': messages,
+      if (files.isNotEmpty) 'files': files,
+      'stream': true,
+    });
+    final response = await _authorized(
+      () => http.AbortableRequest('POST', Uri.parse('$_server/api/v1/chat/completions'), abortTrigger: abortTrigger)
+        ..headers.addAll({'Content-Type': 'application/json', 'Accept': 'text/event-stream'})
+        ..body = body,
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final body = await response.stream.bytesToString();
       throw _failure(response.statusCode, body);
     }
     await for (final line in response.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+      _check(session);
       if (!line.startsWith('data:')) continue;
       final value = line.substring(5).trim();
       if (value == '[DONE]') return;
@@ -185,85 +230,99 @@ class PengbaoService {
         final text = delta is Map ? delta['content'] : null;
         if (text is String) yield text;
         final error = decoded is Map ? decoded['error'] : null;
-        if (error is Map) {
+        if (error != null) {
           throw _failure(response.statusCode, jsonEncode(error));
         }
       } on FormatException {
         throw const PengbaoFailure('鹏宝返回了无法读取的流式响应');
       }
     }
+    throw const PengbaoFailure('生成中断，请重试');
   }
 
-  Future<http.StreamedResponse> _sendChat(String body, Future<void>? abortTrigger) {
-    final request =
-        http.AbortableRequest('POST', Uri.parse('$_server/api/v1/chat/completions'), abortTrigger: abortTrigger)
-          ..followRedirects = false
-          ..headers.addAll({
-            'Authorization': 'Bearer $_access',
-            'Content-Type': 'application/json',
-            'Accept': 'text/event-stream',
-          })
-          ..body = body;
-    return _client.send(request);
-  }
-
-  Future<Map<String, dynamic>> _json(
-    String path, {
-    Map<String, Object?>? body,
-    String method = 'GET',
-    bool authenticated = true,
-  }) async {
-    final response = await _sendJson(path, method, body, authenticated);
-    if (response.statusCode == 401 && authenticated && _refresh != null) {
-      await response.stream.drain<void>();
-      await _rotate();
-      return _decodeJson(await _sendJson(path, method, body, authenticated));
+  Future<http.StreamedResponse> _authorized(http.BaseRequest Function() build) async {
+    final session = _session;
+    final access = _access;
+    late String path;
+    Future<http.StreamedResponse> send() async {
+      _check(session);
+      final request = build()..followRedirects = false;
+      path = request.url.path;
+      if (_access != null) request.headers['Authorization'] = 'Bearer $_access';
+      final response = await _client.send(request);
+      _check(session);
+      return response;
     }
-    return _decodeJson(response);
+
+    var response = await send();
+    if (response.statusCode != 401 || _refresh == null) return response;
+    await response.stream.drain<void>();
+    _check(session);
+    try {
+      if (access == _access) await _rotate();
+    } on PengbaoFailure catch (error) {
+      if (error.needsSignIn && session == _session) await _clear();
+      rethrow;
+    }
+    response = await send();
+    // A missing chat also returns 401. Only revoke when the session itself is invalid.
+    if (response.statusCode == 401 && !path.startsWith('/api/v1/chats/')) await _clear();
+    return response;
   }
 
-  Future<http.StreamedResponse> _sendJson(String path, String method, Map<String, Object?>? body, bool authenticated) {
-    final request = http.Request(method, Uri.parse('$_server$path'))..followRedirects = false;
-    request.headers['Accept'] = 'application/json';
-    if (body != null) {
-      request.headers['Content-Type'] = 'application/json';
-      request.body = jsonEncode(body);
+  Future<dynamic> _request(String path, {Map<String, Object?>? body, bool authenticated = true}) async {
+    final session = _session;
+    http.Request build() {
+      final request = http.Request(body == null ? 'GET' : 'POST', Uri.parse('$_server$path'))
+        ..followRedirects = false
+        ..headers['Accept'] = 'application/json';
+      if (body != null) {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = jsonEncode(body);
+      }
+      return request;
     }
-    if (authenticated && _access != null) {
-      request.headers['Authorization'] = 'Bearer $_access';
-    }
-    return _client.send(request);
+
+    final response = authenticated ? await _authorized(build) : await _client.send(build());
+    final decoded = await _decode(response);
+    _check(session);
+    return decoded;
   }
 
-  Future<Map<String, dynamic>> _decodeJson(http.StreamedResponse response) async {
+  Future<Map<String, dynamic>> _json(String path, {Map<String, Object?>? body, bool authenticated = true}) async =>
+      _object(await _request(path, body: body, authenticated: authenticated));
+
+  Future<dynamic> _decode(http.StreamedResponse response) async {
     final text = await response.stream.bytesToString();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _failure(response.statusCode, text);
     }
-    final value = jsonDecode(text);
-    if (value is! Map<String, dynamic>) throw const PengbaoFailure('鹏宝响应格式无效');
-    return value;
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      throw const PengbaoFailure('鹏宝响应格式无效');
+    }
+  }
+
+  Future<PengbaoCloud> cloud() async {
+    final session = _session;
+    final account = await _json('/api/v1/auths/');
+    _check(session);
+    return PengbaoCloud._(this, session, _id(account['id']));
   }
 
   static PengbaoFailure _failure(int status, String body) {
     final quota = status == 402 || _quota.hasMatch(body);
     final code = quota ? 402 : status;
-    var message = switch (code) {
+    final message = switch (code) {
       401 => '登录失败或已失效，请检查凭据后重试',
       403 => '鹏宝拒绝访问，请检查账号权限',
       402 => '鹏宝账户额度不足',
+      413 => '文件过大',
+      409 => '云端会话已更改，请刷新后再试',
       429 => '请求频率受限，请稍后再试',
       _ => '鹏宝服务请求失败（$status）',
     };
-    try {
-      final value = jsonDecode(body);
-      final detail = value is Map
-          ? value['detail'] ?? value['message'] ?? (value['error'] is Map ? (value['error'] as Map)['message'] : null)
-          : null;
-      if (detail is String && detail.isNotEmpty && !quota) message = detail;
-    } on FormatException {
-      // Keep the stable status message when the server has no JSON error body.
-    }
     return PengbaoFailure(message, statusCode: code);
   }
 }

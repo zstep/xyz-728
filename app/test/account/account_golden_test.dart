@@ -3,6 +3,7 @@
 //   flutter test --update-goldens test/account
 
 import 'package:dsh_app/state/account_state.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/ui/account/account_page.dart';
 import 'package:dsh_app/ui/account/account_widgets.dart';
 import 'package:dsh_app/ui/common/app_sheet.dart';
@@ -17,6 +18,7 @@ import 'support.dart';
 
 List<Override> _fixed(AccountState state, {AccountBalance? balance = sampleBalance}) => [
   ...accountOverrides(),
+  operatingSystemProvider.overrideWithValue('android'),
   accountProvider.overrideWith(() => FixedAccount(state)),
   accountBalanceProvider.overrideWith((ref) async => balance),
 ];

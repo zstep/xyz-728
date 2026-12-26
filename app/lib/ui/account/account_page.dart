@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/account_state.dart';
+import '../../state/android_features.dart';
 import '../../state/settings_state.dart';
 import '../chat/balance_widgets.dart' show BalanceSettingsLine;
 import '../common/app_dialog.dart';
@@ -125,15 +126,16 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           GlassIconButton(icon: AppIcons.refresh, tooltip: l10n.engineAccountRefresh, onPressed: _refresh),
       ],
       children: [
-        Card(
-          child: ListTile(
-            leading: const Icon(AppIcons.askAi),
-            title: const Text('鹏宝 AI'),
-            subtitle: const Text('登录鹏宝账号并使用可用模型'),
-            trailing: const Icon(AppIcons.disclosure),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PengbaoPage())),
+        if (const {'android', 'ios', 'ohos'}.contains(ref.watch(operatingSystemProvider)))
+          Card(
+            child: ListTile(
+              leading: const Icon(AppIcons.askAi),
+              title: const Text('鹏宝 AI'),
+              subtitle: const Text('登录鹏宝账号并使用可用模型'),
+              trailing: const Icon(AppIcons.disclosure),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PengbaoPage())),
+            ),
           ),
-        ),
         AnimatedSwitcher(
           duration: AppMotion.of(context, AppMotion.standard),
           switchInCurve: AppMotion.enter,

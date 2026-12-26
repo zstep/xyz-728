@@ -2,6 +2,7 @@
 // with the real controller against an in-memory Host.
 
 import 'package:dsh_app/state/account_state.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/onboarding_state.dart';
 import 'package:dsh_app/ui/account/account_page.dart';
 import 'package:dsh_app/ui/account/account_widgets.dart';
@@ -179,6 +180,22 @@ void main() {
   });
 
   group('account page', () {
+    for (final os in ['android', 'ios', 'ohos', 'linux', 'macos', 'windows']) {
+      testWidgets('Pengbao entry on $os', (tester) async {
+        await tester.pumpWidget(
+          accountApp(
+            home: const AccountPage(),
+            overrides: [
+              ...accountOverrides(api: FakeAccountApi()),
+              operatingSystemProvider.overrideWithValue(os),
+            ],
+          ),
+        );
+        await _settle(tester);
+        expect(find.text('鹏宝 AI'), const {'android', 'ios', 'ohos'}.contains(os) ? findsOneWidget : findsNothing);
+      });
+    }
+
     Future<(FakeAccountApi, FakeBrowser)> pumpPage(WidgetTester tester, FakeAccountApi api) async {
       final browser = FakeBrowser();
       usePhoneSurface(tester);

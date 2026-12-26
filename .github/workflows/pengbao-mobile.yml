@@ -80,7 +80,7 @@ jobs:
           cd app
           flutter pub get --enforce-lockfile
           flutter gen-l10n
-          flutter analyze lib/pengbao test/pengbao
+          flutter analyze lib/pengbao lib/ui/pengbao test/pengbao
 
       - name: Build the installable debug APK
         working-directory: app
@@ -88,7 +88,7 @@ jobs:
 
       - name: Run Pengbao service tests
         working-directory: app
-        run: flutter test test/pengbao/pengbao_service_test.dart --no-pub
+        run: flutter test test/pengbao --no-pub
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

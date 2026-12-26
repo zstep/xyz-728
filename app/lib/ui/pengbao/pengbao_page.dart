@@ -2,142 +2,290 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../theme/app_icons.dart';
 import '../../pengbao/pengbao_service.dart';
+import '../../state/attachments.dart';
+import '../common/app_dialog.dart';
+import '../common/app_sheet.dart';
+import '../common/discard_guard.dart';
+import '../theme/app_icons.dart';
+
+part 'pengbao_views.dart';
 
 class PengbaoPage extends StatefulWidget {
-  const PengbaoPage({super.key});
+  const PengbaoPage({super.key, this.service, this.picker});
+  final PengbaoService? service;
+  final AttachmentPicker? picker;
 
   @override
   State<PengbaoPage> createState() => _PengbaoPageState();
 }
 
 class _PengbaoPageState extends State<PengbaoPage> {
-  final _service = PengbaoService();
+  late final _service = widget.service ?? PengbaoService();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _code = TextEditingController();
   final _prompt = TextEditingController();
   final _scroll = ScrollController();
-  final _messages = <Map<String, String>>[];
+  final _uploads = <PengbaoUpload>[];
+  PengbaoCloud? _cloud;
+  String? _draftOwner;
+  CloudChat? _chat;
+  CloudTurn? _turn;
   List<PengbaoModel> _models = const [];
   String? _model;
   String? _error;
   bool _mfa = false;
   bool _recovery = false;
   bool _busy = false;
+  bool _conflict = false;
   Completer<void>? _cancel;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_restore());
+    unawaited(
+      _run(() async {
+        await _service.restore();
+        if (_service.signedIn) await _connect();
+      }),
+    );
   }
 
-  Future<void> _restore() async {
-    try {
-      await _service.restore();
-      if (_service.signedIn) await _loadModels();
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    }
-    if (mounted) setState(() {});
-  }
+  bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty;
+  bool get _ready => _service.signedIn && _cloud != null;
+  bool get _editable => !_busy && _turn == null;
 
-  Future<void> _loadModels() async {
-    final models = await _service.models();
-    if (!mounted) return;
-    setState(() {
-      _models = models;
-      if (_model == null || !models.any((item) => item.id == _model)) {
-        _model = models.isEmpty ? null : models.first.id;
-      }
-    });
-  }
-
-  Future<void> _signIn() async {
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
+      _conflict = false;
     });
     try {
-      final complete = await _service.signIn(
-        _email.text.trim(),
-        _password.text,
-        code: _mfa ? _code.text.trim() : null,
-        recovery: _recovery,
-      );
-      if (!mounted) return;
-      if (complete) {
-        _mfa = false;
-        _code.clear();
-        await _loadModels();
-      } else {
-        setState(() => _mfa = true);
-      }
+      await action();
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (!mounted) return;
+      _error = error is PengbaoFailure ? error.message : '操作未完成，请检查网络或设备存储后重试';
+      _conflict = error is PengbaoFailure && error.statusCode == 409;
+      if (!_service.signedIn && _cloud != null) {
+        _cloud = null;
+        _mfa = _recovery = false;
+        _password.clear();
+        _code.clear();
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _cancel = null;
+        });
+      }
     }
   }
 
-  Future<void> _signOut() async {
-    _cancelChat();
+  Future<void> _connect() async {
+    final cloud = await _service.cloud();
+    final models = await _service.models();
+    final pending = await cloud.pending();
+    if (!mounted) return;
+    if (_draftOwner != cloud.account) _reset();
+    _draftOwner = cloud.account;
+    _cloud = cloud;
+    _models = models;
+    _turn ??= pending;
+    _selectModel(_turn?.model ?? _model);
+    if (_turn?.chatId case final String id) _chat = await cloud.open(id);
+    _bottom();
+  }
+
+  void _selectModel(String? model) {
+    _model = _models.any((item) => item.id == model) ? model : _models.firstOrNull?.id;
+  }
+
+  void _reset() {
+    _prompt.clear();
+    _uploads.clear();
+    _chat = null;
+    _turn = null;
+    _model = null;
+  }
+
+  void _changeModel(String? model) => setState(() => _model = model);
+  void _remove(PengbaoUpload item) => setState(() => _uploads.remove(item));
+  void _toggleRecovery() => setState(() => _recovery = !_recovery);
+
+  Future<void> _signIn() => _run(() async {
+    final complete = await _service.signIn(
+      _email.text.trim(),
+      _password.text,
+      code: _mfa ? _code.text.trim() : null,
+      recovery: _recovery,
+    );
+    if (!mounted) return;
+    _mfa = !complete;
+    if (complete) {
+      _code.clear();
+      _password.clear();
+      _cloud = null;
+      await _connect();
+    }
+  });
+
+  Future<void> _signOut() => _run(() async {
+    if (_draft && !await _confirm('退出并舍弃未发送的草稿？')) return;
+    if (!mounted) return;
+    _reset();
+    _cloud = null;
+    _models = const [];
+    _email.clear();
+    _password.clear();
+    _code.clear();
+    _mfa = _recovery = false;
+    setState(() {});
     await _service.signOut();
-    if (mounted) {
-      setState(() {
-        _models = const [];
-        _model = null;
-        _messages.clear();
-        _error = null;
-      });
+  });
+
+  Future<void> _switch([String? id]) async {
+    if (_draft && !await _confirm('切换会话并舍弃未发送的草稿？')) return;
+    final chat = id == null ? null : await _cloud!.open(id);
+    if (!mounted) return;
+    _reset();
+    _chat = chat;
+    _selectModel(chat?.model);
+    _bottom();
+  }
+
+  Future<void> _list() async {
+    List<CloudTitle>? rows;
+    await _run(() async {
+      rows = await _cloud!.list();
+    });
+    if (!mounted || rows == null) return;
+    final selected = await showAppSheet<String>(context, builder: (context) => _history(context, rows!));
+    if (selected != null && mounted) await _run(() => _switch(selected));
+  }
+
+  Future<void> _refresh() => _run(() async {
+    if (_chat case final chat?) _chat = await _cloud!.open(chat.id);
+    _models = await _service.models();
+    _selectModel(_model);
+    _bottom();
+  });
+
+  Future<void> _pick() => _run(() async {
+    final selected = await (widget.picker ?? createAttachmentPicker()).pickFiles(
+      limit: maxAttachments - _uploads.length,
+      heldBytes: _uploads.fold(0, (n, item) => n + item.bytes.length),
+    );
+    if (!mounted) return;
+    _error = selected.problem;
+    for (final item in selected.attachments) {
+      final upload = PengbaoUpload(item.name, item.bytes);
+      _uploads.add(upload);
+      await _upload(upload);
+      if (!mounted) return;
+    }
+  });
+
+  Future<void> _upload(PengbaoUpload item) async {
+    final cancel = Completer<void>();
+    setState(() {
+      _cancel = cancel;
+      item.error = null;
+    });
+    try {
+      await _cloud!.upload(
+        item,
+        abort: cancel.future,
+        onProcessing: () {
+          if (mounted) setState(() {});
+        },
+      );
+    } catch (error) {
+      item.error = cancel.isCompleted
+          ? '上传已停止'
+          : error is PengbaoFailure
+          ? error.message
+          : '上传中断';
+      if (!_service.signedIn) rethrow;
+    } finally {
+      if (mounted) setState(() => _cancel = null);
     }
   }
 
-  void _cancelChat() {
+  void _stop() {
     if (_cancel case final cancel?) {
       if (!cancel.isCompleted) cancel.complete();
     }
   }
 
-  Future<void> _send() async {
-    final prompt = _prompt.text.trim();
-    if (prompt.isEmpty || _model == null || _busy) return;
-    _prompt.clear();
-    final history = [
-      ..._messages,
-      {'role': 'user', 'content': prompt},
-    ];
-    setState(() {
-      _messages.add(history.last);
-      _messages.add({'role': 'assistant', 'content': ''});
-      _busy = true;
-      _error = null;
-    });
-    final cancel = Completer<void>();
-    _cancel = cancel;
-    try {
-      await for (final part in _service.chat(_model!, history, abortTrigger: cancel.future)) {
-        if (!mounted) return;
-        setState(() => _messages.last['content'] = (_messages.last['content'] ?? '') + part);
-        if (_scroll.hasClients) {
-          _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        }
-      }
-    } catch (error) {
-      if (mounted && !cancel.isCompleted) {
-        setState(() => _error = error.toString());
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-      if (identical(_cancel, cancel)) _cancel = null;
+  Future<void> _send() => _run(() async {
+    final cloud = _cloud!;
+    if (_turn == null) {
+      final prompt = _prompt.text.trim();
+      if (prompt.isEmpty && _uploads.isEmpty) return;
+      _turn = cloud.start(_chat, _model!, prompt.isEmpty ? '请查看附件' : prompt, _uploads);
+      _prompt.clear();
+      _uploads.clear();
     }
+    final turn = _turn!;
+    await cloud.remember(turn);
+    if (!mounted) return;
+    final cancel = Completer<void>();
+    setState(() => _cancel = cancel);
+    final answer = StringBuffer();
+    try {
+      await for (final part in cloud.generate(turn, cancel.future)) {
+        if (!mounted || cancel.isCompleted) break;
+        answer.write(part);
+        setState(() => turn.assistant['content'] = answer.toString());
+        _bottom();
+      }
+      if (cancel.isCompleted || answer.isEmpty) throw const PengbaoFailure('未完成生成，请重试');
+    } catch (error) {
+      if (mounted && _service.signedIn) await cloud.remember(turn);
+      if (cancel.isCompleted) throw const PengbaoFailure('生成已停止');
+      rethrow;
+    }
+    if (!mounted) return;
+    setState(() {
+      turn.assistant['done'] = true;
+      _cancel = null;
+    });
+    await _save();
+  });
+
+  Future<void> _save({bool branch = false}) async {
+    final turn = _turn!;
+    _chat = await _cloud!.save(turn, branch: branch);
+    _turn = null;
+    if (_chat!.tip != turn.assistant['id']) _error = '已保存到原分支，当前显示网页端最新分支';
+    _bottom();
+  }
+
+  Future<void> _edit() => _run(() async {
+    final turn = _turn!;
+    if (!await _confirm(turn.complete ? '放弃待保存的回复？' : '返回编辑并放弃本次生成的内容？')) return;
+    await _cloud!.remember(null);
+    if (!mounted) return;
+    if (!turn.complete) {
+      _prompt.text = turn.user['content'];
+      _uploads.addAll(messageFiles(turn.user).map((file) => PengbaoUpload.saved(turn, file)));
+    }
+    _turn = null;
+  });
+
+  void _bottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   @override
   void dispose() {
-    _cancelChat();
+    _stop();
     _service.close();
     _email.dispose();
     _password.dispose();
@@ -148,138 +296,35 @@ class _PengbaoPageState extends State<PengbaoPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('鹏宝 AI'),
-      actions: [
-        if (_service.signedIn) IconButton(tooltip: '退出登录', onPressed: _signOut, icon: const Icon(AppIcons.logout)),
-      ],
+  Widget build(BuildContext context) => DiscardGuard(
+    listenable: _prompt,
+    isDirty: () => _ready && _draft,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(_ready ? (_chat?.title ?? '鹏宝 AI') : '鹏宝 AI', overflow: TextOverflow.ellipsis),
+        actions: [
+          if (_ready) ...[
+            IconButton(tooltip: '云端会话', onPressed: _editable ? _list : null, icon: const Icon(AppIcons.history)),
+            IconButton(
+              tooltip: '新建会话',
+              onPressed: _editable ? () => _run(() => _switch()) : null,
+              icon: const Icon(AppIcons.add),
+            ),
+            IconButton(tooltip: '刷新', onPressed: _editable ? _refresh : null, icon: const Icon(AppIcons.refresh)),
+          ],
+          if (_service.signedIn)
+            IconButton(tooltip: '退出登录', onPressed: _busy ? null : _signOut, icon: const Icon(AppIcons.logout)),
+        ],
+      ),
+      body: _ready
+          ? _chatView()
+          : !_service.signedIn
+          ? _loginView()
+          : Center(
+              child: _busy
+                  ? const CircularProgressIndicator()
+                  : TextButton(onPressed: () => _run(_connect), child: Text('${_error ?? ""} · 重试')),
+            ),
     ),
-    body: _service.signedIn ? _chatView() : _loginView(),
-  );
-
-  Widget _loginView() => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      const Text('使用鹏宝账号登录', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
-      const SizedBox(height: 18),
-      TextField(
-        controller: _email,
-        keyboardType: TextInputType.emailAddress,
-        autofillHints: const [AutofillHints.username],
-        decoration: const InputDecoration(labelText: '邮箱'),
-      ),
-      TextField(
-        controller: _password,
-        obscureText: true,
-        autofillHints: const [AutofillHints.password],
-        decoration: const InputDecoration(labelText: '密码'),
-        onSubmitted: (_) => _signIn(),
-      ),
-      if (_mfa) ...[
-        TextField(
-          controller: _code,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: _recovery ? '恢复码' : 'MFA 验证码'),
-        ),
-        TextButton(
-          onPressed: () => setState(() => _recovery = !_recovery),
-          child: Text(_recovery ? '使用验证器验证码' : '使用恢复码'),
-        ),
-      ],
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        ),
-      const SizedBox(height: 16),
-      FilledButton(
-        onPressed: _busy ? null : _signIn,
-        child: Text(
-          _busy
-              ? '正在登录…'
-              : _mfa
-              ? '验证并登录'
-              : '登录',
-        ),
-      ),
-    ],
-  );
-
-  Widget _chatView() => Column(
-    children: [
-      if (_models.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: DropdownButtonFormField<String>(
-            initialValue: _model,
-            decoration: const InputDecoration(labelText: '模型'),
-            items: [
-              for (final item in _models)
-                DropdownMenuItem(
-                  value: item.id,
-                  child: Text(item.name, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            onChanged: _busy ? null : (value) => setState(() => _model = value),
-          ),
-        )
-      else
-        const Padding(padding: EdgeInsets.all(16), child: Text('当前账号没有可用的文本模型')),
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        ),
-      Expanded(
-        child: ListView.builder(
-          controller: _scroll,
-          padding: const EdgeInsets.all(16),
-          itemCount: _messages.length,
-          itemBuilder: (context, index) {
-            final message = _messages[index];
-            return Align(
-              alignment: message['role'] == 'user' ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                constraints: const BoxConstraints(maxWidth: 620),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: SelectableText(message['content'] ?? ''),
-              ),
-            );
-          },
-        ),
-      ),
-      SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _prompt,
-                  minLines: 1,
-                  maxLines: 5,
-                  enabled: !_busy && _model != null,
-                  decoration: const InputDecoration(hintText: '给鹏宝发消息', border: OutlineInputBorder()),
-                  onSubmitted: (_) => _send(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                onPressed: _busy ? _cancelChat : _send,
-                tooltip: _busy ? '停止生成' : '发送',
-                icon: Icon(_busy ? AppIcons.stopGenerating : AppIcons.send),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ],
   );
 }
