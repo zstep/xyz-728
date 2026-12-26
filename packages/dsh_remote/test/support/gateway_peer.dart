@@ -99,11 +99,15 @@ class GatewayPeer {
   void attach(GatewayByteChannel channel) {
     _channel = channel;
     final reader = GatewayFrameReader();
-    channel.input.listen((chunk) {
-      for (final message in reader.add(chunk)) {
-        _noise == null ? _handshake(message) : _transport(message);
-      }
-    }, onDone: () => unawaited(_frames.close()));
+    channel.input.listen(
+      (chunk) {
+        for (final message in reader.add(chunk)) {
+          _noise == null ? _handshake(message) : _transport(message);
+        }
+      },
+      onDone: () => unawaited(_frames.close()),
+      onError: (_) => unawaited(_frames.close()),
+    );
   }
 
   void _handshake(Uint8List message) {
