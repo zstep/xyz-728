@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if sys.platform != 'darwin':
@@ -25,6 +26,10 @@ class Peer(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        # Simulate a live but busy engine through two regular request timeouts.
+        if not hasattr(self.server, 'ready_at'):
+            self.server.ready_at = time.monotonic() + 10
+        time.sleep(max(0, self.server.ready_at - time.monotonic()))
         self.send_response(303)
         self.send_header('Set-Cookie', 'dsh-auth-test=synthetic')
         self.end_headers()
@@ -52,11 +57,14 @@ fixture = r'''
 @main struct BackgroundFixture {
   static func main() throws {
     let queue = DispatchQueue(label: "engine-background-fixture")
-    let lifecycle = EngineLifecycle(queue: queue, updateNative: { _, _ in }, changed: {}, lostServer: {})
-    func phase(_ name: String, _ change: () -> Void) throws {
+    var restarted = false
+    let lifecycle = EngineLifecycle(queue: queue, updateNative: { _, _ in }, changed: {},
+                                    lostServer: { restarted = true })
+    func phase(_ name: String, timeout: TimeInterval = 5, _ change: () -> Void) throws {
       queue.sync(execute: change)
-      let deadline = Date().addingTimeInterval(5)
+      let deadline = Date().addingTimeInterval(timeout)
       while Date() < deadline {
+        if queue.sync(execute: { restarted }) { exit(2) }
         let state = queue.sync { lifecycle.status() }
         if let revision = state["revision"] as? Int,
            state["acknowledgedRevision"] as? Int == revision {
@@ -68,7 +76,11 @@ fixture = r'''
       }
       throw NSError(domain: "background-fixture", code: 1)
     }
-    try phase("background-idle") { lifecycle.runtime(baseUrl: CommandLine.arguments[1], token: "synthetic") }
+    try phase("cold-start", timeout: 20) {
+      lifecycle.observe(foreground: true)
+      lifecycle.runtime(baseUrl: CommandLine.arguments[1], token: "synthetic")
+    }
+    try phase("background-idle") { lifecycle.observe(foreground: false) }
     try phase("pip") { lifecycle.observe(pictureInPicture: true) }
     try phase("both") { lifecycle.observe(continued: true) }
     try phase("continued-survives-pip-stop") { lifecycle.observe(pictureInPicture: false) }
@@ -114,7 +126,7 @@ try:
         subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library', str(swift), '-o', str(executable)], check=True)
         run = subprocess.run([str(executable), f'http://127.0.0.1:{server.server_port}'], check=True, text=True, capture_output=True, timeout=60)
     seen = [json.loads(line) for line in run.stdout.splitlines()]
-    assert len(seen) == 26, 'all source transitions must be acknowledged'
+    assert len(seen) == 27, 'all source transitions must be acknowledged'
     granted = {
         'pip', 'both', 'continued-survives-pip-stop', 'both-again', 'pip-survives-continued-stop',
         'audio', 'audio-and-location', 'location-survives-audio-stop', 'audio-and-pip',
@@ -127,9 +139,9 @@ try:
         post = posts[step['revision']]
         allowed = step['name'] in granted
         assert post['computePermission'] == ('granted' if allowed else 'denied'), step['name']
-        assert post['foreground'] == (step['name'] == 'foreground'), step['name']
+        assert post['foreground'] == (step['name'] in ('cold-start', 'foreground')), step['name']
         assert post['operation'] == 'host'
-    print('PASS: 26 production lifecycle messages preserve independent PiP/continued/audio/location/voiceCall sources')
+    print('PASS: cold start and 26 lifecycle transitions preserve independent PiP/continued/audio/location/voiceCall sources')
 finally:
     server.shutdown()
     server.server_close()

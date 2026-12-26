@@ -312,7 +312,6 @@ private final class EngineLifecycle: NSObject, URLSessionTaskDelegate {
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
     configuration.connectionProxyDictionary = [:]
-    configuration.timeoutIntervalForRequest = 4
     let delegateQueue = OperationQueue()
     delegateQueue.underlyingQueue = queue
     return URLSession(configuration: configuration, delegate: self, delegateQueue: delegateQueue)
@@ -445,13 +444,17 @@ private final class EngineLifecycle: NSObject, URLSessionTaskDelegate {
     }
   }
 
+  // Cold startup can occupy the Node event loop after the socket starts listening.
+  // Keep the short recovery window once this engine has acknowledged the host.
+  private var requestTimeout: TimeInterval { foreground && acknowledged < 0 ? 15 : 4 }
+
   private func authenticate(origin: String, token: String, current: @escaping () -> Bool, done: @escaping (String?) -> Void) {
     var allowed = CharacterSet.alphanumerics
     allowed.insert(charactersIn: "-_")
     guard let encoded = token.addingPercentEncoding(withAllowedCharacters: allowed),
       let url = URL(string: origin + "/?token=" + encoded)
     else { return done("ios_lifecycle_endpoint") }
-    let request = URLRequest(url: url)
+    let request = URLRequest(url: url, timeoutInterval: requestTimeout)
     task = session.dataTask(with: request) { [weak self] _, response, error in
       guard let self, current() else { return }
       guard error == nil, let http = response as? HTTPURLResponse else { return done("ios_lifecycle_unavailable") }
@@ -466,7 +469,7 @@ private final class EngineLifecycle: NSObject, URLSessionTaskDelegate {
 
   private func send(origin: String, revision: Int, current: @escaping () -> Bool, done: @escaping (String?) -> Void) {
     guard let url = URL(string: origin + "/dsh-go/v1/lifecycle"), let cookie else { return done("ios_lifecycle_endpoint") }
-    var request = URLRequest(url: url)
+    var request = URLRequest(url: url, timeoutInterval: requestTimeout)
     request.httpMethod = "POST"
     request.setValue(cookie, forHTTPHeaderField: "Cookie")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
