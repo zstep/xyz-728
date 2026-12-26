@@ -64,6 +64,46 @@ jobs:
       - name: Add Flutter to PATH
         run: echo "$HOME/flutter-sdk/flutter/bin" >> "$GITHUB_PATH"
 
+      # The rolling Termux repository removes older builds. Keep only the pinned deb.
+      - name: Resolve pinned PRoot package
+        id: proot
+        run: |
+          python3 -B - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          from pathlib import Path
+          from runtime.lib.input_store import shell_inputs
+          values, pins = shell_inputs(Path.cwd())
+          name = f"proot_{values['PROOT_VERSION']}_aarch64.deb"
+          print(f"name={name}")
+          print(f"sha={pins[name]}")
+          PYTHON
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: proot-cache
+        with:
+          path: runtime/.cache/termux/${{ steps.proot.outputs.name }}
+          key: proot-${{ steps.proot.outputs.sha }}
+
+      - name: Fetch and verify the original PRoot package
+        if: steps.proot-cache.outputs.cache-hit != 'true'
+        env:
+          NAME: ${{ steps.proot.outputs.name }}
+          SHA: ${{ steps.proot.outputs.sha }}
+        run: |
+          mkdir -p runtime/.cache/termux
+          cd runtime/.cache/termux
+          for repo in packages.termux.dev mirrors.tuna.tsinghua.edu.cn/termux mirrors.ustc.edu.cn/termux; do
+            if curl -fsSL --connect-timeout 20 "https://$repo/apt/termux-main/pool/main/p/proot/$NAME" -o "$NAME"; then
+              break
+            fi
+          done
+          echo "$SHA  $NAME" | sha256sum -c -
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.proot-cache.outputs.cache-hit != 'true'
+        with:
+          path: runtime/.cache/termux/${{ steps.proot.outputs.name }}
+          key: ${{ steps.proot-cache.outputs.cache-primary-key }}
+
       - name: Build the Android runtime
         run: |
           runtime/build-runtime.sh arm64-v8a
