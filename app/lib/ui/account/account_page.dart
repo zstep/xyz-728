@@ -19,6 +19,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'account_widgets.dart';
 import '../common/brief_notice.dart';
+import '../../pengbao/pengbao_page.dart';
 
 /// 账号: the DeepSeek account of the on-device engine (profile, wallets, top-up,
 /// sign-out; the browser sign-in otherwise) and the API Key, the other way in.
@@ -124,6 +125,15 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           GlassIconButton(icon: AppIcons.refresh, tooltip: l10n.engineAccountRefresh, onPressed: _refresh),
       ],
       children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.auto_awesome),
+            title: const Text('鹏宝 AI'),
+            subtitle: const Text('登录鹏宝账号并使用可用模型'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PengbaoPage())),
+          ),
+        ),
         AnimatedSwitcher(
           duration: AppMotion.of(context, AppMotion.standard),
           switchInCurve: AppMotion.enter,

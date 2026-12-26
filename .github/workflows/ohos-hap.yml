@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Full 40-char commit SHA on main (empty = current ref HEAD)
+        description: Full 40-char commit SHA on prod (empty = current ref HEAD)
         required: false
         type: string
         default: ''
@@ -34,12 +34,14 @@ env:
   NODE_SRC_VERSION: '24.22.1'
   NODE_SRC_SHA256: 4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231
   # Verified public v1.7.0 unsigned HAP supplying prebuilt arm64-v8a OHOS native libs.
+  NATIVE_BOOTSTRAP_REPOSITORY: ccch1mneyyy/dsh-Go
   NATIVE_BOOTSTRAP_TAG: v1.7.0
   NATIVE_BOOTSTRAP_ASSET: dsh-go-1.7.0-ohos-unsigned.hap
   NATIVE_BOOTSTRAP_SHA256: 7bd2a5d29d195532e909d75538d337011c49fe59cfbdbf06417964076648bc03
 
 jobs:
   resolve:
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -56,9 +58,14 @@ jobs:
             echo "source_sha must be a full 40-char lowercase commit SHA: $sha" >&2
             exit 1
           fi
+          if [[ -n "$INPUT_SHA" && "$INPUT_SHA" != "$DEFAULT_SHA" ]]; then
+            echo 'source_sha must match the current prod dispatch commit' >&2
+            exit 1
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   compile:
+    if: github.ref == 'refs/heads/prod'
     needs: resolve
     if: ${{ inputs.aot_run_id == '' }}
     uses: ./.github/workflows/ohos-compile.yml
@@ -66,6 +73,7 @@ jobs:
       source_sha: ${{ needs.resolve.outputs.sha }}
 
   package:
+    if: github.ref == 'refs/heads/prod'
     needs: [resolve, compile]
     if: ${{ always() && needs.resolve.result == 'success' && (needs.compile.result == 'success' || needs.compile.result == 'skipped') }}
     runs-on: ubuntu-24.04
@@ -164,7 +172,7 @@ jobs:
 
           # 2. Verified prebuilt OHOS arm64-v8a native libs from public bootstrap release
           gh release download "${NATIVE_BOOTSTRAP_TAG}" \
-            --repo "${{ github.repository }}" \
+            --repo "${NATIVE_BOOTSTRAP_REPOSITORY}" \
             --pattern "${NATIVE_BOOTSTRAP_ASSET}" \
             --dir "$work"
           echo "${NATIVE_BOOTSTRAP_SHA256}  ${work}/${NATIVE_BOOTSTRAP_ASSET}" | sha256sum -c -

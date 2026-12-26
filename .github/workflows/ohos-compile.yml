@@ -8,7 +8,7 @@ name: OHOS compile
 # a change to the shared app that breaks the HarmonyOS build shows up on main's run.
 on:
   push:
-    branches: [main, 'claude/harmonyos-ohos', 'ohos/**']
+    branches: [prod]
     paths:
       - 'app/**'
       - 'packages/**'
@@ -18,7 +18,7 @@ on:
   workflow_call:
     inputs:
       source_sha:
-        description: dsh-Go commit to compile in the private HAP build
+        description: Commit on the Pengbao prod branch to compile
         required: true
         type: string
 
@@ -31,6 +31,7 @@ concurrency:
 
 jobs:
   compile:
+    if: github.ref == 'refs/heads/prod'
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -49,7 +50,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ inputs.source_sha && 'ccch1mneyyy/dsh-Go' || github.repository }}
+          repository: ${{ github.repository }}
           ref: ${{ inputs.source_sha || '' }}
           persist-credentials: false
 

@@ -6,7 +6,7 @@ name: iOS compile
 
 on:
   push:
-    branches: [main, 'feat/ios-**', 'ios/**']
+    branches: [prod]
     paths:
       - 'app/**'
       - 'packages/**'
@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   phone-protocol:
-    if: ${{ !inputs.regression_only && !inputs.archive_only }}
+    if: ${{ github.ref == 'refs/heads/prod' && !inputs.regression_only && !inputs.archive_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -55,7 +55,7 @@ jobs:
           python3 -B tooling/ios/test-channel-contract.py -v
 
   compile:
-    if: ${{ !inputs.regression_only && !inputs.archive_only }}
+    if: ${{ github.ref == 'refs/heads/prod' && !inputs.regression_only && !inputs.archive_only }}
     runs-on: macos-26
     timeout-minutes: 90
     env:
@@ -139,6 +139,7 @@ jobs:
         run: bash ../tooling/ios/build.sh --release --no-codesign
 
   engine:
+    if: github.ref == 'refs/heads/prod'
     runs-on: macos-26
     timeout-minutes: 120
     defaults:
@@ -302,7 +303,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Compile the native pieces for the simulator
-        if: ${{ !inputs.regression_only && !inputs.archive_only }}
+        if: ${{ github.ref == 'refs/heads/prod' && !inputs.regression_only && !inputs.archive_only }}
         run: |
           log="$(mktemp)"
           if ! bash tooling/ios/build-engine-native.sh iphonesimulator "$RUNNER_TEMP/sim" -DDSH_IOS_ENGINE_SMOKE 2>&1 | tee "$log"; then
@@ -317,7 +318,7 @@ jobs:
           xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator             tooling/ios/engine-smoke/smoke.c -o "$RUNNER_TEMP/smoke"
 
       - name: Compile the native pieces for a device
-        if: ${{ !inputs.regression_only && !inputs.archive_only }}
+        if: ${{ github.ref == 'refs/heads/prod' && !inputs.regression_only && !inputs.archive_only }}
         run: |
           log="$(mktemp)"
           if ! bash tooling/ios/build-engine-native.sh iphoneos "$RUNNER_TEMP/device" 2>&1 | tee "$log"; then
@@ -339,7 +340,7 @@ jobs:
           echo "DSH_SIMULATOR=$udid" >> "$GITHUB_ENV"
 
       - name: Run a round on the simulator
-        if: ${{ !inputs.regression_only && !inputs.archive_only }}
+        if: ${{ github.ref == 'refs/heads/prod' && !inputs.regression_only && !inputs.archive_only }}
         run: |
           mkdir -p "$RUNNER_TEMP/tree"
           unzip -q app/ios/Engine/runtime.zip 'files/*' -d "$RUNNER_TEMP/tree"
@@ -351,14 +352,14 @@ jobs:
           exit "$status"
 
       - name: Cache the fixed Alpine guest fixture
-        if: ${{ !inputs.regression_only && !inputs.archive_only }}
+        if: ${{ github.ref == 'refs/heads/prod' && !inputs.regression_only && !inputs.archive_only }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/guest-archive/alpine-minirootfs-3.24.4-aarch64.tar.gz
           key: ios-guest-alpine-3.24.4-aarch64-4b14c18f7e90a063b61462ea1462a5732c154bf6adad594974fe6487cd98a8de
 
       - name: Run real guest tools through the simulator approval chain
-        if: ${{ !inputs.regression_only && !inputs.archive_only }}
+        if: ${{ github.ref == 'refs/heads/prod' && !inputs.regression_only && !inputs.archive_only }}
         run: |
           mkdir -p "$RUNNER_TEMP/guest-archive"
           archive="$RUNNER_TEMP/guest-archive/alpine-minirootfs-3.24.4-aarch64.tar.gz"

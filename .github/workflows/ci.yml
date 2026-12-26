@@ -6,21 +6,15 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [prod]
 
 permissions:
   contents: read
 
 concurrency:
-  # A newer push to a pull request supersedes its older run. On main every run
-  # finishes: cancelling there meant a burst of pushes left main with no result.
-  # A queued main run is still replaced by a newer queued one.
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: 3.47.7
@@ -38,7 +32,7 @@ jobs:
        github.event.pull_request.draft == false)
     # The first job gates every other one, so it gets a local runner of its own
     # (dsh-go-light) instead of waiting behind another run's long jobs.
-    runs-on: ${{ vars.CI_RUNNER && 'dsh-go-light' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -106,7 +100,7 @@ jobs:
     name: Generated files, tooling, SDK, web
     needs: changes
     if: ${{ !startsWith(github.head_ref, 'pro/') }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - &checkout
@@ -181,7 +175,7 @@ jobs:
     name: Flutter analyze
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -464,7 +458,7 @@ jobs:
     name: Runtime, bridge and memory replay
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       UV_USE_IO_URING: 0
@@ -737,7 +731,7 @@ jobs:
     # skipped dependencies below.
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     needs: [changes, checks, analyze, flutter, dart, runtime, android, startup-policy, ios-runtime]
-    runs-on: ${{ vars.CI_RUNNER && 'dsh-go-light' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - if: >-
