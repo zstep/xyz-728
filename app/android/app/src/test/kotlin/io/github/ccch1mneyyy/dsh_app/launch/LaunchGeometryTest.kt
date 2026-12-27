@@ -92,16 +92,20 @@ class LaunchGeometryTest {
         assertEquals("[dsh-app] launch: first frame 500 ms, ready 540 ms, handed over 610 ms, gone 900 ms", late)
     }
 
-    @Test fun launchWindowIsThePageAloneNoIcon() {
+    @Test fun launchWindowIsThePageUnderTheBadgeEveryIconShares() {
         for (dir in listOf("drawable", "drawable-v21")) {
             val items = xml("$dir/launch_background.xml").children("item")
-            // A window background can't follow the chosen 桌面图标: no icon at all.
-            assertTrue(dir, items.none { it.hasAttribute("android:drawable") })
-            assertEquals(dir, 1, items.size)
+            assertEquals(dir, 2, items.size)
             // The page gradient, from the colours the app reads back in `begin`.
-            val gradient = items.single().children("gradient").single()
+            val gradient = items.first().children("gradient").single()
             assertEquals("@color/launch_background_top", gradient.getAttribute("android:startColor"))
             assertEquals("@color/launch_background_bottom", gradient.getAttribute("android:endColor"))
+            // The window cannot follow the chosen 桌面图标, so it shows the badge they all share.
+            val badge = items.last()
+            assertEquals("@mipmap/ic_launcher_foreground", badge.getAttribute("android:drawable"))
+            assertEquals("center", badge.getAttribute("android:gravity"))
+            assertEquals("124dp", badge.getAttribute("android:width"))
+            assertEquals("124dp", badge.getAttribute("android:height"))
         }
     }
 
