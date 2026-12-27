@@ -43,7 +43,7 @@ jobs:
 
       - name: Restore Flutter SDK
         id: flutter-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d1c52a9c # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d1c52a9 # v6.1.0
         with:
           path: ~/flutter-sdk
           key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ env.FLUTTER_SHA256 }}
