@@ -1,0 +1,105 @@
+# Goldens are compared pixel for pixel, and they were drawn on Linux with the
+# fonts ci.yml pins. A screen that legitimately changed is recorded there, never
+# on a developer's desktop, whose fonts draw different pixels.
+name: Regenerate goldens
+
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Space-separated test files or directories under app/test (empty = every file with goldens)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regen-goldens
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  FLUTTER_SHA256: af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230
+  DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
+  NOTO_CJK_VERSION: 1:20230817+repack1-3
+  NOTO_EMOJI_VERSION: v2.051
+  TZ: Asia/Shanghai
+
+jobs:
+  goldens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Restore Flutter SDK
+        id: flutter-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d1c52a9c # v6.1.0
+        with:
+          path: ~/flutter-sdk
+          key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ env.FLUTTER_SHA256 }}
+
+      - name: Install Flutter
+        if: steps.flutter-cache.outputs.cache-hit != 'true'
+        run: |
+          archive="$RUNNER_TEMP/flutter.zip"
+          curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.7-stable.tar.xz" -o "$archive"
+          echo "$FLUTTER_SHA256  $archive" | sha256sum -c -
+          mkdir -p ~/flutter-sdk
+          tar -xf "$archive" -C ~/flutter-sdk
+
+      - name: Add Flutter to PATH
+        run: echo "$HOME/flutter-sdk/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Install the fonts the goldens are drawn with
+        run: |
+          sudo apt-get update -q
+          apt-get download fonts-noto-cjk="$NOTO_CJK_VERSION" fonts-noto-cjk-extra="$NOTO_CJK_VERSION"
+          for deb in fonts-noto-cjk*.deb; do dpkg-deb -x "$deb" unpacked; done
+          sudo install -Dm644 -t "$DSH_TEST_FONT_DIR" unpacked/usr/share/fonts/opentype/noto/NotoSansCJK-{Regular,Bold,Light}.ttc
+          curl -fsSL --retry 3 -o NotoColorEmoji.ttf "https://raw.githubusercontent.com/googlefonts/noto-emoji/$NOTO_EMOJI_VERSION/fonts/NotoColorEmoji.ttf"
+          echo "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b  NotoColorEmoji.ttf" | sha256sum -c -
+          sudo install -Dm644 NotoColorEmoji.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf
+
+      - name: Prepare the app
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          python3 tool/l10n_merge.py --no-gen
+          flutter gen-l10n
+
+      - name: Record the goldens
+        working-directory: app
+        run: |
+          targets="${{ inputs.tests }}"
+          if [ -z "$targets" ]; then targets=$(grep -rl --include='*_test.dart' matchesGoldenFile test | sort); fi
+          flutter test --no-pub --update-goldens $targets
+
+      - name: Pack the goldens that changed
+        id: changed
+        run: |
+          git status --porcelain -- app/test | awk '{print $2}' > "$RUNNER_TEMP/changed.txt"
+          if [ -s "$RUNNER_TEMP/changed.txt" ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+            tar -cf "$RUNNER_TEMP/goldens.tar" -C "$GITHUB_WORKSPACE" -T "$RUNNER_TEMP/changed.txt"
+          fi
+          cat "$RUNNER_TEMP/changed.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.changed.outputs.any == 'true'
+        with:
+          name: goldens-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/goldens.tar
+            ${{ runner.temp }}/changed.txt
+          if-no-files-found: error
+          retention-days: 7
