@@ -12,7 +12,9 @@ import '../../../l10n/l10n.dart';
 import '../../../state/android_features.dart';
 import '../../../state/app_icon_state.dart';
 import '../../common/pressable.dart';
-import '../../shell/brand_glyph.g.dart';
+
+import 'package:flutter/services.dart' show rootBundle;
+
 import '../../theme/theme.dart';
 import '../../common/brief_notice.dart';
 
@@ -196,36 +198,38 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.color != color || old.icon != icon || old.mask != mask;
 }
 
-/// How each launcher icon is drawn: the gradient of its background layer
-/// (`res/drawable/ic_launcher[_<name>]_background.xml`, the same diagonal for
-/// all four) and its glyph.
+/// How each launcher icon is drawn: the flat colour of its background layer
+/// (`res/drawable/ic_launcher[_<name>]_background.xml`) under the badge and mark.
 class AppIconArt {
-  const AppIconArt._(this.from, this.to, this.glyph, [this.mono]);
+  const AppIconArt._(this.background);
 
-  /// Top-left and bottom-right of the background gradient.
-  final Color from;
-  final Color to;
-  final AppIconGlyph glyph;
-
-  /// The flat glyph colour, for [AppIconGlyph.mono].
-  final Color? mono;
-
-  /// The gradient's ends in the launcher's 108 grid (ic_launcher_background.xml).
-  static const start = Offset(7.57, -5.87);
-  static const end = Offset(100.43, 113.87);
+  final Color background;
 
   static AppIconArt of(AppIcon icon) => switch (icon) {
-    // The default icon; on the phone its glyph is the original art, here the
-    // brand master's glass (the same fit).
-    AppIcon.mist => const AppIconArt._(Color(0xFF9AB0E8), Color(0xFF405AAD), AppIconGlyph.glassDark),
-    AppIcon.night => const AppIconArt._(Color(0xFF2C3D6C), Color(0xFF0C122D), AppIconGlyph.glassDark),
-    AppIcon.frost => const AppIconArt._(Color(0xFFFCFDFF), Color(0xFFDDE5F8), AppIconGlyph.glassLight),
-    AppIcon.ink => const AppIconArt._(Color(0xFF292B30), Color(0xFF0D0E11), AppIconGlyph.mono, Color(0xFFF5F7FB)),
+    AppIcon.mist => const AppIconArt._(Color(0xFF090E10)),
+    AppIcon.night => const AppIconArt._(Color(0xFF102537)),
+    AppIcon.frost => const AppIconArt._(Color(0xFFF1FBFF)),
+    AppIcon.ink => const AppIconArt._(Color(0xFF161B21)),
   };
 }
 
-/// The brand glyph's three renderings (`assets/brand/glyph-*.svg`).
-enum AppIconGlyph { glassDark, glassLight, mono }
+/// The brand mark of every icon's foreground layer: 49% of the layer's height at
+/// the centre of the launcher's 108 grid, decoded once.
+class _BrandMark extends ChangeNotifier {
+  _BrandMark() {
+    unawaited(_decode());
+  }
+
+  static final instance = _BrandMark();
+  ui.Image? image;
+
+  Future<void> _decode() async {
+    final data = await rootBundle.load('assets/brand/pengbao.png');
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    image = (await codec.getNextFrame()).image;
+    notifyListeners();
+  }
+}
 
 /// [icon] as the launcher shows it: [size] square, cut to [mask] (an outline
 /// in 0…1, see [AppIconState.mask]; a rounded square when null), with a
@@ -240,20 +244,25 @@ class AppIconPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: Size.square(size),
-    painter: _IconPainter(icon, mask, Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08)),
+    painter: _IconPainter(
+      icon,
+      mask,
+      Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
+      _BrandMark.instance,
+    ),
   );
 }
 
 class _IconPainter extends CustomPainter {
-  const _IconPainter(this.icon, this.mask, this.edge);
+  _IconPainter(this.icon, this.mask, this.edge, this.mark) : super(repaint: mark);
 
   final AppIcon icon;
   final List<double>? mask;
   final Color edge;
+  final _BrandMark mark;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final art = AppIconArt.of(icon);
     final clip = launcherMaskPath(mask, size.width);
     canvas
       ..save()
@@ -262,23 +271,18 @@ class _IconPainter extends CustomPainter {
       // The visible 72 of the 108 grid, as on the launcher.
       ..scale(size.width / 72)
       ..translate(-18, -18)
-      ..drawRect(
-        const Rect.fromLTWH(0, 0, 108, 108),
-        Paint()..shader = ui.Gradient.linear(AppIconArt.start, AppIconArt.end, [art.from, art.to]),
+      ..drawRect(const Rect.fromLTWH(0, 0, 108, 108), Paint()..color = AppIconArt.of(icon).background);
+    // The foreground layer: a black badge the size of the layer, the mark on top.
+    canvas.drawCircle(const Offset(54, 54), 54, Paint()..color = const Color(0xFF000000));
+    final image = mark.image;
+    if (image != null) {
+      const height = 0.49 * 108;
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        Rect.fromCenter(center: const Offset(54, 54), width: height * image.width / image.height, height: height),
+        Paint()..filterQuality = FilterQuality.high,
       );
-    switch (art.glyph) {
-      case AppIconGlyph.mono:
-        final paint = Paint()..color = art.mono!;
-        canvas
-          ..drawPath(BrandGlyph.body, paint)
-          ..drawPath(BrandGlyph.bubble, paint);
-      case AppIconGlyph.glassDark || AppIconGlyph.glassLight:
-        final dark = art.glyph == AppIconGlyph.glassDark;
-        canvas
-          ..drawPath(BrandGlyph.body, Paint()..shader = dark ? BrandGlyph.tailDark : BrandGlyph.tailLight)
-          ..drawPath(BrandGlyph.fin, Paint()..shader = dark ? BrandGlyph.finDark : BrandGlyph.finLight)
-          ..drawPath(BrandGlyph.belly, Paint()..shader = dark ? BrandGlyph.bellyDark : BrandGlyph.bellyLight)
-          ..drawPath(BrandGlyph.bubble, Paint()..shader = dark ? BrandGlyph.bubbleDark : BrandGlyph.bubbleLight);
     }
     canvas
       ..restore()

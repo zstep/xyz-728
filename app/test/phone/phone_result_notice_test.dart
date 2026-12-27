@@ -15,7 +15,7 @@ void main() {
     group: 'local|s1',
     key: 'phone-1',
     attention: true,
-    title: 'DSH Go',
+    title: '鹏宝 AI',
     text: 'Task complete',
     publicText: 'Task ended',
     sessionId: 's1',

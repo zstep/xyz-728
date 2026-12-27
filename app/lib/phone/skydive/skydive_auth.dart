@@ -513,7 +513,7 @@ class SkydiveCallbackServer {
             HttpStatus.ok,
             title: '登录成功',
             heading: 'ChatGPT 授权已完成',
-            body: '你现在可以关闭此页面，返回 dsh-Go 继续使用 Skydive 实验通道。',
+            body: '你现在可以关闭此页面，返回 鹏宝 AI 继续使用 Skydive 实验通道。',
           );
           if (!_completer.isCompleted) {
             _completer.complete(result);

@@ -112,7 +112,7 @@ final gatewayDeviceProvider = Provider<({String name, String platform})>((ref) {
   } on Object {
     name = '';
   }
-  return (name: name.isEmpty ? 'DSH Go' : name, platform: Platform.operatingSystem);
+  return (name: name.isEmpty ? '鹏宝 AI' : name, platform: Platform.operatingSystem);
 });
 
 typedef GatewayDialerFactory = GatewayDialer Function(

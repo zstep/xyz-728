@@ -66,7 +66,10 @@ Future<void> _pump(
     goldenApp(
       home: _page(),
       brightness: brightness,
-      overrides: [launcherIconChannelProvider.overrideWithValue(launcher), operatingSystemProvider.overrideWithValue(os)],
+      overrides: [
+        launcherIconChannelProvider.overrideWithValue(launcher),
+        operatingSystemProvider.overrideWithValue(os),
+      ],
     ),
   );
   await tester.pumpAndSettle();
@@ -280,36 +283,40 @@ void main() {
   group('the previews match the shipped icons', () {
     const res = 'android/app/src/main/res';
 
-    test('background gradients', () {
+    test('background colours', () {
       for (final icon in AppIcon.values) {
         final file = icon == AppIcon.mist ? 'ic_launcher_background' : 'ic_launcher_${icon.name}_background';
         final xml = File('$res/drawable/$file.xml').readAsStringSync();
-        double attr(String a) => double.parse(RegExp('android:$a="([-0-9.]+)"').firstMatch(xml)!.group(1)!);
-        final colors = [
-          for (final m in RegExp('android:color="#([0-9A-Fa-f]{8})"').allMatches(xml))
-            Color(int.parse(m.group(1)!, radix: 16)),
-        ];
-        final art = AppIconArt.of(icon);
-        expect(colors, [art.from, art.to], reason: file);
-        expect(Offset(attr('startX'), attr('startY')), AppIconArt.start, reason: file);
-        expect(Offset(attr('endX'), attr('endY')), AppIconArt.end, reason: file);
+        final hex = RegExp('android:color="#([0-9A-Fa-f]+)"').firstMatch(xml)!.group(1)!;
+        expect(Color(0xFF000000 | int.parse(hex, radix: 16)), AppIconArt.of(icon).background, reason: file);
       }
     });
 
-    testWidgets("墨's glyph colour", (tester) async {
-      final bytes = File('$res/mipmap-xxxhdpi/ic_launcher_ink_foreground.png').readAsBytesSync();
-      final rgba = await tester.runAsync(() async {
-        final frame = await (await ui.instantiateImageCodec(bytes)).getNextFrame();
+    testWidgets('the brand mark, centred in the foreground layer', (tester) async {
+      Future<ByteData> rgba(String file) async => (await tester.runAsync(() async {
+        final frame = await (await ui.instantiateImageCodec(File(file).readAsBytesSync())).getNextFrame();
         return (await frame.image.toByteData())!;
-      });
-      // Inside the body (108 grid (53.5, 70)), at 4 px per unit.
-      final at = (280 * 432 + 214) * 4;
-      final pixel = [for (var i = 0; i < 4; i++) rgba!.getUint8(at + i)];
-      final mono = AppIconArt.of(AppIcon.ink).mono!;
-      expect(pixel[3], 255);
-      expect(pixel[0], closeTo((mono.r * 255).round(), 2));
-      expect(pixel[1], closeTo((mono.g * 255).round(), 2));
-      expect(pixel[2], closeTo((mono.b * 255).round(), 2));
+      }))!;
+      final layer = await rgba('$res/mipmap-xxxhdpi/ic_launcher_ink_foreground.png');
+      final mark = await rgba('assets/brand/pengbao.png');
+      // A point on the bird's lower body, at 4 px per grid unit.
+      const x = 200, y = 300, side = 432;
+      // The mark is 49% of the layer's height, centred on the layer.
+      const height = 0.49 * side, width = height * 542 / 568;
+      const left = (side - width) / 2, top = (side - height) / 2;
+      List<int> channels(ByteData image, int px, int py, int w) {
+        final at = (py * w + px) * 4;
+        return [for (var i = 0; i < 4; i++) image.getUint8(at + i)];
+      }
+
+      // Resampling moves the edges of a stroke by a fraction of a pixel.
+      expect(
+        channels(layer, x, y, side),
+        orderedEquals([
+          for (final channel in channels(mark, ((x - left) / width * 542).round(), ((y - top) / height * 568).round(), 542))
+            closeTo(channel, 24),
+        ]),
+      );
     });
   });
 

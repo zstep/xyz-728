@@ -35,7 +35,6 @@ Color _pixel(ByteData rgba, int x, int y) {
   );
 }
 
-Color _lerp(AppIconArt art, double t) => Color.lerp(art.from, art.to, t)!;
 
 Matcher _isNear(Color expected) => predicate<Color>(
   (color) => (color.r - expected.r).abs() < 0.03 && (color.g - expected.g).abs() < 0.03 && (color.b - expected.b).abs() < 0.03,
@@ -74,13 +73,12 @@ void main() {
       }
     });
 
-    test('the layers are the art the previews draw: the gradient\'s two ends, a glyph in the middle', () async {
+    test('the layers are the art the previews draw: a flat colour, a glyph in the middle', () async {
       for (final choice in AppIcon.values.where((icon) => icon != AppIcon.mist)) {
         final art = AppIconArt.of(choice);
         final background = await _decode('$_project/AppScope/resources/base/media/${choice.name}_background.png');
-        // The corners of the visible 72 of the 108 grid lie inside the gradient's ends.
-        expect(_pixel(background, 0, 0), _isNear(_lerp(art, 0.069)), reason: '${choice.name} top left');
-        expect(_pixel(background, 1023, 1023), _isNear(_lerp(art, 0.931)), reason: '${choice.name} bottom right');
+        expect(_pixel(background, 0, 0), _isNear(art.background), reason: '${choice.name} top left');
+        expect(_pixel(background, 1023, 1023), _isNear(art.background), reason: '${choice.name} bottom right');
         final foreground = await _decode('$_project/AppScope/resources/base/media/${choice.name}_foreground.png');
         expect(_pixel(foreground, 0, 0).a, 0, reason: 'the launcher masks a transparent layer');
         expect(_pixel(foreground, 512, 720).a, greaterThan(0.9), reason: 'the body of the glyph');
