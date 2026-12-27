@@ -81,7 +81,8 @@ jobs:
         working-directory: app
         run: |
           targets="${{ inputs.tests }}"
-          if [ -z "$targets" ]; then targets=$(grep -rl --include='*_test.dart' matchesGoldenFile test | sort); fi
+          # Goldens are matched directly or through the golden harness helpers.
+          if [ -z "$targets" ]; then targets=$(grep -rlE --include='*_test.dart' 'matchesGoldenFile|goldenBoth|goldenTall|goldenBots|goldens/' test | sort); fi
           flutter test --no-pub --update-goldens $targets
 
       - name: Pack the goldens that changed
