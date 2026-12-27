@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show gzip;
+import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' show TarDecoder;
 import 'package:collection/collection.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/dart.dart' show DartSha256;
 import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
@@ -10,6 +14,9 @@ import 'package:uuid/uuid.dart';
 
 import '../secrets/secure_storage.dart';
 
+part 'pengbao_market.dart';
+part 'pengbao_bots.dart';
+part 'pengbao_bot_run.dart';
 part 'pengbao_cloud.dart';
 part 'pengbao_upload.dart';
 
@@ -168,8 +175,8 @@ class PengbaoService {
     _access = access;
   }
 
-  Future<List<PengbaoModel>> models() async {
-    final data = await _json('/api/v1/models');
+  Future<List<PengbaoModel>> models({Future<void>? abort}) async {
+    final data = _object(await _request('/api/v1/models', abort: abort));
     final rows = data['data'];
     if (rows is! List) throw const PengbaoFailure('鹏宝模型列表响应无效');
     final configured = rows.any(
@@ -201,6 +208,8 @@ class PengbaoService {
     List<Map<String, dynamic>> messages, {
     List<Map<String, dynamic>> files = const [],
     Future<void>? abortTrigger,
+    List<CloudJson>? tools,
+    void Function(List<dynamic>)? onToolCalls,
   }) async* {
     final session = _session;
     final body = jsonEncode({
@@ -208,6 +217,7 @@ class PengbaoService {
       'messages': messages,
       if (files.isNotEmpty) 'files': files,
       'stream': true,
+      'tools': ?tools,
     });
     final response = await _authorized(
       () => http.AbortableRequest('POST', Uri.parse('$_server/api/v1/chat/completions'), abortTrigger: abortTrigger)
@@ -229,6 +239,7 @@ class PengbaoService {
         final delta = choices is List && choices.isNotEmpty && choices.first is Map ? choices.first['delta'] : null;
         final text = delta is Map ? delta['content'] : null;
         if (text is String) yield text;
+        if (delta is Map && delta['tool_calls'] is List) onToolCalls?.call(delta['tool_calls']);
         final error = decoded is Map ? decoded['error'] : null;
         if (error != null) {
           throw _failure(response.statusCode, jsonEncode(error));
@@ -270,12 +281,18 @@ class PengbaoService {
     return response;
   }
 
-  Future<dynamic> _request(String path, {Map<String, Object?>? body, bool authenticated = true}) async {
+  Future<dynamic> _request(
+    String path, {
+    Map<String, Object?>? body,
+    bool authenticated = true,
+    Future<void>? abort,
+  }) async {
     final session = _session;
     http.Request build() {
-      final request = http.Request(body == null ? 'GET' : 'POST', Uri.parse('$_server$path'))
-        ..followRedirects = false
-        ..headers['Accept'] = 'application/json';
+      final request =
+          http.AbortableRequest(body == null ? 'GET' : 'POST', Uri.parse('$_server$path'), abortTrigger: abort)
+            ..followRedirects = false
+            ..headers['Accept'] = 'application/json';
       if (body != null) {
         request.headers['Content-Type'] = 'application/json';
         request.body = jsonEncode(body);

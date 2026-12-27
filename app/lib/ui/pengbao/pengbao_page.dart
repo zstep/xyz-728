@@ -10,6 +10,7 @@ import '../common/discard_guard.dart';
 import '../theme/app_icons.dart';
 
 part 'pengbao_views.dart';
+part 'pengbao_bot_views.dart';
 
 class PengbaoPage extends StatefulWidget {
   const PengbaoPage({super.key, this.service, this.picker});
@@ -29,6 +30,14 @@ class _PengbaoPageState extends State<PengbaoPage> {
   final _scroll = ScrollController();
   final _uploads = <PengbaoUpload>[];
   PengbaoCloud? _cloud;
+  BotWorkspace? _workspace;
+  BotWorkspace get _bots => _workspace!;
+  bool get _botMode => _workspace?.botMode == true;
+  final _botPrompt = TextEditingController();
+  String? _botModel;
+  String? _running;
+  String _answer = '';
+  String? _action;
   String? _draftOwner;
   CloudChat? _chat;
   CloudTurn? _turn;
@@ -54,7 +63,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
 
   bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty;
   bool get _ready => _service.signedIn && _cloud != null;
-  bool get _editable => !_busy && _turn == null;
+  bool get _editable => !_busy && (_botMode || _turn == null);
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -71,6 +80,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
       _conflict = error is PengbaoFailure && error.statusCode == 409;
       if (!_service.signedIn && _cloud != null) {
         _cloud = null;
+        _clearBots();
         _mfa = _recovery = false;
         _password.clear();
         _code.clear();
@@ -89,14 +99,20 @@ class _PengbaoPageState extends State<PengbaoPage> {
     final cloud = await _service.cloud();
     final models = await _service.models();
     final pending = await cloud.pending();
+    final workspace = BotWorkspace(cloud);
+    await workspace.restore();
     if (!mounted) return;
     if (_draftOwner != cloud.account) _reset();
     _draftOwner = cloud.account;
     _cloud = cloud;
+    _workspace = workspace;
     _models = models;
+    _selectBotModel();
     _turn ??= pending;
     _selectModel(_turn?.model ?? _model);
-    if (_turn?.chatId case final String id) _chat = await cloud.open(id);
+    final id = _turn == null ? workspace.cloudId : _turn!.chatId;
+    if (id != null) _chat = await cloud.open(id);
+    if (_turn == null) _selectModel(_chat?.model ?? _model);
     _bottom();
   }
 
@@ -112,7 +128,62 @@ class _PengbaoPageState extends State<PengbaoPage> {
     _model = null;
   }
 
-  void _changeModel(String? model) => setState(() => _model = model);
+  void _changeModel(String? model) => setState(() {
+    if (_botMode) {
+      _botModel = model;
+    } else {
+      _model = model;
+    }
+  });
+
+  void _clearBots() {
+    _workspace = null;
+    _botPrompt.clear();
+    _botModel = _running = _action = null;
+    _answer = '';
+  }
+
+  void _selectBotModel() {
+    final model = _bots.model ?? _model;
+    _botModel = _models.any((item) => item.id == model) ? model : _models.firstOrNull?.id;
+  }
+
+  Future<void> _sendBot() => _run(() async {
+    final prompt = _botPrompt.text.trim();
+    if (prompt.isEmpty) return;
+    final cancel = Completer<void>();
+    setState(() {
+      _cancel = cancel;
+      _running = prompt;
+      _answer = '';
+    });
+    try {
+      await for (final text in _bots.run(
+        _botModel!,
+        prompt,
+        cancel,
+        onAction: (action) {
+          if (mounted) setState(() => _action = action);
+        },
+      )) {
+        if (!mounted) return;
+        setState(() {
+          _action = null;
+          _answer += text;
+        });
+        _bottom();
+      }
+      if (mounted) _botPrompt.clear();
+    } catch (_) {
+      if (cancel.isCompleted) throw const PengbaoFailure('生成已停止');
+      rethrow;
+    } finally {
+      _running = _action = null;
+      _answer = '';
+      _bottom();
+    }
+  });
+
   void _remove(PengbaoUpload item) => setState(() => _uploads.remove(item));
   void _toggleRecovery() => setState(() => _recovery = !_recovery);
 
@@ -134,9 +205,10 @@ class _PengbaoPageState extends State<PengbaoPage> {
   });
 
   Future<void> _signOut() => _run(() async {
-    if (_draft && !await _confirm('退出并舍弃未发送的草稿？')) return;
+    if ((_draft || _botPrompt.text.isNotEmpty) && !await _confirm('退出并舍弃未发送的草稿？')) return;
     if (!mounted) return;
     _reset();
+    _clearBots();
     _cloud = null;
     _models = const [];
     _email.clear();
@@ -148,8 +220,16 @@ class _PengbaoPageState extends State<PengbaoPage> {
   });
 
   Future<void> _switch([String? id]) async {
+    if (_botMode) {
+      if (!await _allowBotChange()) return;
+      await _bots.open(id);
+      if (mounted) _botPrompt.clear();
+      _bottom();
+      return;
+    }
     if (_draft && !await _confirm('切换会话并舍弃未发送的草稿？')) return;
     final chat = id == null ? null : await _cloud!.open(id);
+    await _bots.rememberCloud(id);
     if (!mounted) return;
     _reset();
     _chat = chat;
@@ -160,7 +240,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
   Future<void> _list() async {
     List<CloudTitle>? rows;
     await _run(() async {
-      rows = await _cloud!.list();
+      rows = _botMode ? _bots.history : await _cloud!.list();
     });
     if (!mounted || rows == null) return;
     final selected = await showAppSheet<String>(context, builder: (context) => _history(context, rows!));
@@ -168,9 +248,10 @@ class _PengbaoPageState extends State<PengbaoPage> {
   }
 
   Future<void> _refresh() => _run(() async {
-    if (_chat case final chat?) _chat = await _cloud!.open(chat.id);
+    if (!_botMode && _chat != null) _chat = await _cloud!.open(_chat!.id);
     _models = await _service.models();
     _selectModel(_model);
+    if (!_models.any((m) => m.id == _botModel)) _selectBotModel();
     _bottom();
   });
 
@@ -261,6 +342,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
     final turn = _turn!;
     _chat = await _cloud!.save(turn, branch: branch);
     _turn = null;
+    await _bots.rememberCloud(_chat!.id);
     if (_chat!.tip != turn.assistant['id']) _error = '已保存到原分支，当前显示网页端最新分支';
     _bottom();
   }
@@ -291,20 +373,28 @@ class _PengbaoPageState extends State<PengbaoPage> {
     _password.dispose();
     _code.dispose();
     _prompt.dispose();
+    _botPrompt.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => DiscardGuard(
-    listenable: _prompt,
-    isDirty: () => _ready && _draft,
+    listenable: Listenable.merge([_prompt, _botPrompt]),
+    isDirty: () => _ready && (_draft || _botPrompt.text.isNotEmpty),
     child: Scaffold(
       appBar: AppBar(
-        title: Text(_ready ? (_chat?.title ?? '鹏宝 AI') : '鹏宝 AI', overflow: TextOverflow.ellipsis),
+        title: Text(
+          _botMode ? _bots.selected.title : (_ready ? _chat?.title : null) ?? '鹏宝 AI',
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           if (_ready) ...[
-            IconButton(tooltip: '云端会话', onPressed: _editable ? _list : null, icon: const Icon(AppIcons.history)),
+            IconButton(
+              tooltip: _botMode ? 'Bot 历史' : '云端会话',
+              onPressed: _editable ? _list : null,
+              icon: const Icon(AppIcons.history),
+            ),
             IconButton(
               tooltip: '新建会话',
               onPressed: _editable ? () => _run(() => _switch()) : null,
@@ -317,7 +407,12 @@ class _PengbaoPageState extends State<PengbaoPage> {
         ],
       ),
       body: _ready
-          ? _chatView()
+          ? Column(
+              children: [
+                _modeBar(),
+                Expanded(child: _chatView()),
+              ],
+            )
           : !_service.signedIn
           ? _loginView()
           : Center(

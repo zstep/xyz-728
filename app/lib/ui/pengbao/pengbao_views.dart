@@ -63,8 +63,11 @@ extension _PengbaoViews on _PengbaoPageState {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const ListTile(leading: Icon(AppIcons.cloud), title: Text('云端会话')),
-        if (rows.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('暂无云端会话')),
+        ListTile(
+          leading: Icon(_botMode ? AppIcons.bot : AppIcons.cloud),
+          title: Text(_botMode ? 'Bot 历史 · ${_bots.selected.title}' : '云端会话'),
+        ),
+        if (rows.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(_botMode ? '暂无本机对话' : '暂无云端会话')),
         Flexible(
           child: ListView.builder(
             shrinkWrap: true,
@@ -72,7 +75,7 @@ extension _PengbaoViews on _PengbaoPageState {
             itemBuilder: (context, index) {
               final row = rows[index];
               return ListTile(
-                selected: row.id == _chat?.id,
+                selected: row.id == (_botMode ? _bots.current : _chat?.id),
                 title: Text(row.title, maxLines: 2, overflow: TextOverflow.ellipsis),
                 onTap: () => Navigator.pop(context, row.id),
               );
@@ -154,14 +157,22 @@ extension _PengbaoViews on _PengbaoPageState {
   );
 
   Widget _chatView() {
-    final turn = _turn;
+    final turn = _botMode ? null : _turn;
+    final selected = _botMode ? _botModel : _model;
+    final send = _botMode ? _sendBot : _send;
     final branch = _conflict;
-    final messages = [
-      for (final node in _chat?.path ?? const <CloudJson>[])
-        if (turn == null || (node['id'] != turn.user['id'] && node['id'] != turn.assistant['id'])) node,
-      if (turn != null) ...[turn.user, turn.assistant],
-    ];
-    final canSend = _editable && _model != null && _uploads.every((item) => item.file != null);
+    final messages = _botMode
+        ? [
+            ..._bots.messages,
+            if (_running != null) {'role': 'user', 'content': _running},
+            if (_answer.isNotEmpty) {'role': 'assistant', 'content': _answer},
+          ]
+        : [
+            for (final node in _chat?.path ?? const <CloudJson>[])
+              if (turn == null || (node['id'] != turn.user['id'] && node['id'] != turn.assistant['id'])) node,
+            if (turn != null) ...[turn.user, turn.assistant],
+          ];
+    final canSend = _editable && selected != null && (_botMode || _uploads.every((item) => item.file != null));
     return Column(
       children: [
         if (_busy) const LinearProgressIndicator(),
@@ -169,8 +180,8 @@ extension _PengbaoViews on _PengbaoPageState {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: DropdownButtonFormField<String>(
-              key: ValueKey(_model),
-              initialValue: _model,
+              key: ValueKey(selected),
+              initialValue: selected,
               isExpanded: true,
               decoration: const InputDecoration(labelText: '模型', isDense: true),
               items: [
@@ -187,7 +198,16 @@ extension _PengbaoViews on _PengbaoPageState {
           const Text('当前账号没有可用的文本模型'),
         Expanded(
           child: messages.isEmpty
-              ? const Center(child: Text('发送后同步到鹏宝云端\n选择文件后将立即上传', textAlign: TextAlign.center))
+              ? Center(
+                  child: Text(
+                    _botMode
+                        ? (_bots.main
+                              ? '鹏宝 · 主理 Bot\n可以帮你制定计划或查询 Bot 市场\n对话仅保存在本机，消息发送给所选模型'
+                              : '使用 Bot 的身份说明和只读文本技能\n对话仅保存在本机，消息发送给所选模型')
+                        : '发送后同步到鹏宝云端\n选择文件后将立即上传',
+                    textAlign: TextAlign.center,
+                  ),
+                )
               : ListView.builder(
                   controller: _scroll,
                   padding: const EdgeInsets.all(16),
@@ -205,7 +225,8 @@ extension _PengbaoViews on _PengbaoPageState {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
-        if (_uploads.isNotEmpty) _tray(),
+        if (_action != null) Text(_action!),
+        if (!_botMode && _uploads.isNotEmpty) _tray(),
         SafeArea(
           top: false,
           child: Padding(
@@ -230,26 +251,34 @@ extension _PengbaoViews on _PengbaoPageState {
                   )
                 : Row(
                     children: [
-                      IconButton(
-                        tooltip: '选择并上传文件',
-                        onPressed: _editable && _uploads.length < maxAttachments ? _pick : null,
-                        icon: const Icon(AppIcons.files),
-                      ),
+                      if (!_botMode)
+                        IconButton(
+                          tooltip: '选择并上传文件',
+                          onPressed: _editable && _uploads.length < maxAttachments ? _pick : null,
+                          icon: const Icon(AppIcons.files),
+                        ),
                       Expanded(
                         child: TextField(
-                          controller: _prompt,
+                          controller: _botMode ? _botPrompt : _prompt,
                           minLines: 1,
                           maxLines: 5,
                           enabled: _editable,
-                          decoration: const InputDecoration(hintText: '给鹏宝发消息', border: OutlineInputBorder()),
-                          onSubmitted: canSend ? (_) => _send() : null,
+                          decoration: InputDecoration(
+                            hintText: _botMode ? '给 Bot 发消息' : '给鹏宝发消息',
+                            border: const OutlineInputBorder(),
+                          ),
+                          onSubmitted: canSend ? (_) => send() : null,
                         ),
                       ),
                       if (_cancel != null)
-                        IconButton(onPressed: _stop, tooltip: '停止上传', icon: const Icon(AppIcons.stopGenerating))
+                        IconButton(
+                          onPressed: _stop,
+                          tooltip: _botMode ? '停止生成' : '停止上传',
+                          icon: const Icon(AppIcons.stopGenerating),
+                        )
                       else
                         IconButton.filled(
-                          onPressed: canSend ? _send : null,
+                          onPressed: canSend ? send : null,
                           tooltip: '发送',
                           icon: const Icon(AppIcons.send),
                         ),

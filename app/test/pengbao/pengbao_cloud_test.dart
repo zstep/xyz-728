@@ -327,6 +327,32 @@ void main() {
     expect(server.writes, isEmpty);
   });
 
+  testWidgets('restore both active conversations and keep Bot replies out of cloud history', (tester) async {
+    server.webHistory();
+    final bots = BotWorkspace(cloud);
+    await bots.rememberCloud('c');
+    await bots.mode(true);
+    await tester.runAsync(() => bots.run('m', 'local only', Completer<void>()).join());
+    service.close();
+    service = server.service();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLightTheme(),
+        home: PengbaoPage(service: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('local only'), findsOneWidget);
+    expect(find.text('answer'), findsNothing);
+    await tester.tap(find.text('会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('answer'), findsOneWidget);
+    expect(find.text('local only'), findsNothing);
+    expect(server.creates, 0);
+    expect(server.writes, isEmpty);
+    expect(jsonEncode(server.completions.single), isNot(contains('web-file')));
+  });
+
   testWidgets('select, retry, send, refresh web history and isolate new draft', (tester) async {
     server.failedProcessing = true;
     await tester.pumpWidget(
