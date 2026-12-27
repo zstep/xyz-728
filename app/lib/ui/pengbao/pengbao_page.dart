@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 
+import '../../pengbao/pengbao_computer.dart';
+import '../../pengbao/pengbao_relay.dart';
 import '../../pengbao/pengbao_service.dart';
+import '../../pengbao/pengbao_voice.dart';
+import '../../state/app_info.dart';
 import '../../state/attachments.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
@@ -10,6 +15,7 @@ import '../common/discard_guard.dart';
 import '../theme/app_icons.dart';
 
 part 'pengbao_views.dart';
+part 'pengbao_device_views.dart';
 part 'pengbao_bot_views.dart';
 
 class PengbaoPage extends StatefulWidget {
@@ -21,7 +27,82 @@ class PengbaoPage extends StatefulWidget {
   State<PengbaoPage> createState() => _PengbaoPageState();
 }
 
-class _PengbaoPageState extends State<PengbaoPage> {
+class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
+  final _remotePrompt = TextEditingController();
+  PengbaoComputer? _computer;
+  PengbaoVoice? _voice;
+  bool get _remote => !_botMode && _computer?.ready == true;
+  bool get _hasDraft => _draft || _botPrompt.text.isNotEmpty || _remotePrompt.text.isNotEmpty;
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  void _onDevice() {
+    if (!mounted) return;
+    if (!_computer!.ready) _remotePrompt.clear();
+    _rebuild();
+    if (_remote) _bottom();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _voice?.cancel();
+    if (state == AppLifecycleState.resumed && _ready && !_busy) {
+      unawaited(
+        _run(() async {
+          final account = await _service.cloud();
+          if (account.account != _cloud!.account) {
+            await _service.signOut();
+            throw const PengbaoFailure('账号已变更，请重新登录');
+          }
+        }),
+      );
+    }
+  }
+
+  Widget _microphone(TextEditingController prompt, bool enabled) {
+    final voice = _voice;
+    if (voice != null) {
+      return IconButton(
+        tooltip: voice.recording
+            ? '完成录音'
+            : voice.playing
+            ? '停止朗读'
+            : '取消语音',
+        onPressed: voice.recording ? voice.finish : voice.cancel,
+        icon: const Icon(AppIcons.stop),
+      );
+    }
+    return IconButton(
+      tooltip: '语音输入',
+      onPressed: !enabled
+          ? null
+          : () => _run(() async {
+              final voice = _voice = PengbaoVoice(_cloud!);
+              final remote = _remote ? _computer?.device : null;
+              try {
+                final text = await voice.dictate(_rebuild);
+                if (mounted && text != null && (remote == null || remote == _computer?.device)) {
+                  prompt.text += text;
+                }
+              } finally {
+                _voice = null;
+              }
+            }),
+      icon: const Icon(AppIcons.voice),
+    );
+  }
+
+  Future<void> _readAloud(String text) => _run(() async {
+    final voice = _voice = PengbaoVoice(_cloud!);
+    _rebuild();
+    try {
+      await voice.read(text, _rebuild);
+    } finally {
+      _voice = null;
+    }
+  });
   late final _service = widget.service ?? PengbaoService();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -53,6 +134,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(
       _run(() async {
         await _service.restore();
@@ -106,12 +188,17 @@ class _PengbaoPageState extends State<PengbaoPage> {
     _draftOwner = cloud.account;
     _cloud = cloud;
     _workspace = workspace;
+    final computer = _computer = PengbaoComputer(cloud)..addListener(_onDevice);
     _models = models;
     _selectBotModel();
     _turn ??= pending;
     _selectModel(_turn?.model ?? _model);
     final id = _turn == null ? workspace.cloudId : _turn!.chatId;
-    if (id != null) _chat = await cloud.open(id);
+    try {
+      if (id != null) _chat = await cloud.open(id);
+    } finally {
+      if (mounted && _service.signedIn) await computer.discover(auto: true);
+    }
     if (_turn == null) _selectModel(_chat?.model ?? _model);
     _bottom();
   }
@@ -137,6 +224,9 @@ class _PengbaoPageState extends State<PengbaoPage> {
   });
 
   void _clearBots() {
+    _computer?.dispose();
+    _computer = null;
+    _remotePrompt.clear();
     _workspace = null;
     _botPrompt.clear();
     _botModel = _running = _action = null;
@@ -205,7 +295,7 @@ class _PengbaoPageState extends State<PengbaoPage> {
   });
 
   Future<void> _signOut() => _run(() async {
-    if ((_draft || _botPrompt.text.isNotEmpty) && !await _confirm('退出并舍弃未发送的草稿？')) return;
+    if (_hasDraft && !await _confirm('退出并舍弃未发送的草稿？')) return;
     if (!mounted) return;
     _reset();
     _clearBots();
@@ -367,6 +457,10 @@ class _PengbaoPageState extends State<PengbaoPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _voice?.cancel();
+    _computer?.dispose();
+    _remotePrompt.dispose();
     _stop();
     _service.close();
     _email.dispose();
@@ -380,16 +474,32 @@ class _PengbaoPageState extends State<PengbaoPage> {
 
   @override
   Widget build(BuildContext context) => DiscardGuard(
-    listenable: Listenable.merge([_prompt, _botPrompt]),
-    isDirty: () => _ready && (_draft || _botPrompt.text.isNotEmpty),
+    listenable: Listenable.merge([_prompt, _botPrompt, _remotePrompt]),
+    isDirty: () => _ready && _hasDraft,
     child: Scaffold(
+      drawer: _ready ? _sidebar() : null,
       appBar: AppBar(
         title: Text(
-          _botMode ? _bots.selected.title : (_ready ? _chat?.title : null) ?? '鹏宝 AI',
+          _botMode
+              ? _bots.selected.title
+              : _remote
+              ? '电脑会话'
+              : (_computer?.local == true ? _chat?.title : null) ?? '鹏宝 AI',
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (_ready) ...[
+          if (_remote) ...[
+            IconButton(
+              tooltip: '电脑会话',
+              onPressed: _busy || _computer!.loading ? null : _remoteHistory,
+              icon: const Icon(AppIcons.history),
+            ),
+            IconButton(
+              tooltip: '新建电脑会话',
+              onPressed: _busy || _computer!.loading ? null : () => _openRemote(null),
+              icon: const Icon(AppIcons.add),
+            ),
+          ] else if (_ready && (_botMode || _computer!.local)) ...[
             IconButton(
               tooltip: _botMode ? 'Bot 历史' : '云端会话',
               onPressed: _editable ? _list : null,
@@ -409,12 +519,21 @@ class _PengbaoPageState extends State<PengbaoPage> {
       body: _ready
           ? Column(
               children: [
+                _connectionBar(),
                 _modeBar(),
-                Expanded(child: _chatView()),
+                Expanded(
+                  child: _remote
+                      ? _computerView()
+                      : _botMode || _computer!.local
+                      ? _chatView()
+                      : _deviceGate(),
+                ),
               ],
             )
           : !_service.signedIn
-          ? _loginView()
+          ? _busy && !_mfa && _email.text.isEmpty
+                ? const Center(child: _Bird(88))
+                : _loginView()
           : Center(
               child: _busy
                   ? const CircularProgressIndicator()

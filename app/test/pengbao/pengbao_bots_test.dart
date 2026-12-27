@@ -122,8 +122,10 @@ class _Market {
       expect(request.headers['authorization'], 'Bearer access');
       switch (path) {
         case '/api/v1/auths/':
-          return _json({'id': account});
-        case '/api/v1/models':
+          return _json({'id': account, 'role': 'user'});
+        case '/api/v1/desktop/devices':
+        return _json({'devices': []});
+      case '/api/v1/models':
           return _json({
             'data': [
               {'id': 'm'},

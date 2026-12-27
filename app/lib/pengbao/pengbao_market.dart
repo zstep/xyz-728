@@ -46,10 +46,10 @@ class _BotProfile {
   final String? recommended;
 }
 
-Future<Uint8List> _limited(Stream<List<int>> stream, int limit) async {
+Future<Uint8List> _limited(Stream<List<int>> stream, int limit, [PengbaoFailure error = _invalidBot]) async {
   final buffer = BytesBuilder(copy: false);
   await for (final chunk in stream) {
-    if (buffer.length + chunk.length > limit) throw _invalidBot;
+    if (buffer.length + chunk.length > limit) throw error;
     buffer.add(chunk);
   }
   return buffer.takeBytes();

@@ -1,0 +1,427 @@
+// The frames below are what the desktop relay forwards between a phone and the
+// desktop host. Transport is a loopback socket because the product only dials the main site over TLS.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dsh_app/pengbao/pengbao_computer.dart';
+import 'package:dsh_app/pengbao/pengbao_relay.dart';
+import 'package:dsh_app/pengbao/pengbao_service.dart';
+import 'package:dsh_app/secrets/secure_storage.dart';
+import 'package:dsh_client/dsh_client.dart';
+import 'package:dsh_app/ui/pengbao/pengbao_mobile.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+http.Response _json(Object value, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(value)), status);
+
+const _uuid = '6f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f';
+const _session = '00000000-0000-4000-8000-000000000001';
+
+class _Desk {
+  _Desk() {
+    unawaited(_serve());
+  }
+  final hellos = <CloudJson>[];
+  final tokens = <String>[];
+  final methods = <String>[];
+  final opened = <String>[];
+  final prompts = <CloudJson>[];
+  List<DesktopDevice> online = [(id: _uuid, name: 'Studio')];
+  bool approve = true;
+  bool offline = false;
+  HttpServer? _server;
+  WebSocket? _socket;
+  int _received = 0;
+  int _sent = 0;
+  String? _events;
+  String? _follow;
+  final _records = <CloudJson>[];
+  int _delivered = 0;
+
+  String get url => 'ws://127.0.0.1:${_server!.port}/relay';
+  int get sockets => _socket == null ? 0 : 1;
+
+  Future<void> _serve() async {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server!.listen((request) => unawaited(_accept(request)));
+  }
+
+  Future<void> _accept(HttpRequest request) async {
+    final socket = await WebSocketTransformer.upgrade(request);
+    _socket = socket;
+    _received = _sent = 0;
+    try {
+      await for (final raw in socket) {
+        final frame = jsonDecode(raw as String) as CloudJson;
+        switch (frame['type']) {
+          case 'hello':
+            hellos.add(frame);
+            if (offline) {
+              await socket.close(4404, 'offline');
+              continue;
+            }
+            socket.add(jsonEncode({'type': 'pending', 'session_id': _session}));
+            if (approve) {
+              socket.add(jsonEncode({'type': 'connected', 'session_id': _session}));
+            } else {
+              socket.add(jsonEncode({'type': 'disconnected', 'session_id': _session, 'reason': 'rejected'}));
+            }
+          case 'auth':
+            tokens.add(frame['token'] as String);
+            socket.add(jsonEncode({'type': 'authenticated'}));
+          case 'ping':
+            socket.add(jsonEncode({'type': 'pong'}));
+          case 'data':
+            if (frame['seq'] != ++_received) continue;
+            final payload = _object(frame['payload']);
+            switch (payload['type']) {
+              case 'client-request':
+                final method = payload['method'] as String;
+                methods.add(method);
+                final args = _object(_object(payload['payload'])['args']);
+                if (method == 'session/prompt') prompts.add(_object(args['request']));
+                final value = switch (method) {
+                  'session/list' => {
+                    'items': [
+                      {
+                        'sessionId': _session,
+                        'updatedAt': 1,
+                        'running': false,
+                        'blank': false,
+                        'agentAvailable': true,
+                        'projections': {
+                          'asOfSeq': 1,
+                          'values': {'title': 'Phone task'},
+                        },
+                      },
+                    ],
+                  },
+                  'session/create' => {'sessionId': _session},
+                  _ => null,
+                };
+                _data({
+                  'type': 'server-response',
+                  'rpcId': payload['rpcId'],
+                  'result': {'ok': true, 'value': value},
+                });
+                if (method == 'session/prompt') await _reply();
+              case 'open':
+                final endpoint = payload['endpoint'] as String;
+                opened.add(endpoint);
+                final stream = payload['streamId'] as String;
+                if (endpoint == r'$events') {
+                  _events = stream;
+                  _item(_events, {'type': 'ready', 'clientId': 'desk', 'host': {}});
+                } else {
+                  _follow = stream;
+                  _delivered = _records.length;
+                  _item(_follow, {
+                    'type': 'snapshot',
+                    'header': {'version': 4, 'id': _session, 'createdAt': 1},
+                    'cursor': _records.length,
+                    'records': _records,
+                    'hasMore': false,
+                  });
+                }
+              case 'cancel':
+                methods.add('stream/${payload['streamId']}');
+            }
+        }
+      }
+    } finally {
+      _socket = null;
+    }
+  }
+
+  // What the desktop host emits once a phone prompt is accepted. A phone that
+  // is not following yet reads them from its next snapshot.
+  Future<void> _reply() async {
+    final seq = _records.length;
+    _event('user/message', seq, {
+      'content': prompts.last['content'],
+      'role': 'user',
+      'source': {'kind': 'user'},
+    });
+    _event('turn/start', seq + 1, {'turn': 1});
+    _event('assistant/message', seq + 2, {
+      'turn': 1,
+      'step': 1,
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {'type': 'text', 'text': 'done'},
+        ],
+        'source': {'kind': 'model'},
+      },
+    });
+    _event('turn/end', seq + 3, {
+      'turn': 1,
+      'reason': {'kind': 'completed'},
+    });
+    for (; _delivered < _records.length; _delivered++) {
+      _item(_follow, _records[_delivered]);
+    }
+  }
+
+  void _event(String type, int seq, CloudJson data) => _records.add({
+    'type': 'event',
+    'event': {'type': type, 'seq': seq, 'time': 1, 'data': data},
+  });
+
+  void _item(String? stream, Object value) => _data({'type': 'item', 'streamId': stream, 'value': value});
+
+  void _data(CloudJson payload) {
+    final socket = _socket;
+    if (socket == null || socket.readyState != WebSocket.open) return;
+    try {
+      socket.add(jsonEncode({'type': 'data', 'session_id': _session, 'seq': ++_sent, 'payload': payload}));
+    } on Object {
+      // The phone hung up first.
+    }
+  }
+
+  Future<void> close() async {
+    _socket?.close();
+    await _server?.close(force: true);
+  }
+}
+
+CloudJson _object(Object? value) => value is CloudJson ? value : fail('unexpected frame $value');
+
+Future<void> _until(bool Function() ready, [String Function()? why]) async {
+  for (var tick = 0; tick < 500 && !ready(); tick++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(ready(), isTrue, reason: why?.call());
+}
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('dsh/secrets');
+  late _Desk desk;
+  late AppSecureStorage storage;
+  late PengbaoService service;
+  late PengbaoCloud cloud;
+
+  Future<void> connect(String platform, {CloudJson audio = const {}}) async {
+    storage = AppSecureStorage.forPlatform(platform);
+    await storage.write(key: 'pengbao.refresh', value: 'renew');
+    service = PengbaoService(
+      client: MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/v1/auths/sessions/refresh':
+            return _json({'token': 'access', 'refresh_token': 'renewed'});
+          case '/api/v1/auths/':
+            return _json({'id': 'owner', 'role': 'user'});
+          case '/api/v1/models':
+            return _json({
+              'data': [
+                {'id': 'm', 'name': 'Model'},
+              ],
+            });
+          case '/api/v1/desktop/devices':
+            return _json({
+              'devices': [
+                for (final device in desk.online) {'id': device.id, 'name': device.name},
+              ],
+            });
+          case '/api/config':
+            return _json({'audio': audio});
+          case '/api/v1/audio/transcriptions':
+            return _json({'text': ' 你好 '});
+          case '/api/v1/audio/speech':
+            return http.Response.bytes(Uint8List(8), 200, headers: {'content-type': 'audio/wav'});
+        }
+        fail('Unexpected request ${request.url.path}');
+      }),
+      storage: storage,
+      socket: (_) => WebSocket.connect(desk.url),
+    );
+    await service.restore();
+    cloud = await service.cloud();
+  }
+
+  setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final vault = <String, String>{};
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      final key = call.arguments['key'] as String;
+      switch (call.method) {
+        case 'read':
+          return vault[key];
+        case 'write':
+          vault[key] = call.arguments['value'] as String;
+          return null;
+        default:
+          fail('Unexpected method');
+      }
+    });
+    desk = _Desk();
+  });
+
+  tearDown(() async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    service.close();
+    await desk.close();
+  });
+
+  test('the relay forwards only phone calls and pairs with one desktop', () async {
+    await connect('android');
+    final relay = PengbaoRelay((id: _uuid, name: 'Studio'));
+    await cloud.connect(relay);
+    expect(relay.connected, isTrue);
+    expect(desk.hellos.single, {'type': 'hello', 'role': 'mobile', 'device_id': _uuid, 'token': 'access'});
+    final listed = await relay.call('session/list', {});
+    expect((listed as RpcOk).value, containsPair('items', anything));
+    expect(desk.methods, ['session/list']);
+
+    final refused = await relay.call('files/read', {'path': 'secret'});
+    expect((refused as RpcError).error.code, 'METHOD_NOT_ALLOWED');
+    relay.start(
+      onFrame: (frame) => expect((frame['error'] as CloudJson)['code'], 'METHOD_NOT_ALLOWED'),
+      onLost: (_, _) {},
+    );
+    relay.open('stream', 'terminal/exec', {});
+    expect(desk.methods, ['session/list']);
+    expect(desk.opened, isEmpty);
+
+    relay.renew('rotated');
+    await _until(() => desk.tokens.contains('rotated'));
+    await relay.close();
+    expect(relay.connected, isFalse);
+  });
+
+  test('desktop rejection, offline desktop and invalid frames end the link', () async {
+    await connect('ios');
+    final rejected = PengbaoRelay((id: _uuid, name: 'Studio'));
+    desk.approve = false;
+    await expectLater(cloud.connect(rejected), throwsA(isA<DshCarrierLostException>()));
+    expect(await rejected.disconnected, '电脑拒绝了连接');
+
+    desk.offline = true;
+    final offline = PengbaoRelay((id: _uuid, name: 'Studio'));
+    await expectLater(cloud.connect(offline), throwsA(isA<DshCarrierLostException>()));
+    expect(await offline.disconnected, '电脑已离线');
+  });
+
+  for (final platform in ['android', 'ios', 'ohos']) {
+    test('$platform runs a phone prompt on the same-account computer and can switch to this phone', () async {
+      await connect(platform);
+      final computer = PengbaoComputer(cloud);
+      await computer.discover(auto: true);
+      await _until(
+        () => computer.ready && !computer.loading || computer.notice == '连接失败，请检查桌面授权后重试',
+        () => '${computer.notice} ${desk.hellos} ${desk.methods} ${desk.opened} ${desk.sockets}',
+      );
+      expect(
+        computer.ready,
+        isTrue,
+        reason: '${computer.notice} ${desk.hellos} ${desk.methods} ${desk.opened} ${desk.sockets}',
+      );
+      expect(computer.device, (id: _uuid, name: 'Studio'));
+      expect(computer.sessions.single.title, 'Phone task');
+
+      var accepted = false;
+      await computer.send('hi', () => accepted = true);
+      await _until(() => !computer.running && computer.messages.length == 2);
+      expect(accepted, isTrue);
+      final prompt = desk.prompts.single;
+      expect(prompt.keys, unorderedEquals(['requestId', 'sessionId', 'mode', 'content']));
+      expect(prompt['sessionId'], _session);
+      expect(prompt['content'], [
+        {'type': 'text', 'text': 'hi'},
+      ]);
+      expect(computer.messages, [
+        {'role': 'user', 'content': 'hi'},
+        {'role': 'assistant', 'content': 'done'},
+      ]);
+      expect(desk.methods, isNot(contains('files/read')));
+
+      await computer.cancel();
+      expect(desk.methods.last, 'session/cancel');
+      computer.switchToLocal();
+      expect(computer.local, isTrue);
+      expect(computer.ready, isFalse);
+      expect(computer.messages, isEmpty);
+      await _until(() => desk.sockets == 0);
+
+      final second = (id: '0f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f', name: 'Laptop');
+      desk.online = [second, (id: _uuid, name: 'Studio')];
+      desk.approve = true;
+      // A later launch stays on this phone until the user picks a computer again.
+      final again = PengbaoComputer(cloud);
+      await again.discover(auto: true);
+      expect(again.local, isTrue);
+      expect(desk.hellos, hasLength(1));
+      await again.connect(second);
+      final later = PengbaoComputer(cloud);
+      await later.discover(auto: true);
+      await _until(() => later.ready || later.notice == '连接失败，请检查桌面授权后重试');
+      expect(later.device?.name, 'Laptop');
+      computer.dispose();
+      again.dispose();
+      later.dispose();
+    });
+  }
+
+  test('an ambiguous account chooses a computer only after the user picks one', () async {
+    await connect('ohos');
+    desk.online = [(id: _uuid, name: 'Studio'), (id: '0f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f', name: 'Laptop')];
+    final computer = PengbaoComputer(cloud);
+    await computer.discover(auto: true);
+    expect(computer.ready, isFalse);
+    expect(computer.devices.map((device) => device.name), ['Studio', 'Laptop']);
+    expect(desk.hellos, isEmpty);
+    computer.dispose();
+  });
+
+  test('without a computer online the phone talks to Pengbao itself', () async {
+    await connect('ios');
+    desk.online = [];
+    final computer = PengbaoComputer(cloud);
+    await computer.discover(auto: true);
+    expect(computer.local, isTrue);
+    expect(desk.hellos, isEmpty);
+    computer.dispose();
+  });
+
+  test('voice uses the web configuration and reports what the site has not set up', () async {
+    await connect('android');
+    await expectLater(
+      cloud.transcribe(Uint8List(8)),
+      throwsA(isA<PengbaoFailure>().having((error) => error.message, 'message', '网页端未提供语音配置')),
+    );
+    service.close();
+    await connect(
+      'android',
+      audio: {
+        'stt': {'engine': 'whisper'},
+        'tts': {'engine': 'openai', 'voice': 'alloy'},
+      },
+    );
+    expect(await cloud.transcribe(Uint8List(8)), '你好');
+    final clip = await cloud.speak('hello');
+    expect(clip.mime, 'audio/wav');
+    expect(clip.bytes, hasLength(8));
+    service.close();
+    // A closed session no longer reaches the site.
+    await expectLater(cloud.transcribe(Uint8List(8)), throwsA(isA<PengbaoFailure>()));
+  });
+
+  testWidgets('the phone app opens on Pengbao sign-in', (tester) async {
+    final signedOut = PengbaoService(client: MockClient((_) async => fail('no request before sign-in')));
+    addTearDown(signedOut.close);
+    await tester.pumpWidget(MaterialApp(home: PengbaoMobile(service: signedOut)));
+    await tester.pumpAndSettle();
+    expect(find.text('使用鹏宝账号登录'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.text('登录'), findsOneWidget);
+    expect(find.textContaining('DeepSeek'), findsNothing);
+    expect(find.textContaining('API Key'), findsNothing);
+  });
+}

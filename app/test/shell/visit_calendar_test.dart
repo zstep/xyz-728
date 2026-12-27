@@ -1,3 +1,4 @@
+import 'package:dsh_app/state/app_info.dart';
 import 'package:dsh_app/state/github_stars_state.dart';
 import 'package:dsh_app/state/talk_backfill.dart';
 import 'package:dsh_app/state/visit_days_state.dart';
@@ -118,7 +119,7 @@ void main() {
       await tester.pumpWidget(_app(const Center(child: DrawerTopLine())));
       await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
-      expect(find.text('DSH'), findsOneWidget);
+      expect(find.text(AppInfo.wordmark), findsOneWidget);
       expect(find.byType(SlidingNumber), findsNothing);
     });
 
@@ -131,7 +132,7 @@ void main() {
       await tester.pumpWidget(_app(const Center(child: DrawerTopLine())));
       await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
-      expect(find.text('DSH'), findsNothing);
+      expect(find.text(AppInfo.wordmark), findsNothing);
       expect(find.byType(BrandMark), findsOneWidget);
       expect(find.text('来过'), findsOneWidget);
       expect(topDays(tester), 3);

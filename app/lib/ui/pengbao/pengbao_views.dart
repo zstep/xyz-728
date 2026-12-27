@@ -4,6 +4,8 @@ extension _PengbaoViews on _PengbaoPageState {
   Widget _loginView() => ListView(
     padding: const EdgeInsets.all(24),
     children: [
+      const Center(child: _Bird(82)),
+      const SizedBox(height: 24),
       const Text('使用鹏宝账号登录', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
       const SizedBox(height: 18),
       TextField(
@@ -109,8 +111,15 @@ extension _PengbaoViews on _PengbaoPageState {
           children: [
             for (final file in messageFiles(message))
               Text('📎 ${file["name"] ?? file["id"] ?? "附件"}', maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (!user) const Padding(padding: EdgeInsets.only(bottom: 6), child: _Bird(22)),
             if (text.isNotEmpty)
               SelectableText(text, style: TextStyle(color: user ? colors.onPrimaryContainer : colors.onSurface)),
+            if (!user && text.isNotEmpty)
+              IconButton(
+                tooltip: '朗读',
+                onPressed: _busy || (_remote && _computer!.running) ? null : () => _readAloud(text),
+                icon: const Icon(AppIcons.readAloud, size: 18),
+              ),
           ],
         ),
       ),
@@ -199,13 +208,22 @@ extension _PengbaoViews on _PengbaoPageState {
         Expanded(
           child: messages.isEmpty
               ? Center(
-                  child: Text(
-                    _botMode
-                        ? (_bots.main
-                              ? '鹏宝 · 主理 Bot\n可以帮你制定计划或查询 Bot 市场\n对话仅保存在本机，消息发送给所选模型'
-                              : '使用 Bot 的身份说明和只读文本技能\n对话仅保存在本机，消息发送给所选模型')
-                        : '发送后同步到鹏宝云端\n选择文件后将立即上传',
-                    textAlign: TextAlign.center,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const _Bird(58),
+                        const SizedBox(height: 16),
+                        Text(
+                          _botMode
+                              ? (_bots.main
+                                    ? '鹏宝 · 主理 Bot\n可以帮你制定计划或查询 Bot 市场\n对话仅保存在本机，消息发送给所选模型'
+                                    : '使用 Bot 的身份说明和只读文本技能\n对话仅保存在本机，消息发送给所选模型')
+                              : '发送后同步到鹏宝云端\n选择文件后将立即上传',
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
                   ),
                 )
               : ListView.builder(
@@ -240,6 +258,7 @@ extension _PengbaoViews on _PengbaoPageState {
                       else if (_busy)
                         Text(turn.complete ? '正在保存…' : '准备生成…')
                       else ...[
+                        if (_voice != null) TextButton(onPressed: _voice!.cancel, child: const Text('停止朗读')),
                         Text(turn.complete ? '待同步' : '生成未完成'),
                         TextButton(onPressed: _edit, child: Text(turn.complete ? '放弃' : '返回编辑')),
                         FilledButton(
@@ -251,6 +270,7 @@ extension _PengbaoViews on _PengbaoPageState {
                   )
                 : Row(
                     children: [
+                      _microphone(_botMode ? _botPrompt : _prompt, _editable),
                       if (!_botMode)
                         IconButton(
                           tooltip: '选择并上传文件',

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show gzip;
+import 'dart:io' show WebSocket, gzip;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -13,7 +13,10 @@ import 'package:mime/mime.dart';
 import 'package:uuid/uuid.dart';
 
 import '../secrets/secure_storage.dart';
+import 'pengbao_relay.dart';
 
+part 'pengbao_audio.dart';
+part 'pengbao_devices.dart';
 part 'pengbao_market.dart';
 part 'pengbao_bots.dart';
 part 'pengbao_bot_run.dart';
@@ -46,9 +49,16 @@ class PengbaoModel {
 }
 
 class PengbaoService {
-  PengbaoService({http.Client? client, AppSecureStorage? storage})
+  PengbaoService({http.Client? client, AppSecureStorage? storage, this.socket = openPengbaoSocket})
     : _client = client ?? http.Client(),
       _storage = storage ?? const AppSecureStorage();
+
+  final Future<WebSocket> Function(String) socket;
+  PengbaoRelay? _relay;
+  void disconnect() {
+    unawaited(_relay?.close());
+    _relay = null;
+  }
 
   final http.Client _client;
   final AppSecureStorage _storage;
@@ -80,6 +90,7 @@ class PengbaoService {
   bool get signedIn => _access != null;
 
   Future<bool> signIn(String email, String password, {String? code, bool recovery = false}) async {
+    disconnect();
     final session = ++_session;
     // A new login must never renew a previous account's session.
     _rotating = null;
@@ -121,11 +132,13 @@ class PengbaoService {
   String? _challenge;
 
   void close() {
+    disconnect();
     _session++;
     _client.close();
   }
 
   Future<void> _clear() {
+    disconnect();
     _session++;
     _rotating = null;
     _refresh = _access = _challenge = _rotationId = null;
@@ -171,6 +184,7 @@ class PengbaoService {
     await _storage.write(key: _refreshKey, value: refresh);
     _check(session);
     _rotationId = null;
+    _relay?.renew(access);
     _refresh = refresh;
     _access = access;
   }
@@ -325,6 +339,10 @@ class PengbaoService {
     final session = _session;
     final account = await _json('/api/v1/auths/');
     _check(session);
+    if (!const {'user', 'admin'}.contains(account['role'])) {
+      await _clear();
+      throw const PengbaoFailure('鹏宝账号尚未获准使用', statusCode: 403);
+    }
     return PengbaoCloud._(this, session, _id(account['id']));
   }
 

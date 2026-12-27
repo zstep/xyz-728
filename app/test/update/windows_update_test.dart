@@ -285,7 +285,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('DSH Go 2.2.0'), findsOneWidget);
+      expect(find.text('鹏宝 AI 2.2.0'), findsOneWidget);
       expect(find.text('2.1.1 → 2.2.0'), findsOneWidget);
       expect(find.text('安装并重启'), findsOneWidget);
       expect(find.byKey(const ValueKey('update-route-system')), findsNothing);
