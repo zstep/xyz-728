@@ -2,6 +2,7 @@ import 'package:dsh_app/pets/pet_mood.dart';
 import 'package:dsh_app/pets/pet_overlay_bridge.dart';
 import 'package:dsh_app/pets/pet_prefs.dart';
 import 'package:dsh_app/pets/pet_signals.dart';
+import 'package:dsh_app/ui/chat/chat_focus_reporter.dart';
 import 'package:dsh_app/pets/pet_state.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
@@ -9,7 +10,6 @@ import 'package:dsh_app/state/live_activity_state.dart';
 import 'package:dsh_app/state/notify_state.dart';
 import 'package:dsh_app/state/ui_mode_state.dart';
 import 'package:dsh_app/ui/chat/run_info.dart';
-import 'package:dsh_app/ui/pets/pet_stage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -209,7 +209,7 @@ void main() {
       UncontrolledProviderScope(
         container: c,
         child: const MaterialApp(
-          home: PetStage(sessionId: 'a', child: SizedBox.expand()),
+          home: ChatFocusReporter(sessionId: 'a', child: SizedBox.expand()),
         ),
       ),
     );

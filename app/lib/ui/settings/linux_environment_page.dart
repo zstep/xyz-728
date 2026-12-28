@@ -132,18 +132,25 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
   String? _proxyUrlProblem(L10n l10n, String text) {
     if (text.isEmpty) return null;
     final uri = Uri.tryParse(text);
-    final ok = uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty &&
-        (uri.path.isEmpty || uri.path == '/') && !uri.hasQuery && !uri.hasFragment;
+    final ok =
+        uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty &&
+        (uri.path.isEmpty || uri.path == '/') &&
+        !uri.hasQuery &&
+        !uri.hasFragment;
     return ok ? null : l10n.linuxProxyUrlInvalid;
   }
 
   Future<void> _editManual(OhosLinuxProxyConfiguration current, {required String field}) async {
     final l10n = context.l10n;
-    final initial = switch (field) {
-      'http' => current.httpProxy,
-      'https' => current.httpsProxy,
-      _ => current.noProxy,
-    } ?? '';
+    final initial =
+        switch (field) {
+          'http' => current.httpProxy,
+          'https' => current.httpsProxy,
+          _ => current.noProxy,
+        } ??
+        '';
     final text = await showTextPrompt(
       context,
       title: switch (field) {
@@ -159,11 +166,13 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
       validate: field == 'no' ? null : (text) => _proxyUrlProblem(l10n, text),
     );
     if (text == null || !mounted) return;
-    String? value(String key) => key == field ? (text.isEmpty ? null : text) : switch (key) {
-      'http' => current.httpProxy,
-      'https' => current.httpsProxy,
-      _ => current.noProxy,
-    };
+    String? value(String key) => key == field
+        ? (text.isEmpty ? null : text)
+        : switch (key) {
+            'http' => current.httpProxy,
+            'https' => current.httpsProxy,
+            _ => current.noProxy,
+          };
     final http = value('http'), https = value('https');
     if (http == null && https == null) {
       await _linux.setProxy(const OhosLinuxProxyConfiguration.direct());
@@ -204,7 +213,11 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
         : null;
     // A VM started in this app process may hold the data until the app quits.
     final vmHeld = snapshot?.nativeMemoryRelease != null;
-    final canReinstall = snapshot != null && !view.busy && !view.moving && !vmHeld &&
+    final canReinstall =
+        snapshot != null &&
+        !view.busy &&
+        !view.moving &&
+        !vmHeld &&
         (view.state == OhosLinuxState.disabled || view.state == OhosLinuxState.failed);
 
     return AppPage.list(
@@ -226,7 +239,11 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
                   ? null
                   : (value) => unawaited(_linux.setEnabled(value)),
             ),
-            SettingsTile(title: l10n.linuxStatus, value: StatusChip(tone: tone, label: label), chevron: false),
+            SettingsTile(
+              title: l10n.linuxStatus,
+              value: StatusChip(tone: tone, label: label),
+              chevron: false,
+            ),
             if (restart)
               SettingsTile(
                 key: const ValueKey('linux-reopen'),

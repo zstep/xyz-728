@@ -10,23 +10,33 @@ import 'package:dsh_app/workshop/workshop_models.dart';
 import 'package:dsh_app/workshop/workshop_preview.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../workshop/support.dart' show FakeWorkshopHttp, workshopCaps, workshopJsonResponse,
-  workshopPng, workshopSubmissionJson;
+import '../workshop/support.dart'
+    show FakeWorkshopHttp, workshopCaps, workshopJsonResponse, workshopPng, workshopSubmissionJson;
 import 'workshop_auth_test_support.dart';
 import 'workshop_publish_test_support.dart';
 import 'workshop_state_support.dart' show stateSettled, stateSignal;
 
-const _companion = WorkshopPublishSource(kind: 'companion', localId: 'companion',
-  author: 'Author', license: 'CC0-1.0', source: 'https://source.example/cat');
+const _companion = WorkshopPublishSource(
+  kind: 'companion',
+  localId: 'companion',
+  author: 'Author',
+  license: 'CC0-1.0',
+  source: 'https://source.example/cat',
+);
 
 /// A shape-valid server result. File/PNG equality is covered separately by the
 /// real preparation tests; this fake only drives the actual notifier protocol.
 WorkshopSubmission _pending(WorkshopMetadata metadata) => WorkshopSubmission.fromJson({
   ...workshopSubmissionJson(id: 'b' * 32, metadata: metadata.toJson(), status: 'pending'),
-  if (metadata.previewSource != null) 'preview': {
-    'path': '/market/workshop/${metadata.kind}/${metadata.id}/${metadata.version}/${metadata.sha256}/preview/${'b' * 64}.png',
-    'sha256': 'b' * 64, 'size': 91, 'width': 2, 'height': 3,
-  },
+  if (metadata.previewSource != null)
+    'preview': {
+      'path':
+          '/market/workshop/${metadata.kind}/${metadata.id}/${metadata.version}/${metadata.sha256}/preview/${'b' * 64}.png',
+      'sha256': 'b' * 64,
+      'size': 91,
+      'width': 2,
+      'height': 3,
+    },
 });
 
 class _OldPreviewClient extends PublishClient {
@@ -37,8 +47,9 @@ class _OldPreviewClient extends PublishClient {
       }
       if (method == 'POST' && url.path == '/api/workshop/v1/submissions') {
         final metadata = WorkshopMetadata.fromJson(jsonDecode(utf8.decode(body!)));
-        return workshopJsonResponse({'submission': workshopSubmissionJson(
-          metadata: metadata.toJson(), status: 'pending')});
+        return workshopJsonResponse({
+          'submission': workshopSubmissionJson(metadata: metadata.toJson(), status: 'pending'),
+        });
       }
       throw StateError('Unexpected preview publisher request: $method ${url.path}');
     });
@@ -47,12 +58,20 @@ class _OldPreviewClient extends PublishClient {
   late final FakeWorkshopHttp transport;
   late final WorkshopClient delegate;
   @override
-  Future<WorkshopSubmission> createSubmission(WorkshopMetadata metadata, {required String requestId,
-    required bool rightsConfirmed, required WorkshopCredential credential}) {
+  Future<WorkshopSubmission> createSubmission(
+    WorkshopMetadata metadata, {
+    required String requestId,
+    required bool rightsConfirmed,
+    required WorkshopCredential credential,
+  }) {
     final call = PublishCreateCall(metadata, requestId, rightsConfirmed, credential);
     creates.add(call);
-    return delegate.createSubmission(metadata, requestId: requestId,
-      rightsConfirmed: rightsConfirmed, credential: credential);
+    return delegate.createSubmission(
+      metadata,
+      requestId: requestId,
+      rightsConfirmed: rightsConfirmed,
+      credential: credential,
+    );
   }
 }
 
@@ -66,13 +85,14 @@ Future<void> _ready(PublishHarness h, WorkshopPublishSource source) async {
 }
 
 void main() {
-  for (final kind in ['pet', 'companion']) {
+  for (final kind in ['theme', 'companion']) {
     test('$kind opt-in is in both expected prepared metadata and the persisted upload intent', () async {
       final h = PublishHarness();
       h.client.uploading = (call) async => _pending(call.draft.metadata);
-      final preview = kind == 'pet' ? const WorkshopPreviewInput.petIdle()
+      final preview = kind == 'theme'
+          ? WorkshopPreviewInput.themePng(workshopPng(2, 3))
           : WorkshopPreviewInput.companionPng(workshopPng(2, 3));
-      final source = (kind == 'pet' ? publishSource : _companion).withPreview(preview);
+      final source = (kind == 'theme' ? publishSource : _companion).withPreview(preview);
       try {
         await _ready(h, source);
         final metadata = h.state.preparedMetadata!;
@@ -88,7 +108,9 @@ void main() {
         expect(h.client.uploads.single.draft.metadata.toJson(), metadata.toJson());
         expect(h.client.uploads.single.archive.path, h.drafts.probes.single.draft.upload.file.path);
         expect(h.preferences.pending, isEmpty);
-      } finally { await h.close(); }
+      } finally {
+        await h.close();
+      }
     });
   }
 
@@ -122,14 +144,16 @@ void main() {
         expect(h.state.preparedMetadata, same(prepared), reason: 'a checkbox-only change keeps the same archive');
       }
       expect(h.client.creates, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('preview edits require a selected matching source and cannot rewrite a pending intent', () async {
     final h = PublishHarness();
     try {
       await h.start();
-      expect(h.controller.setPreview(const WorkshopPreviewInput.petIdle()), isFalse);
+      expect(h.controller.setPreview(WorkshopPreviewInput.themePng(workshopPng(1, 1))), isFalse);
       expect(h.state.error?.code, 'workshop_source_required');
       expect(h.controller.selectSource(publishSource), isTrue);
       expect(h.controller.setInput(publishInput()), isTrue);
@@ -138,10 +162,13 @@ void main() {
       expect(h.state.error?.code, 'workshop_bad_metadata');
       expect(h.state.source, same(publishSource));
       expect(h.state.input.rightsConfirmed, isTrue);
-      expect(h.controller.selectSource(_companion.withPreview(const WorkshopPreviewInput.petIdle())), isFalse);
+      expect(
+        h.controller.selectSource(_companion.withPreview(WorkshopPreviewInput.themePng(workshopPng(1, 1)))),
+        isFalse,
+      );
       expect(h.state.error?.code, 'workshop_bad_metadata');
       expect(h.state.source, same(publishSource));
-      expect(h.controller.setPreview(const WorkshopPreviewInput.petIdle()), isTrue);
+      expect(h.controller.setPreview(WorkshopPreviewInput.themePng(workshopPng(1, 1))), isTrue);
       expect(h.controller.setInput(h.state.input.copyWith(rightsConfirmed: true)), isTrue);
       await h.controller.prepare();
       h.client.creating = (call) async => throw const WorkshopException('workshop_network', resultUnknown: true);
@@ -150,11 +177,13 @@ void main() {
       expect(h.state.error?.resultUnknown, isTrue);
       expect(h.controller.setPreview(null), isFalse);
       expect(h.state.error?.code, 'workshop_pending_submission');
-      expect(h.state.source?.previewSource, 'pet-idle');
+      expect(h.state.source?.previewSource, 'theme-preview');
       expect(h.state.preparedMetadata?.toJson(), pending.metadata.toJson());
       expect(h.preferences.pending.values.single, same(pending));
       expect(h.state.canDiscardUnsentSubmission, isFalse);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('a preview edit during preparation cannot replace the pending source snapshot', () async {
@@ -163,19 +192,25 @@ void main() {
     Future<void>? operation, settled;
     try {
       await h.start();
-      expect(h.controller.selectSource(publishSource.withPreview(const WorkshopPreviewInput.petIdle())), isTrue);
+      expect(
+        h.controller.selectSource(publishSource.withPreview(WorkshopPreviewInput.themePng(workshopPng(1, 1)))),
+        isTrue,
+      );
       expect(h.controller.setInput(publishInput()), isTrue);
-      h.drafts.beforeReturn = (probe) async { entered.complete(); await release.future; };
+      h.drafts.beforeReturn = (probe) async {
+        entered.complete();
+        await release.future;
+      };
       operation = h.controller.prepare();
       settled = stateSettled(operation);
       await stateSignal(entered, operation);
       expect(h.controller.setPreview(null), isFalse);
       expect(h.state.error?.code, 'workshop_busy');
-      expect(h.state.source?.previewSource, 'pet-idle');
+      expect(h.state.source?.previewSource, 'theme-preview');
       release.complete();
       await operation;
       expect(h.state.phase, WorkshopPublishPhase.ready);
-      expect(h.state.preparedMetadata?.previewSource, 'pet-idle');
+      expect(h.state.preparedMetadata?.previewSource, 'theme-preview');
     } finally {
       if (!release.isCompleted) release.complete();
       if (settled != null) await settled;
@@ -183,48 +218,55 @@ void main() {
     }
   });
 
-  test('cold recovery retains the preview metadata and the single archive without selecting or preparing an image again', () async {
-    final first = PublishHarness();
-    PublishHarness? restored;
-    try {
-      await _ready(first, _companion.withPreview(WorkshopPreviewInput.companionPng(workshopPng(2, 3))));
-      first.client.creating = (call) async => throw const WorkshopException('workshop_network', resultUnknown: true);
-      await first.controller.submit();
-      final pending = first.preferences.pending.values.single;
-      expect(pending.metadata.previewSource, 'companion-preview');
-      expect(first.drafts.probes.single.draft.retained, isTrue);
-      await first.close();
-      final next = PublishHarness(preferences: first.preferences);
-      restored = next;
-      next.client.creating = (call) async => _pending(call.metadata);
-      await next.start();
-      expect(next.state.source, isNull);
-      expect(next.state.preparedMetadata?.toJson(), pending.metadata.toJson());
-      expect(next.state.canDiscardUnsentSubmission, isFalse);
-      expect(next.drafts.preparations, 0);
-      expect(next.drafts.restorations, 1);
-      expect(next.controller.setPreview(null), isFalse);
-      expect(next.state.error?.code, 'workshop_pending_submission');
-      await next.controller.retrySubmission();
-      expect(next.client.creates.single.requestId, pending.requestId);
-      expect(next.client.creates.single.metadata.toJson(), pending.metadata.toJson());
-      expect(next.client.uploads, isEmpty, reason: 'a known non-draft result precedes opening a missing local archive');
-      expect(next.drafts.preparations, 0);
-      expect(next.state.phase, WorkshopPublishPhase.complete);
-      expect(next.state.result?.metadata.previewSource, 'companion-preview');
-      expect(next.preferences.pending, isEmpty);
-    } finally {
-      if (restored != null) await restored.close();
-      await first.close();
-    }
-  });
+  test(
+    'cold recovery retains the preview metadata and the single archive without selecting or preparing an image again',
+    () async {
+      final first = PublishHarness();
+      PublishHarness? restored;
+      try {
+        await _ready(first, _companion.withPreview(WorkshopPreviewInput.companionPng(workshopPng(2, 3))));
+        first.client.creating = (call) async => throw const WorkshopException('workshop_network', resultUnknown: true);
+        await first.controller.submit();
+        final pending = first.preferences.pending.values.single;
+        expect(pending.metadata.previewSource, 'companion-preview');
+        expect(first.drafts.probes.single.draft.retained, isTrue);
+        await first.close();
+        final next = PublishHarness(preferences: first.preferences);
+        restored = next;
+        next.client.creating = (call) async => _pending(call.metadata);
+        await next.start();
+        expect(next.state.source, isNull);
+        expect(next.state.preparedMetadata?.toJson(), pending.metadata.toJson());
+        expect(next.state.canDiscardUnsentSubmission, isFalse);
+        expect(next.drafts.preparations, 0);
+        expect(next.drafts.restorations, 1);
+        expect(next.controller.setPreview(null), isFalse);
+        expect(next.state.error?.code, 'workshop_pending_submission');
+        await next.controller.retrySubmission();
+        expect(next.client.creates.single.requestId, pending.requestId);
+        expect(next.client.creates.single.metadata.toJson(), pending.metadata.toJson());
+        expect(
+          next.client.uploads,
+          isEmpty,
+          reason: 'a known non-draft result precedes opening a missing local archive',
+        );
+        expect(next.drafts.preparations, 0);
+        expect(next.state.phase, WorkshopPublishPhase.complete);
+        expect(next.state.result?.metadata.previewSource, 'companion-preview');
+        expect(next.preferences.pending, isEmpty);
+      } finally {
+        if (restored != null) await restored.close();
+        await first.close();
+      }
+    },
+  );
 
   test('an old worker rejects preview before POST and explicit unsent recovery can remove the opt-in', () async {
     final events = <String>[];
     final client = _OldPreviewClient(events);
     final h = PublishHarness(client: client, events: events);
     try {
-      await _ready(h, publishSource.withPreview(const WorkshopPreviewInput.petIdle()));
+      await _ready(h, publishSource.withPreview(WorkshopPreviewInput.themePng(workshopPng(1, 1))));
       await h.controller.submit();
       expect(h.state.error?.code, 'workshop_preview_unsupported');
       expect(h.state.error?.mutationNotSent, isTrue);
@@ -243,7 +285,9 @@ void main() {
       expect(h.state.phase, WorkshopPublishPhase.complete);
       expect(h.state.result?.metadata.previewSource, isNull);
       expect(h.preferences.pending, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('an account change removes selected image state and cleans its unretained prepared draft', () async {
@@ -259,17 +303,26 @@ void main() {
       expect(h.state.hasPending, isFalse);
       await oldDraft.firstCleanup.future;
       expect(oldDraft.cleanups, 1);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('publication input adds only the explicit preview mode and does not rewrite author fields', () {
-    final input = WorkshopPublicationInput(id: 'cat', titleZh: '雨夜的小猫', titleEn: 'Rainy Cat',
-      author: '作者甲', license: 'CC-BY-4.0', source: 'https://source.example/%E7%8C%AB',
-      description: 'A chosen public preview', tags: ['夜晚', 'cat']);
-    final old = input.publication('pet').withArchive('a' * 64, 4);
-    final next = input.publication('pet', previewSource: 'pet-idle').withArchive('a' * 64, 4);
+    final input = WorkshopPublicationInput(
+      id: 'cat',
+      titleZh: '雨夜的小猫',
+      titleEn: 'Rainy Cat',
+      author: '作者甲',
+      license: 'CC-BY-4.0',
+      source: 'https://source.example/%E7%8C%AB',
+      description: 'A chosen public preview',
+      tags: ['夜晚', 'cat'],
+    );
+    final old = input.publication('theme').withArchive('a' * 64, 4);
+    final next = input.publication('theme', previewSource: 'theme-preview').withArchive('a' * 64, 4);
     expect(old.previewSource, isNull);
-    expect(next.toJson(), {...old.toJson(), 'previewSource': 'pet-idle'});
-    expect(input.declaration('pet').containsKey('previewSource'), isFalse);
+    expect(next.toJson(), {...old.toJson(), 'previewSource': 'theme-preview'});
+    expect(input.declaration('theme').containsKey('previewSource'), isFalse);
   });
 }

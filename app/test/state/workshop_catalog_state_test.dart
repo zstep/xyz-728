@@ -18,15 +18,17 @@ void main() {
       return [];
     };
     final client = StateClient()..cached = stateSnapshot(stale: true);
-    final container = stateContainer(packages: packages,
-      sources: [StateSource(client, StateRepository(client, packages))]);
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+    );
     final pending = container.read(workshopCatalogProvider.notifier).ready;
     final settled = stateSettled(pending);
     try {
       await stateSignal(entered, pending);
       final state = container.read(workshopCatalogProvider);
       expect(state.snapshot!.stale, isTrue);
-      expect(state.items.single.entry.metadata.identity, 'pet/cat');
+      expect(state.items.single.entry.metadata.identity, 'theme/cat');
       expect(state.localStateKnown, isFalse);
       expect(state.loading, isFalse);
       expect(state.refreshing, isTrue);
@@ -74,10 +76,13 @@ void main() {
 
   test('offline without a usable copy exposes stable error and cache issue', () async {
     final packages = StatePackages();
-    final client = StateClient()..issue = 'workshop_cache_storage'
+    final client = StateClient()
+      ..issue = 'workshop_cache_storage'
       ..readNetwork = (_) async => throw const WorkshopException('workshop_network');
-    final container = stateContainer(packages: packages,
-      sources: [StateSource(client, StateRepository(client, packages))]);
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+    );
     try {
       await container.read(workshopCatalogProvider.notifier).ready;
       final state = container.read(workshopCatalogProvider);
@@ -86,19 +91,23 @@ void main() {
       expect(state.refreshError, 'workshop_network');
       expect(state.cacheIssue, 'workshop_cache_storage');
       expect(state.loading, isFalse);
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('explicit refresh retries a failed client factory without an automatic loop', () async {
     final packages = StatePackages(), client = StateClient();
     var attempts = 0;
-    final container = stateContainer(packages: packages,
+    final container = stateContainer(
+      packages: packages,
       sources: [StateSource(client, StateRepository(client, packages))],
       loadClient: (source) async {
         attempts++;
         if (attempts == 1) throw const WorkshopException('workshop_storage');
         return source.client;
-      });
+      },
+    );
     try {
       final controller = container.read(workshopCatalogProvider.notifier);
       await controller.ready;
@@ -110,14 +119,18 @@ void main() {
       expect(container.read(workshopCatalogProvider).refreshError, isNull);
       expect(container.read(workshopCatalogProvider).items, hasLength(1));
       expect(client.networkReads, 1);
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('a refresh failure keeps the previous catalog and item projection', () async {
     final packages = StatePackages()..rows = [stateInstalled()];
     final client = StateClient();
-    final container = stateContainer(packages: packages,
-      sources: [StateSource(client, StateRepository(client, packages))]);
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+    );
     try {
       final controller = container.read(workshopCatalogProvider.notifier);
       await controller.ready;
@@ -129,20 +142,28 @@ void main() {
       expect(after.items.single, same(before.items.single));
       expect(after.refreshError, 'workshop_timeout');
       expect(after.refreshing, isFalse);
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('kind and name or author filtering share the unfiltered detail state', () async {
     final packages = StatePackages();
-    final client = StateClient()..network = stateSnapshot(companion: false, entries: [
-      stateEntry(author: 'Alice', en: 'Golden Cat'),
-      stateEntry(kind: 'companion', id: 'model', zh: '角色', en: 'Model', author: 'Bob'),
-      stateEntry(id: 'new-app', minApp: '9.0.0'),
-      stateEntry(kind: 'future', id: 'unknown'),
-      stateEntry(id: 'withdrawn', blocked: ['2.0.0']),
-    ]);
-    final container = stateContainer(packages: packages,
-      sources: [StateSource(client, StateRepository(client, packages))]);
+    final client = StateClient()
+      ..network = stateSnapshot(
+        companion: false,
+        entries: [
+          stateEntry(author: 'Alice', en: 'Golden Cat'),
+          stateEntry(kind: 'companion', id: 'model', zh: '角色', en: 'Model', author: 'Bob'),
+          stateEntry(id: 'new-app', minApp: '9.0.0'),
+          stateEntry(kind: 'future', id: 'unknown'),
+          stateEntry(id: 'withdrawn', blocked: ['2.0.0']),
+        ],
+      );
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+    );
     try {
       final controller = container.read(workshopCatalogProvider.notifier);
       await controller.ready;
@@ -157,24 +178,28 @@ void main() {
       expect(container.read(workshopCatalogProvider).visibleItems, isEmpty);
       controller.setQuery('');
       expect(container.read(workshopCatalogProvider).visibleItems.single.entry.metadata.kind, 'companion');
-      expect(container.read(workshopItemProvider('pet/cat')), same(original));
+      expect(container.read(workshopItemProvider('theme/cat')), same(original));
       expect(container.read(workshopItemProvider('companion/model'))!.unavailable, 'workshop_companion_disabled');
-      expect(container.read(workshopItemProvider('pet/new-app'))!.unavailable, 'workshop_min_app');
+      expect(container.read(workshopItemProvider('theme/new-app'))!.unavailable, 'workshop_min_app');
       expect(container.read(workshopItemProvider('future/unknown'))!.unavailable, 'workshop_unsupported_kind');
-      expect(container.read(workshopItemProvider('pet/withdrawn'))!.unavailable, 'workshop_version_withdrawn');
-      expect(container.read(workshopItemProvider('pet/absent')), isNull);
-    } finally { container.dispose(); }
+      expect(container.read(workshopItemProvider('theme/withdrawn'))!.unavailable, 'workshop_version_withdrawn');
+      expect(container.read(workshopItemProvider('theme/absent')), isNull);
+    } finally {
+      container.dispose();
+    }
   });
 
   test('local projection failure keeps public metadata and marks installation unknown', () async {
     final packages = StatePackages()..list = () async => throw const WorkshopException('workshop_storage');
     final client = StateClient();
-    final container = stateContainer(packages: packages,
-      sources: [StateSource(client, StateRepository(client, packages))]);
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+    );
     try {
       final controller = container.read(workshopCatalogProvider.notifier);
       await controller.ready;
-      expect(container.read(workshopCatalogProvider).items.single.entry.metadata.identity, 'pet/cat');
+      expect(container.read(workshopCatalogProvider).items.single.entry.metadata.identity, 'theme/cat');
       expect(container.read(workshopCatalogProvider).localStateKnown, isFalse);
       expect(container.read(workshopCatalogProvider).localError, 'workshop_storage');
       packages.list = null;
@@ -184,19 +209,27 @@ void main() {
       expect(container.read(workshopCatalogProvider).localError, isNull);
       expect(container.read(workshopCatalogProvider).items.single.updateAvailable, isTrue);
       expect(client.networkReads, 1);
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('old-origin completion cannot overwrite the new catalog', () async {
     final packages = StatePackages();
     final oldClient = StateClient(), newClient = StateClient(origin: otherStateOrigin);
     final entered = Completer<void>(), oldResult = Completer<WorkshopCatalogSnapshot>();
-    oldClient.readNetwork = (_) { entered.complete(); return oldResult.future; };
+    oldClient.readNetwork = (_) {
+      entered.complete();
+      return oldResult.future;
+    };
     newClient.network = stateSnapshot(entries: [stateEntry(id: 'new-origin')]);
-    final container = stateContainer(packages: packages, sources: [
-      StateSource(oldClient, StateRepository(oldClient, packages)),
-      StateSource(newClient, StateRepository(newClient, packages)),
-    ]);
+    final container = stateContainer(
+      packages: packages,
+      sources: [
+        StateSource(oldClient, StateRepository(oldClient, packages)),
+        StateSource(newClient, StateRepository(newClient, packages)),
+      ],
+    );
     final oldPending = container.read(workshopCatalogProvider.notifier).ready;
     final oldSettled = stateSettled(oldPending);
     try {
@@ -219,8 +252,10 @@ void main() {
 
   test('overlapping refresh requests share one network operation', () async {
     final packages = StatePackages(), client = StateClient();
-    final container = stateContainer(packages: packages,
-      sources: [StateSource(client, StateRepository(client, packages))]);
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+    );
     final gate = Completer<WorkshopCatalogSnapshot>();
     Future<void>? one, two;
     try {
@@ -278,7 +313,7 @@ void main() {
       });
     }
 
-    final cat = richEntry(
+    final hiddenPet = richEntry(
       kind: 'pet',
       id: 'pixel-neko',
       zh: '小橘猫',
@@ -310,35 +345,47 @@ void main() {
     );
 
     final packages = StatePackages();
-    final client = StateClient()..network = stateSnapshot(entries: [cat, theme, companion]);
-    final container = stateContainer(packages: packages, sources: [StateSource(client, StateRepository(client, packages))]);
+    final client = StateClient()..network = stateSnapshot(entries: [hiddenPet, theme, companion]);
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, StateRepository(client, packages))],
+    );
     try {
       final controller = container.read(workshopCatalogProvider.notifier);
       await controller.ready;
 
+      // Pet entries are hidden from the Workshop catalog.
+      expect(container.read(workshopCatalogProvider).items.map((e) => e.entry.metadata.kind), isNot(contains('pet')));
+      controller.setQuery('打呼噜');
+      expect(container.read(workshopCatalogProvider).visibleItems, isEmpty);
+
       // Search hits tags, description, id, and localized category names.
       controller.setQuery('纸墨');
       expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['cobalt-codex']);
-      controller.setQuery('打呼噜');
-      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['pixel-neko']);
       controller.setQuery('starlight-live2d');
-      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['starlight-live2d']);
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), [
+        'starlight-live2d',
+      ]);
       controller.setQuery('极简');
       expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['cobalt-codex']);
-      controller.setQuery('Animals');
-      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['pixel-neko']);
+      controller.setQuery('Fandom');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), [
+        'starlight-live2d',
+      ]);
 
       // Category & tag filtering + resetting mismatched category/tag on kind switch.
       controller.resetFilters();
-      controller.setKind(WorkshopKindFilter.pet);
-      controller.setCategory('animal');
-      controller.setTag('猫');
-      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), ['pixel-neko']);
+      controller.setKind(WorkshopKindFilter.companion);
+      controller.setCategory('fandom');
+      controller.setTag('治愈');
+      expect(container.read(workshopCatalogProvider).visibleItems.map((e) => e.entry.metadata.id), [
+        'starlight-live2d',
+      ]);
 
       controller.setKind(WorkshopKindFilter.theme);
       final afterSwitch = container.read(workshopCatalogProvider);
-      expect(afterSwitch.category, isNull, reason: 'animal category is invalid for theme');
-      expect(afterSwitch.tag, isNull, reason: 'no theme carries tag 猫');
+      expect(afterSwitch.category, isNull, reason: 'fandom category is invalid for theme');
+      expect(afterSwitch.tag, isNull, reason: 'no theme carries tag 治愈');
       expect(afterSwitch.visibleItems.map((e) => e.entry.metadata.id), ['cobalt-codex']);
 
       // Detail-sheet tag tap clears narrower filters and filters globally by tag.
@@ -346,7 +393,7 @@ void main() {
       final byTag = container.read(workshopCatalogProvider);
       expect(byTag.kind, WorkshopKindFilter.all);
       expect(byTag.tag, '治愈');
-      expect(byTag.visibleItems.map((e) => e.entry.metadata.id).toList(), ['pixel-neko', 'starlight-live2d']);
+      expect(byTag.visibleItems.map((e) => e.entry.metadata.id).toList(), ['starlight-live2d']);
     } finally {
       container.dispose();
     }
@@ -383,7 +430,7 @@ void main() {
       'generatedAt': '2026-12-10T00:00:00.000Z',
       'features': {'uploads': true, 'companion': true},
       'entries': [
-        makeJson(kind: 'pet', id: 'small-alpha', size: 1024, publishedAt: '2026-12-01T00:00:00.000Z'),
+        makeJson(kind: 'theme', id: 'small-alpha', size: 1024, publishedAt: '2026-12-01T00:00:00.000Z'),
         makeJson(kind: 'theme', id: 'small-beta', size: 2048, publishedAt: '2026-12-05T00:00:00.000Z'),
       ],
       'largeEntries': [
@@ -399,7 +446,7 @@ void main() {
     final stats = MarketStatsSnapshot(
       generatedAt: DateTime.utc(2026, 12, 10),
       workshop: const {
-        'pet/small-alpha': ItemEngagementStats(downloads: 500, likes: 10, recentScore: 20),
+        'theme/small-alpha': ItemEngagementStats(downloads: 500, likes: 10, recentScore: 20),
         'theme/small-beta': ItemEngagementStats(downloads: 100, likes: 80, recentScore: 50),
         'companion/big-star': ItemEngagementStats(downloads: 300, likes: 120, recentScore: 200),
       },
@@ -418,34 +465,39 @@ void main() {
       await container.read(marketStatsProvider.future);
 
       // Default order already interleaves companion/big-star before pet/small-alpha (not sunk to bottom!).
-      expect(
-        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
-        ['big-star', 'small-alpha', 'small-beta'],
-      );
+      expect(container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(), [
+        'big-star',
+        'small-alpha',
+        'small-beta',
+      ]);
 
       controller.setSort(MarketSort.trending);
-      expect(
-        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
-        ['big-star', 'small-beta', 'small-alpha'],
-      );
+      expect(container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(), [
+        'big-star',
+        'small-beta',
+        'small-alpha',
+      ]);
 
       controller.setSort(MarketSort.downloads);
-      expect(
-        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
-        ['small-alpha', 'big-star', 'small-beta'],
-      );
+      expect(container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(), [
+        'small-alpha',
+        'big-star',
+        'small-beta',
+      ]);
 
       controller.setSort(MarketSort.likes);
-      expect(
-        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
-        ['big-star', 'small-beta', 'small-alpha'],
-      );
+      expect(container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(), [
+        'big-star',
+        'small-beta',
+        'small-alpha',
+      ]);
 
       controller.setSort(MarketSort.newest);
-      expect(
-        container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(),
-        ['big-star', 'small-beta', 'small-alpha'],
-      );
+      expect(container.read(workshopVisibleItemsProvider).map((e) => e.entry.metadata.id).toList(), [
+        'big-star',
+        'small-beta',
+        'small-alpha',
+      ]);
     } finally {
       container.dispose();
     }

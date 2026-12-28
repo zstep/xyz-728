@@ -11,7 +11,7 @@
   "riskAllowForRoomBody": "{name} will run commands and edits in this room without asking. You can change it back anytime in member permissions.",
   "riskAllowForRoomAction": "Allow {name}",
   "riskPetOverlayTitle": "Show over other apps?",
-  "riskPetOverlayBody": "Allow “Display over other apps” for 鹏宝 AI in settings so your pet can appear over other apps.",
+  "riskPetOverlayBody": "Allow “Display over other apps” for 鹏宝 AI in settings so your companion can appear over other apps.",
   "riskPetOverlayAction": "Open settings",
   "askAiTooltip": "Ask AI",
   "askAiHelpTitle": "Help",

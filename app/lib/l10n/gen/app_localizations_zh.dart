@@ -1694,9 +1694,6 @@ class L10nZh extends L10n {
   String get activityTipAllFeatures => '对话列表底部圆键直达全部功能';
 
   @override
-  String get activityTipPetDrag => '宠物能左右拖动，长按可换宠';
-
-  @override
   String get activityTipCompanionPat => '去伙伴小屋摸头互动，不花 token';
 
   @override
@@ -1709,22 +1706,10 @@ class L10nZh extends L10n {
   String get activityTipSchedules => '定时任务能让 AI 按时自动干活';
 
   @override
-  String get activityTipAndroidFloatPet => '开宠物悬浮窗，切出 App 也提醒';
-
-  @override
-  String get activityTipAndroidSnapAsk => '长按悬浮宠物，可一键截图提问';
-
-  @override
-  String get activityTipAndroidPetJump => '双击悬浮宠物，直达待处理对话';
-
-  @override
   String get activityTipAndroidPhoneControl => '开手机操控，AI 能帮你点屏干活';
 
   @override
   String get activityTipIosLiveActivity => '开启实时活动，灵动岛能看进度';
-
-  @override
-  String get activityTipIosPetPip => '开宠物画中画，切后台也能看状态';
 
   @override
   String get activityTipIosLinux => '本机引擎可装 Alpine Linux 环境';
@@ -5315,13 +5300,13 @@ class L10nZh extends L10n {
   String get botsPetOverlayUnavailable => '这台手机暂时请不出她';
 
   @override
-  String get botsPetOverlayCompanionHint => '点一下和她互动，连点两下打开对话。比像素宠物更耗电，熄屏和隐藏时会停下来';
+  String get botsPetOverlayCompanionHint => '点一下和她互动，连点两下打开对话；熄屏和隐藏时会停下来';
 
   @override
   String get botsPetOverlayLoading => '正在请她出来…';
 
   @override
-  String get botsPetOverlayFallback => '她没能出来，先由像素宠物顶班';
+  String get botsPetOverlayFallback => '她没能出来，可以点重试再试一次';
 
   @override
   String get botsPetOverlayFraming => '取景';
@@ -10670,6 +10655,12 @@ class L10nZh extends L10n {
 
   @override
   String get companionBindSessionFailed => '没绑上，稍后再试一次。';
+
+  @override
+  String get companionOverlayTitle => '悬浮窗显示她';
+
+  @override
+  String get companionOverlayHint => '点一下和她互动，连点两下打开对话；熄屏或隐藏时会停下';
 
   @override
   String companionHiveLineDecide(String room, String question) {
@@ -17154,74 +17145,6 @@ class L10nZh extends L10n {
   String iosPhoneLinkErrorOther(String code) {
     return '没有完成（$code）。';
   }
-
-  @override
-  String get iosPetPipTitle => '宠物画中画';
-
-  @override
-  String get iosPetPipHint => '可选的宠物小窗，可辅助后台保活。手机操控走系统持续任务，无需提前开画中画或选宠物。';
-
-  @override
-  String get iosPetPipRequired => '可选，默认关闭';
-
-  @override
-  String get iosPetPipReady => '已就绪，手机任务开始时出现';
-
-  @override
-  String get iosPetPipKeepingAlive => '正在让 App 在后台继续运行';
-
-  @override
-  String get iosPetPipAlways => '任务结束后也留着';
-
-  @override
-  String get iosPetPipStart => '开始画中画';
-
-  @override
-  String get iosPetPipStartHint => '画中画没有自己出现时，点这里打开';
-
-  @override
-  String get iosPetPipPaused => '手机任务在画中画里暂停了';
-
-  @override
-  String get iosPetPipReview => '继续或停止';
-
-  @override
-  String get iosPetPipResume => '恢复';
-
-  @override
-  String get iosPetPipChoosePet => '选宠物';
-
-  @override
-  String get iosPetPipErrorNoPet => '先选一只宠物';
-
-  @override
-  String get iosPetPipErrorUnsupported => '这台手机不支持画中画';
-
-  @override
-  String get iosPetPipErrorLocked => '锁屏时画中画停了';
-
-  @override
-  String get iosPetPipErrorAudio => '录音、通话或别的声音占用时，画中画停了';
-
-  @override
-  String get iosPetPipErrorPack => '这只宠物的素材有问题，换一只试试';
-
-  @override
-  String get iosPetPipErrorStart => '画中画没能打开';
-
-  @override
-  String get iosPetPipErrorClosed => '画中画被关掉了';
-
-  @override
-  String iosPetPipErrorOther(String code) {
-    return '画中画停了（$code）';
-  }
-
-  @override
-  String get iosPetPipChoosePetHint => '在宠物设置里选一只';
-
-  @override
-  String get iosPetPipReopen => '重新准备画中画';
 
   @override
   String get launchScreenTitle => '启动画面';
@@ -26638,7 +26561,7 @@ class L10nZh extends L10n {
   String get riskPetOverlayTitle => '显示在其他应用上层？';
 
   @override
-  String get riskPetOverlayBody => '在系统设置给 鹏宝 AI 开「显示在其他应用上层」，宠物就能跨 App 出现。';
+  String get riskPetOverlayBody => '在系统设置给 鹏宝 AI 开「显示在其他应用上层」，伙伴就能跨 App 出现。';
 
   @override
   String get riskPetOverlayAction => '去设置';
@@ -26899,9 +26822,6 @@ class L10nZh extends L10n {
   String get searchKwTheme => '外观,配色,颜色,主题色,强调色,图标';
 
   @override
-  String get searchKwPets => '宠物,小鲸,桌宠,悬浮,鲸鱼';
-
-  @override
   String get searchKwPerformance => '省电,流畅,卡顿,发热,轻量,完整';
 
   @override
@@ -26935,7 +26855,7 @@ class L10nZh extends L10n {
   String get searchKwBackground => '后台保活,保活,后台,电池优化,自启动,被杀,杀后台,省电';
 
   @override
-  String get searchKwSystemAccess => '权限一览,授权,悬浮窗,无障碍,后台弹出界面,麦克风,文件访问,通知权限,受限制的设置,补开权限';
+  String get searchKwSystemAccess => '权限一览,授权,无障碍,后台弹出界面,麦克风,文件访问,通知权限,受限制的设置,补开权限';
 
   @override
   String get searchKwDiagnostics => '日志,排障,诊断包,问题反馈,报错';
@@ -27050,27 +26970,6 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwAppIcon => '启动图标,App 图标,图标';
-
-  @override
-  String get searchKwPetSize => '宠物大小,宠物尺寸';
-
-  @override
-  String get searchKwPetQuiet => '安静,宠物安静';
-
-  @override
-  String get searchKwPetOutside => '悬浮窗,桌面宠物,宠物悬浮';
-
-  @override
-  String get searchKwPetDisplayWhen => '宠物显示,显示时机';
-
-  @override
-  String get searchKwPetFade => '变淡,渐隐,透明,一直清晰';
-
-  @override
-  String get searchKwPetOverlayShows => '悬浮伙伴,小屋里的她,像素宠物,Live2D';
-
-  @override
-  String get searchKwPetOverlayFraming => '取景,全身,半身';
 
   @override
   String get searchKwWorkshop => '工坊,下载宠物,下载伙伴,分享宠物,投稿';
@@ -27252,7 +27151,7 @@ class L10nZh extends L10n {
   String get searchNeedsSlimShown => '已在精简模式里收起';
 
   @override
-  String get searchKwSlimMode => '精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,桌宠,宠物,鲸屿,社区,论坛';
+  String get searchKwSlimMode => '精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,鲸屿,社区,论坛';
 
   @override
   String get searchKwAgents => 'Agent,Claude,Codex,Antigravity,agy,外部 Agent,登录 Agent,权限模式,跳过权限';
@@ -29002,9 +28901,6 @@ class L10nZh extends L10n {
   }
 
   @override
-  String get slimPets => '桌宠';
-
-  @override
   String get slimWhaleIsland => '鲸屿卡片';
 
   @override
@@ -29012,9 +28908,6 @@ class L10nZh extends L10n {
 
   @override
   String get slimTavernDetail => '导入角色卡，开始一段故事';
-
-  @override
-  String get slimPetsDetail => '聊天页里陪你干活的小宠物';
 
   @override
   String get slimWhaleIslandDetail => '独一无二、只属于你的 3D 小岛';
@@ -36238,12 +36131,6 @@ class L10nZh extends L10n {
   String get viewTipLauncher => '长按桌面图标，可以直接语音提问或开新对话';
 
   @override
-  String get viewTipPetBubble => '宠物冒泡时点一下，就跳到等你的那个对话';
-
-  @override
-  String get viewTipPetPlay => '连点宠物三下会挠痒痒，长按可以换宠物';
-
-  @override
   String get viewTipActivityStrip => '生成时点一下状态条，看这一轮的完整轨迹';
 
   @override
@@ -39144,7 +39031,7 @@ class L10nZh extends L10n {
   String get workshopPublishFromFile => '从文件选择';
 
   @override
-  String get workshopPublishFromFileHint => '主题、宠物或伙伴的 ZIP，不用先导入';
+  String get workshopPublishFromFileHint => '主题或伙伴的 ZIP，不用先导入';
 
   @override
   String get workshopPublishTitleEnHelper => '选填，留空就用中文名称';
@@ -39425,7 +39312,7 @@ class L10nZh extends L10n {
   String get workshopPublishReviewPreviewNone => '不带预览图';
 
   @override
-  String get workshopPublishErrorPreviewPet => '这只宠物的画面超过 512 像素，做不了预览图。关掉预览图可以照常投稿。';
+  String get workshopPublishErrorPreviewPet => '图片超过 512 像素，做不了封面。换一张或移除后可以照常投稿。';
 
   @override
   String get workshopPublishErrorPreviewConflict => '伙伴包里已有 preview.png，无法再添加封面。移除封面即可正常投稿。';

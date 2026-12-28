@@ -27,7 +27,7 @@ import io.github.ccch1mneyyy.dsh_app.notify.LiveActivity
  * - `requestPermission` → bool: opens 「显示在其他应用上层」 for this app;
  * - `openAppDetails` → bool: the app's system info page (restricted settings, vendor switches).
  *
- * Here → Dart: `status {…}` when it changes; `openSettings` after 「宠物设置」 in the pet's menu; and
+ * Here → Dart: `status {…}` when it changes; `openSettings` from legacy menu requests; and
  * what the bar, the bubble and the menu ask, each answered by Dart (`lib/pets/pet_overlay_actions.dart`):
  * - `askTarget {fresh}` → `{offer, current?: {sessionId, host, line}, fresh: {host, line}, problem?, voice}`;
  * - `ask {offer, text, fresh, sessionId?, host?}` → `{sent: true}` | `{problem}`;

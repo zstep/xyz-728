@@ -1796,9 +1796,6 @@ class L10nEs extends L10n {
   String get activityTipAllFeatures => 'Usa el botón central para ver todo';
 
   @override
-  String get activityTipPetDrag => 'Arrastra la mascota o mantenla para cambiar';
-
-  @override
   String get activityTipCompanionPat => 'Acaricia a tu compañero (sin gastar tokens)';
 
   @override
@@ -1811,22 +1808,10 @@ class L10nEs extends L10n {
   String get activityTipSchedules => 'Programa tareas automáticas recurrentes';
 
   @override
-  String get activityTipAndroidFloatPet => 'Activa la mascota flotante para ver avisos';
-
-  @override
-  String get activityTipAndroidSnapAsk => 'Mantén la mascota flotante para capturar';
-
-  @override
-  String get activityTipAndroidPetJump => 'Toca dos veces la mascota flotante para ir';
-
-  @override
   String get activityTipAndroidPhoneControl => 'Control del teléfono deja a la IA tocar por ti';
 
   @override
   String get activityTipIosLiveActivity => 'Sigue el progreso en la Isla Dinámica';
-
-  @override
-  String get activityTipIosPetPip => 'Usa PiP de mascota al cambiar de app';
 
   @override
   String get activityTipIosLinux => 'Agrega Alpine Linux en el motor local';
@@ -5627,13 +5612,13 @@ class L10nEs extends L10n {
 
   @override
   String get botsPetOverlayCompanionHint =>
-      'Toca para interactuar y toca dos veces para abrir el chat. Consume más batería que la mascota píxel y se detiene al apagar la pantalla u ocultar la ventana';
+      'Toca para interactuar y toca dos veces para abrir el chat. Se detiene al apagar la pantalla u ocultar la ventana';
 
   @override
   String get botsPetOverlayLoading => 'Llamando a tu compañero…';
 
   @override
-  String get botsPetOverlayFallback => 'No se pudo mostrar a tu compañero; la mascota píxel cubre el puesto';
+  String get botsPetOverlayFallback => 'No se pudo mostrar a tu compañero. Toca Reintentar para volver a intentarlo';
 
   @override
   String get botsPetOverlayFraming => 'Encuadre';
@@ -11334,6 +11319,13 @@ class L10nEs extends L10n {
 
   @override
   String get companionBindSessionFailed => 'No se pudo vincular. Inténtalo de nuevo más tarde.';
+
+  @override
+  String get companionOverlayTitle => 'Mostrarla sobre otras apps';
+
+  @override
+  String get companionOverlayHint =>
+      'Toca para jugar con ella; toca dos veces para abrir el chat. Se detiene con la pantalla apagada u oculta';
 
   @override
   String companionHiveLineDecide(String room, String question) {
@@ -18175,75 +18167,6 @@ class L10nEs extends L10n {
   String iosPhoneLinkErrorOther(String code) {
     return 'No se pudo completar ($code).';
   }
-
-  @override
-  String get iosPetPipTitle => 'Mascota en imagen en imagen';
-
-  @override
-  String get iosPetPipHint =>
-      'Ventana flotante opcional con mascota que ayuda a mantener la app activa en segundo plano. Control del teléfono usa tareas continuas del sistema y no requiere PiP ni elegir una mascota.';
-
-  @override
-  String get iosPetPipRequired => 'Opcional, desactivado por defecto';
-
-  @override
-  String get iosPetPipReady => 'Listo; aparecerá cuando empiece una tarea del teléfono';
-
-  @override
-  String get iosPetPipKeepingAlive => 'Manteniendo la app activa en segundo plano';
-
-  @override
-  String get iosPetPipAlways => 'Mantener tras finalizar las tareas';
-
-  @override
-  String get iosPetPipStart => 'Iniciar imagen en imagen';
-
-  @override
-  String get iosPetPipStartHint => 'Si la imagen en imagen no apareció sola, tócalo aquí para abrirla';
-
-  @override
-  String get iosPetPipPaused => 'La tarea del teléfono se pausó desde imagen en imagen';
-
-  @override
-  String get iosPetPipReview => 'Reanudar o detener';
-
-  @override
-  String get iosPetPipResume => 'Reanudar';
-
-  @override
-  String get iosPetPipChoosePet => 'Elegir mascota';
-
-  @override
-  String get iosPetPipErrorNoPet => 'Elige una mascota primero';
-
-  @override
-  String get iosPetPipErrorUnsupported => 'Este teléfono no admite imagen en imagen';
-
-  @override
-  String get iosPetPipErrorLocked => 'La imagen en imagen se detuvo al bloquear la pantalla';
-
-  @override
-  String get iosPetPipErrorAudio => 'La imagen en imagen se detuvo por una grabación, llamada u otro audio';
-
-  @override
-  String get iosPetPipErrorPack => 'Los recursos de esta mascota tienen un problema; prueba con otra';
-
-  @override
-  String get iosPetPipErrorStart => 'No se pudo abrir imagen en imagen';
-
-  @override
-  String get iosPetPipErrorClosed => 'Se cerró la imagen en imagen';
-
-  @override
-  String iosPetPipErrorOther(String code) {
-    return 'Imagen en imagen se detuvo ($code)';
-  }
-
-  @override
-  String get iosPetPipChoosePetHint => 'Elige una en la configuración de mascotas';
-
-  @override
-  String get iosPetPipReopen => 'Volver a preparar imagen en imagen';
 
   @override
   String get launchScreenTitle => 'Pantalla de inicio';
@@ -28244,7 +28167,7 @@ class L10nEs extends L10n {
 
   @override
   String get riskPetOverlayBody =>
-      'Activa «Mostrar sobre otras apps» para 鹏宝 AI en los ajustes del sistema para que tu mascota aparezca sobre otras apps.';
+      'Activa «Mostrar sobre otras apps» para 鹏宝 AI en los ajustes del sistema para que tu compañera aparezca sobre otras apps.';
 
   @override
   String get riskPetOverlayAction => 'Abrir ajustes';
@@ -28526,9 +28449,6 @@ class L10nEs extends L10n {
   String get searchKwTheme => 'apariencia,colores,color de acento,tema,iconos';
 
   @override
-  String get searchKwPets => 'mascota,mascotas,compañero,ballena,ventana flotante,superposición';
-
-  @override
   String get searchKwPerformance => 'batería,ahorro,fluido,lento,ligero,completo,velocidad';
 
   @override
@@ -28564,7 +28484,7 @@ class L10nEs extends L10n {
 
   @override
   String get searchKwSystemAccess =>
-      'permisos,conceder,ventana flotante,superposición,mostrar sobre otras apps,accesibilidad,ventanas en segundo plano,micrófono,acceso a archivos,permiso de notificaciones,ajustes restringidos';
+      'permisos,conceder,accesibilidad,ventanas en segundo plano,micrófono,acceso a archivos,permiso de notificaciones,ajustes restringidos';
 
   @override
   String get searchKwDiagnostics => 'registros,diagnóstico,solución de problemas,informe,error,fallos';
@@ -28680,27 +28600,6 @@ class L10nEs extends L10n {
 
   @override
   String get searchKwAppIcon => 'icono de la app,icono del iniciador,icono';
-
-  @override
-  String get searchKwPetSize => 'tamaño de mascota';
-
-  @override
-  String get searchKwPetQuiet => 'silencio,mascota silenciosa';
-
-  @override
-  String get searchKwPetOutside => 'ventana flotante,superposición,mascota flotante,fuera de la app';
-
-  @override
-  String get searchKwPetDisplayWhen => 'mostrar mascota,cuándo mostrar';
-
-  @override
-  String get searchKwPetFade => 'atenuar,desvanecer,transparente,siempre visible';
-
-  @override
-  String get searchKwPetOverlayShows => 'compañero flotante,compañero de sala,mascota pixelada,Live2D';
-
-  @override
-  String get searchKwPetOverlayFraming => 'encuadre,cuerpo completo,medio cuerpo';
 
   @override
   String get searchKwWorkshop => 'taller,descargar mascotas,descargar compañeros,compartir mascotas,enviar';
@@ -28889,7 +28788,7 @@ class L10nEs extends L10n {
 
   @override
   String get searchKwSlimMode =>
-      'simple,simplificar,ocultar,reducir,demasiadas funciones,compañero,sala,taberna,mascota,Isla de la Ballena,comunidad,foro';
+      'simple,simplificar,ocultar,reducir,demasiadas funciones,compañero,sala,taberna,Isla de la Ballena,comunidad,foro';
 
   @override
   String get searchKwAgents =>
@@ -30809,9 +30708,6 @@ class L10nEs extends L10n {
   }
 
   @override
-  String get slimPets => 'Mascota';
-
-  @override
   String get slimWhaleIsland => 'Tarjeta Isla de la Ballena';
 
   @override
@@ -30819,9 +30715,6 @@ class L10nEs extends L10n {
 
   @override
   String get slimTavernDetail => 'Importa una tarjeta de personaje y empieza una historia';
-
-  @override
-  String get slimPetsDetail => 'La mascotita que te acompaña en tus chats';
 
   @override
   String get slimWhaleIslandDetail => 'Una isla 3D única, solo tuya';
@@ -38603,12 +38496,6 @@ class L10nEs extends L10n {
   String get viewTipLauncher => 'Mantén pulsado el icono de la app para preguntar por voz o iniciar un chat nuevo';
 
   @override
-  String get viewTipPetBubble => 'Cuando la mascota muestre una burbuja, tócala para ir al chat que te espera';
-
-  @override
-  String get viewTipPetPlay => 'Toca la mascota tres veces para hacerle cosquillas; mantenla pulsada para cambiarla';
-
-  @override
   String get viewTipActivityStrip =>
       'Mientras trabaja, toca la barra de estado para ver el recorrido completo de este turno';
 
@@ -41707,7 +41594,7 @@ class L10nEs extends L10n {
   String get workshopPublishFromFile => 'Elegir archivo';
 
   @override
-  String get workshopPublishFromFileHint => 'ZIP de tema, mascota o compañero; sin necesidad de importarlo antes';
+  String get workshopPublishFromFileHint => 'Un ZIP de tema o compañero, sin importarlo antes';
 
   @override
   String get workshopPublishTitleEnHelper => 'Opcional; si queda vacío se usará el nombre en chino';
@@ -41999,7 +41886,7 @@ class L10nEs extends L10n {
 
   @override
   String get workshopPublishErrorPreviewPet =>
-      'El fotograma de esta mascota supera los 512 px y no admite vista previa. Desactívala para enviar normalmente.';
+      'La imagen supera los 512 px y no puede ser portada. Elige otra o quítala para enviar normalmente.';
 
   @override
   String get workshopPublishErrorPreviewConflict =>

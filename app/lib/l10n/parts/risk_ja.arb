@@ -11,7 +11,7 @@
   "riskAllowForRoomBody": "このルームでの{name}の以降の操作を確認なしで許可します。メンバー権限からいつでも戻せます。",
   "riskAllowForRoomAction": "{name}を許可",
   "riskPetOverlayTitle": "他のアプリの上に重ねて表示しますか？",
-  "riskPetOverlayBody": "システム設定で鹏宝 AIに「他のアプリの上に重ねて表示」を許可すると、他のアプリの上にもペットを表示できます。",
+  "riskPetOverlayBody": "システム設定で鹏宝 AIに「他のアプリの上に重ねて表示」を許可すると、他のアプリの上にもコンパニオンを表示できます。",
   "riskPetOverlayAction": "設定を開く",
   "askAiTooltip": "AIに聞く",
   "askAiHelpTitle": "ヘルプ",

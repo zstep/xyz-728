@@ -105,7 +105,10 @@ class OutfitCard extends StatelessWidget {
               OutfitField.persona,
               card.publicPersona.isEmpty && onEdit != null
                   ? _AddField(l10n.porchEditPersona)
-                  : Text(card.publicPersona, style: theme.textTheme.bodyLarge?.copyWith(height: 1.6, letterSpacing: 0.1)),
+                  : Text(
+                      card.publicPersona,
+                      style: theme.textTheme.bodyLarge?.copyWith(height: 1.6, letterSpacing: 0.1),
+                    ),
             ),
           if (!drafting && (card.tags.isNotEmpty || onEdit != null)) ...[
             const SizedBox(height: 14),

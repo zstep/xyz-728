@@ -20,10 +20,6 @@
 "Stop" = "停止";
 "Not updating · open the app" = "更新停止中・アプリを開いて確認";
 "Close caption" = "字幕を閉じる";
-"Always show the pet?" = "ペットを常に表示しますか？";
-"Enable the picture-in-picture pet?" = "ペットのピクチャ・イン・ピクチャを有効にしますか？";
-"The pet may keep its video and audio session active after phone control ends, allowing the local engine to continue while Picture in Picture is playing. iOS may interrupt it. This uses more battery; you can turn it off at any time." = "スマホ操作の終了後もペットのピクチャ・イン・ピクチャ再生を維持し、その間ローカルエンジンを実行し続けられます。iOS により中断される場合があり、バッテリー消費が増えます。いつでもオフにできます。";
-"While a phone-control task is running, a visible pet video can continue in Picture in Picture when you leave 鹏宝 AI. iOS may interrupt it. This uses an audio session and may affect other audio. It stops when the task ends unless you separately choose Always show." = "スマホ操作の実行中に 鹏宝 AI を離れても、ピクチャ・イン・ピクチャでペットを表示し続けられます。iOS により中断される場合があります。オーディオセッションを使用するため他の音声に影響する可能性があり、「常に表示」を選ばない限りタスク終了時に停止します。";
 "Cancel" = "キャンセル";
 "Enable" = "有効にする";
 "Phone control paused" = "スマホ操作を一時停止しました";

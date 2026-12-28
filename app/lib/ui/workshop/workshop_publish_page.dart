@@ -1,5 +1,5 @@
-// 投稿: send one of your own pixel pets, or the companion you have now, to
-// the workshop for review (docs/design/workshop.md).
+// 投稿: send your current companion or one of your themes to the workshop
+// for review (docs/design/workshop.md).
 //
 // A form page that is a different step depending on what the state layer says, in this order:
 //
@@ -238,9 +238,6 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
       return;
     }
     final takesPreview = workshopTakesPreview(ref.read(workshopAccessProvider), source.kind);
-    if (source.kind == 'pet' && takesPreview) {
-      workshopPublishSetPreview(context, ref, const WorkshopPreviewInput.petIdle());
-    }
     setState(() {
       _seed = _carry?.kind == source.kind ? _carry!.input : null;
       _carry = null;
@@ -257,10 +254,10 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
     final publish = ref.read(workshopPublishProvider);
     final source = publish.source;
     WorkshopCover? cover;
-    if (bytes != null && source?.kind == 'pet') {
-      // The Worker derives the actual upload from the pack, not this thumbnail.
-      cover = (input: const WorkshopPreviewInput.petIdle(), bytes: bytes);
-    } else if (bytes != null && source != null && source.preview == null && !publish.working &&
+    if (bytes != null &&
+        source != null &&
+        source.preview == null &&
+        !publish.working &&
         workshopTakesPreview(ref.read(workshopAccessProvider), source.kind)) {
       try {
         final input = source.kind == 'theme'
@@ -387,7 +384,9 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
     switch (_stepOf(access, publish)) {
       case _Step.loading:
         return WorkshopPublishFrame(
-          children: [_Waiting(caption: publish.waitingForPreviousOperation ? l10n.workshopPublishWaitingPrevious : null)],
+          children: [
+            _Waiting(caption: publish.waitingForPreviousOperation ? l10n.workshopPublishWaitingPrevious : null),
+          ],
         );
       case _Step.unreachable:
         final code = access.error!.code;
@@ -450,7 +449,12 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
           below: WorkshopPublishLetGo(publish: publish, onLetGo: () => unawaited(_letGo()), centered: true),
         );
       case _Step.sending:
-        return WorkshopPublishFrame(children: [...notes, _Sending(publish: publish)]);
+        return WorkshopPublishFrame(
+          children: [
+            ...notes,
+            _Sending(publish: publish),
+          ],
+        );
       case _Step.result:
         return _Result(
           publish: publish,
@@ -611,11 +615,7 @@ class _Summary extends StatelessWidget {
           leading: WorkshopAvatar(metadata),
           leadingWidth: 40,
           title: workshopTitleOf(metadata, Localizations.localeOf(context).languageCode),
-          subtitle: [
-            workshopKindText(l10n, metadata.kind),
-            metadata.version,
-            formatBytes(metadata.size),
-          ].join(' · '),
+          subtitle: [workshopKindText(l10n, metadata.kind), metadata.version, formatBytes(metadata.size)].join(' · '),
         ),
       ],
     );
@@ -713,7 +713,8 @@ class _Result extends StatelessWidget {
     final result = publish.result!;
     final busy = publish.working;
     final failure = workshopPublishFailure(publish);
-    final again = result.status == WorkshopSubmissionStatus.rejected || result.status == WorkshopSubmissionStatus.withdrawn;
+    final again =
+        result.status == WorkshopSubmissionStatus.rejected || result.status == WorkshopSubmissionStatus.withdrawn;
     final reason = result.status == WorkshopSubmissionStatus.rejected ? result.reviewReason : result.withdrawalReason;
     final (icon, title) = switch (result.status) {
       WorkshopSubmissionStatus.approved => (AppIcons.verified, l10n.workshopPublishApprovedTitle),

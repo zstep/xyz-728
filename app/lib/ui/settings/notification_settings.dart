@@ -281,11 +281,12 @@ class _NotificationSettingsPageState extends ConsumerState<NotificationSettingsP
       'android16' => l10n.liveDiagBackendAndroid16,
       'xiaomi_focus' => l10n.liveDiagBackendFocus,
       'activitykit' => l10n.liveDiagBackendIos,
-      _ => live.focusNeedsEnable
-          ? l10n.liveDiagBackendFocus
-          : live.canPromote
-          ? l10n.liveDiagBackendAndroid16
-          : l10n.liveDiagBackendNone,
+      _ =>
+        live.focusNeedsEnable
+            ? l10n.liveDiagBackendFocus
+            : live.canPromote
+            ? l10n.liveDiagBackendAndroid16
+            : l10n.liveDiagBackendNone,
     };
     final state = live.channelBlocked
         ? l10n.liveDiagChannelMuted

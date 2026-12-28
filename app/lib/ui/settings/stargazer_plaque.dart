@@ -75,13 +75,7 @@ class StargazerHubPill extends StatelessWidget {
 
 /// Compact 3D Voxel Tag thumbnail for the Keepsake Cabinet row.
 class StargazerMedallion extends StatelessWidget {
-  const StargazerMedallion({
-    super.key,
-    this.size = 50,
-    required this.lit,
-    this.handle = 'STAR',
-    this.year = '2026',
-  });
+  const StargazerMedallion({super.key, this.size = 50, required this.lit, this.handle = 'STAR', this.year = '2026'});
 
   final double size;
   final bool lit;
@@ -89,15 +83,8 @@ class StargazerMedallion extends StatelessWidget {
   final String year;
 
   @override
-  Widget build(BuildContext context) => VoxelTagView(
-    size: size,
-    lit: lit,
-    yaw: -0.36,
-    pitch: 0.14,
-    handle: handle,
-    year: year,
-    showShadow: false,
-  );
+  Widget build(BuildContext context) =>
+      VoxelTagView(size: size, lit: lit, yaw: -0.36, pitch: 0.14, handle: handle, year: year, showShadow: false);
 }
 
 /// Rounded pre-rendered 3D Whale Island cover thumbnail shared by every entry
@@ -224,9 +211,7 @@ class WhaleIslandSettingsBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const SheetGroup(
     margin: EdgeInsets.fromLTRB(16, 0, 16, 24),
-    children: [
-      _WhaleIslandEntryTile(tileKey: ValueKey('settings-whale-island-banner'), statusOnTheRight: true),
-    ],
+    children: [_WhaleIslandEntryTile(tileKey: ValueKey('settings-whale-island-banner'), statusOnTheRight: true)],
   );
 }
 
@@ -272,10 +257,7 @@ class _StargazerPlaqueCardState extends ConsumerState<StargazerPlaqueCard> with 
   Future<void> _onOneTapStar() async {
     Feel.tap();
     setState(() => _awaitingGitHubStarReturn = true);
-    await openStarProject(
-      ProviderScope.containerOf(context, listen: false),
-      ScaffoldMessenger.maybeOf(context),
-    );
+    await openStarProject(ProviderScope.containerOf(context, listen: false), ScaffoldMessenger.maybeOf(context));
   }
 
   Future<void> _handleReturnFromGitHub() async {
@@ -594,11 +576,7 @@ class _WhaleIslandCoverFallback extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            backdrop,
-            Color.lerp(backdrop, ambient, 0.55)!,
-            Color.lerp(backdrop, metal, 0.22)!,
-          ],
+          colors: [backdrop, Color.lerp(backdrop, ambient, 0.55)!, Color.lerp(backdrop, metal, 0.22)!],
         ),
       ),
     );

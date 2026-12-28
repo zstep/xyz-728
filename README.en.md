@@ -186,7 +186,7 @@ DSH Go is an unofficial community mobile client built on [DeepSeek Harness](http
 - **Chat, interactive cards & voice:** switch models and custom providers, use voice dictation or live voice calls, steer multi-step runs from the Timeline, render live interactive cards and HTML mini-apps, and toggle between native UI and the web interface.
 - **Plugins, connectors & MCP:** built-in Plugin Market and native plugin UI, plus in-app management for custom MCP servers and official connectors (Feishu, WeCom, DingTalk, Notion, etc.); SDK and examples are included in this repo.
 - **Phone control & system actions:** after you grant permissions, let the local engine assist on-device (Accessibility + Shizuku/ADB on Android, CoreDevice/XCTest on iOS, System actions on HarmonyOS) and stop it anytime.
-- **Companion room, Tavern & Workshop:** status pets, Live2D Companion room with cross-phone Porch visits, character-card Tavern, and a Creative Workshop; hide anything you don't need in **Simple mode**.
+- **Companion room, Tavern & Workshop:** Live2D Companion room with cross-phone Porch visits, character-card Tavern, and a Creative Workshop for themes and companions; hide anything you don't need in **Simple mode**.
 - **Sharing & appearance:** share cards, end-to-end encrypted replay links, custom themes, icons, wallpapers, and full Chinese/English UI.
 
 See the [user guide](docs/guide/README.md) ([HarmonyOS guide](docs/guide/harmony/README.md)) for full details and per-platform notes.
@@ -226,9 +226,9 @@ No. DSH Go is a free, open-source community client built on [DeepSeek Harness](h
 
 All three share the same Flutter UI, DSH `0.3.0-rc.2` local engine, SSH / DSH Remote connections, plugins/MCP/connectors, Companion room & Porch, Tavern, and encrypted sharing. Key OS-level differences:
 
-- **Android:** full built-in Ubuntu runtime, Accessibility + Shizuku/ADB phone control (plus non-disruptive mode on Android 14+), floating home-screen pets, and in-app APK updates.
-- **iOS:** in-process NodeMobile + optional Alpine Linux (iSH), CoreDevice / optional XCTest phone control with built-in browser and system tools, Picture-in-Picture (PiP) pets, home-screen widgets, Live Activities, and Siri Shortcuts.
-- **HarmonyOS:** in-process Node + optional Linux environment (`Settings › Linux environment`), System actions (apps/settings/reminders, without cross-app screen reading or floating pets), and a Companion home-screen card. See the [HarmonyOS guide](docs/guide/harmony/README.md).
+- **Android:** full built-in Ubuntu runtime, Accessibility + Shizuku/ADB phone control (plus non-disruptive mode on Android 14+), floating companion over other apps, and in-app APK updates.
+- **iOS:** in-process NodeMobile + optional Alpine Linux (iSH), CoreDevice / optional XCTest phone control with built-in browser and system tools, home-screen widgets, Live Activities, and Siri Shortcuts.
+- **HarmonyOS:** in-process Node + optional Linux environment (`Settings › Linux environment`), System actions (apps/settings/reminders, without cross-app screen reading or a floating companion), and a Companion home-screen card. See the [HarmonyOS guide](docs/guide/harmony/README.md).
 
 </details>
 
@@ -260,7 +260,7 @@ See [Engine and remote hosts](docs/guide/en/03-engine-hosts.md).
 <br>
 
 - **Android:** follow `Settings › Background running` to disable battery optimization, keep the persistent notification, and lock the app in Recents (direct shortcuts included for Xiaomi, vivo, OPPO, Huawei, and Honor). Optional silent-audio and background-location protections (never storing or sending coordinates) are available for heavier tasks; remote sessions run in a dedicated service.
-- **iOS / HarmonyOS:** OS background limits are stricter. iOS 26+ supports continued tasks alongside optional PiP/audio/location helpers; HarmonyOS offers eligible long-running task or remote silent-audio toggles under `Settings › Background running`. For long jobs, keep the app in the foreground or run them on a remote host.
+- **iOS / HarmonyOS:** OS background limits are stricter. iOS 26+ supports continued tasks alongside optional audio/location helpers; HarmonyOS offers eligible long-running task or remote silent-audio toggles under `Settings › Background running`. For long jobs, keep the app in the foreground or run them on a remote host.
 
 </details>
 
@@ -292,10 +292,10 @@ Yes. DSH Go supports DeepSeek accounts/API keys and any OpenAI-compatible third-
 </details>
 
 <details>
-<summary><b>Can I hide modules I don't use (Companion room, Tavern, Pets, etc.)?</b></summary>
+<summary><b>Can I hide modules I don't use (Companion room, Tavern, etc.)?</b></summary>
 <br>
 
-Yes. During onboarding or anytime under **Settings › Interface › Simple mode**, you can hide Companion room, Tavern, Pet, the Whale Island card, or Community. Hidden modules keep all data and memories intact and can be re-enabled anytime.
+Yes. During onboarding or anytime under **Settings › Interface › Simple mode**, you can hide Companion room, Tavern, the Whale Island card, or Community. Hidden modules keep all data and memories intact and can be re-enabled anytime.
 
 </details>
 

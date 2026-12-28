@@ -23,7 +23,6 @@ import '../state/notify_state.dart' show FlagController, appForegroundProvider, 
 import '../state/run_activity.dart';
 import '../state/run_pulse.dart';
 import '../state/session_attention_state.dart';
-import '../state/slim_mode_state.dart';
 import 'overlay_channel.dart' show petOverlayChannelProvider;
 import 'pet_mood.dart';
 import 'pet_overlay_actions.dart';
@@ -138,7 +137,6 @@ final userPetsProvider = AsyncNotifierProvider<UserPetsController, List<PetPack>
 /// The chosen pack; null for none (or while it loads, or when it is broken,
 /// or put away by 精简模式).
 final currentPetPackProvider = Provider<PetPack?>((ref) {
-  if (!ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.pets)))) return null;
   final (loaded, id) = ref.watch(petPrefsProvider.select((p) => (p.loaded, p.packId)));
   if (!loaded || id == noPetId) return null;
   return ref.watch(petPackProvider(id)).value;
@@ -538,8 +536,7 @@ final petFocusProvider = NotifierProvider<PetFocusController, PetFocus?>(PetFocu
 /// Tools whose exact call preview supports inline Allow/Deny actions (`approvalPreview`).
 const _inlineApprovableTools = {'bash', 'pwsh', 'write', 'edit', 'str_replace_editor', 'web_fetch'};
 
-bool _isPlanReview(UserQuestionRequest request) =>
-    request.questions.any((q) => q.intent?['kind'] == 'plan-review');
+bool _isPlanReview(UserQuestionRequest request) => request.questions.any((q) => q.intent?['kind'] == 'plan-review');
 
 /// Pending approvals and questions on one host, with real host `eventId`s and
 /// subagent-to-root lineage resolution.
@@ -747,7 +744,8 @@ PetFocus petFocusOf(HostRef host, String sessionId, ChatState s, RunActivity? ac
     compacting: compacting,
     waitingKey: approval?.eventId ?? question?.eventId,
     waitingQuestion: question != null && !isPlan,
-    waitingApprovable: approval != null && approval.callId != null && _inlineApprovableTools.contains(approval.toolName),
+    waitingApprovable:
+        approval != null && approval.callId != null && _inlineApprovableTools.contains(approval.toolName),
   );
 }
 

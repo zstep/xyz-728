@@ -860,5 +860,7 @@
   "companionBindSessionDone": "このチャットに切り替えたよ。",
   "companionBindSessionUnsupported": "このホストのエンジンはバージョンが古いため、既存セッションの紐づけに対応していません。先にホストを更新してください。",
   "companionBindSessionInUse": "このチャットはすでに別のコンパニオンに紐づけられています。",
-  "companionBindSessionFailed": "紐づけられませんでした。後でもう一度お試しください。"
+  "companionBindSessionFailed": "紐づけられませんでした。後でもう一度お試しください。",
+  "companionOverlayTitle": "他のアプリ上に表示",
+  "companionOverlayHint": "タップで遊び、2回タップでチャットを開けます。画面オフや非表示のときは止まります"
 }

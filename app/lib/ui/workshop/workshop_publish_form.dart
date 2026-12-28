@@ -60,7 +60,10 @@ class WorkshopPublishFrame extends StatelessWidget {
         children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [...children, if (action != null) const SizedBox(height: FormBottomBar.height)],
+            children: [
+              ...children,
+              if (action != null) const SizedBox(height: FormBottomBar.height),
+            ],
           ),
         ],
       ),
@@ -131,8 +134,6 @@ class WorkshopPublishSourceList extends ConsumerWidget {
     final notes = [
       if (issues.containsKey('all'))
         WorkshopNote(l10n.workshopPublishSourcesIssue, actionLabel: l10n.commonRetry, onAction: reload),
-      if (issues.containsKey('pet'))
-        WorkshopNote(l10n.workshopPublishPetsIssue, actionLabel: l10n.commonRetry, onAction: reload),
       if (issues.containsKey('theme'))
         WorkshopNote(l10n.workshopPublishThemesIssue, actionLabel: l10n.commonRetry, onAction: reload),
       if (issues['companion'] case final issue?)
@@ -148,11 +149,7 @@ class WorkshopPublishSourceList extends ConsumerWidget {
           children: [
             _FileRow(onPick: onPick),
             for (final source in sources.values)
-              _SourceRow(
-                source: source,
-                block: workshopPublishBlock(access, source.kind),
-                onTap: () => onPick(source),
-              ),
+              _SourceRow(source: source, block: workshopPublishBlock(access, source.kind), onTap: () => onPick(source)),
           ],
         ),
         if (waiting)
@@ -237,7 +234,11 @@ class _FileRowState extends ConsumerState<_FileRow> {
         );
       }
     } finally {
-      try { await copy?.delete(); } on Object { /* A cache file. */ }
+      try {
+        await copy?.delete();
+      } on Object {
+        /* A cache file. */
+      }
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -328,9 +329,7 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
   late final _tags = TextEditingController(text: workshopTagsLine(widget.seed.tags));
   // A licence or category the workshop does not offer is not kept behind the chips.
   late final _license = ValueNotifier(_offered().contains(widget.seed.license) ? widget.seed.license : '');
-  late final _category = ValueNotifier(
-    _offeredCategories().contains(widget.seed.category) ? widget.seed.category : '',
-  );
+  late final _category = ValueNotifier(_offeredCategories().contains(widget.seed.category) ? widget.seed.category : '');
   late final _minApp = widget.seed.minApp;
   late final _edits = Listenable.merge([
     _titleZh,
@@ -389,7 +388,10 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
       next = [...existing, tag];
     }
     final text = workshopTagsLine(next);
-    _tags.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    _tags.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
     _edited(PublishField.tags);
   }
 
@@ -397,10 +399,8 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
 
   /// What the fields say now. The rights tick is not part of the form: it is
   /// given on the next step, for the packed result.
-  WorkshopPublicationInput _draft() => _typed().withDefaults(
-    login: ref.read(workshopAccountProvider).login,
-    fallbackId: _fallbackId,
-  );
+  WorkshopPublicationInput _draft() =>
+      _typed().withDefaults(login: ref.read(workshopAccountProvider).login, fallbackId: _fallbackId);
 
   /// An id for a work with no English name to make one from; kept for this
   /// form, so the draft does not change under the person.
@@ -422,7 +422,10 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
 
   bool _dirty() => !workshopSameDeclaration(
     _draft(),
-    ref.read(workshopPublishProvider).input.withDefaults(login: ref.read(workshopAccountProvider).login, fallbackId: _fallbackId),
+    ref
+        .read(workshopPublishProvider)
+        .input
+        .withDefaults(login: ref.read(workshopAccountProvider).login, fallbackId: _fallbackId),
   );
 
   void _edited(String field) {
@@ -435,9 +438,7 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
     final target = first == null ? null : _fieldKeys[first]?.currentContext;
     if (target == null) return;
     // Far enough down that the field's label clears the page's top bar.
-    unawaited(
-      Scrollable.ensureVisible(target, alignment: 0.16, duration: AppMotion.of(context, AppMotion.standard)),
-    );
+    unawaited(Scrollable.ensureVisible(target, alignment: 0.16, duration: AppMotion.of(context, AppMotion.standard)));
   }
 
   Future<void> _next() async {
@@ -717,9 +718,8 @@ class _WorkshopPublishFormState extends ConsumerState<WorkshopPublishForm> {
                                 const SizedBox(height: 10),
                                 Text(
                                   l10n.workshopPublishRecommendedTags,
-                                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: DshColors.of(context).textTertiary,
-                                  ),
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(color: DshColors.of(context).textTertiary),
                                 ),
                                 const SizedBox(height: 6),
                                 ValueListenableBuilder<TextEditingValue>(
@@ -892,10 +892,7 @@ class WorkshopPublishReview extends ConsumerWidget {
     void tick() => workshopPublishTickRights(context, ref);
 
     return WorkshopPublishFrame(
-      action: FilledButton(
-        onPressed: busy || block != null ? null : onSubmit,
-        child: Text(l10n.workshopPublishSubmit),
-      ),
+      action: FilledButton(onPressed: busy || block != null ? null : onSubmit, child: Text(l10n.workshopPublishSubmit)),
       children: [
         ...notes,
         if (block != null) WorkshopNote(workshopErrorLine(l10n, block), tone: WorkshopNoteTone.warning),

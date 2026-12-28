@@ -3,7 +3,7 @@
 // - GlassSurface desktop Skia shared unbounded blur filter + RRect shadow/edge painting
 // - DesktopFrame sidebar fold & resize rebuild isolation (ChatViewport, Theme, Offstage tabs, _Chats preservation)
 // - DesktopHover / StatusDot RepaintBoundary isolation and desktop 15 Hz StatusDot pulse
-// - PetLayer settled post-frame polling (no infinite idle poll loop) and PetSprite minFrameMs striding
+// - PetSprite minFrameMs striding
 
 import 'dart:ui' as ui;
 
@@ -18,7 +18,6 @@ import 'package:dsh_app/pets/pet_state.dart';
 import 'package:dsh_app/ui/chat/chat_chrome.dart';
 import 'package:dsh_app/ui/common/progressive_blur.dart';
 import 'package:dsh_app/ui/common/status_dot.dart';
-import 'package:dsh_app/ui/pets/pet_perch.dart';
 import 'package:dsh_app/ui/pets/pet_sprite.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
@@ -63,12 +62,7 @@ void main() {
             body: SizedBox(
               width: 400,
               height: 80,
-              child: ProgressiveBlur(
-                direction: AxisDirection.up,
-                height: 56,
-                maxSigma: 8,
-                occludedEdge: occludedEdge,
-              ),
+              child: ProgressiveBlur(direction: AxisDirection.up, height: 56, maxSigma: 8, occludedEdge: occludedEdge),
             ),
           ),
         ),
@@ -129,18 +123,11 @@ void main() {
                     children: [
                       const SizedBox(width: 140, height: 44, child: a),
                       const SizedBox(width: 44, height: 44, child: b),
-                      const SizedBox(
-                        width: 180,
-                        height: 52,
-                        child: GlassSurface(tier: GlassTier.chrome),
-                      ),
+                      const SizedBox(width: 180, height: 52, child: GlassSurface(tier: GlassTier.chrome)),
                       SizedBox(
                         width: 160,
                         height: 48,
-                        child: GlassSurface(
-                          tier: GlassTier.card,
-                          style: DshSurfaces.of(context).chrome,
-                        ),
+                        child: GlassSurface(tier: GlassTier.card, style: DshSurfaces.of(context).chrome),
                       ),
                     ],
                   ),
@@ -176,10 +163,7 @@ void main() {
           // Subscribe to both Theme and ChatViewport (what ChatScreen depends on).
           Theme.of(context);
           final vp = ChatViewport.of(context);
-          return ColoredBox(
-            color: vp.narrow ? Colors.red : Colors.transparent,
-            child: const SizedBox.expand(),
-          );
+          return ColoredBox(color: vp.narrow ? Colors.red : Colors.transparent, child: const SizedBox.expand());
         },
       );
 
@@ -280,10 +264,7 @@ void main() {
 
       final fadeFinder = find.descendant(of: find.byType(StatusDot), matching: find.byType(FadeTransition));
       expect(fadeFinder, findsOneWidget);
-      expect(
-        find.descendant(of: find.byType(StatusDot), matching: find.byType(RepaintBoundary)),
-        findsOneWidget,
-      );
+      expect(find.descendant(of: find.byType(StatusDot), matching: find.byType(RepaintBoundary)), findsOneWidget);
       // Desktop stepped pulse uses a 66ms timer instead of continuous 120 Hz vsync ticks.
       expect(tester.binding.hasScheduledFrame, isFalse);
       final anim = tester.widget<FadeTransition>(fadeFinder).opacity;
@@ -310,44 +291,7 @@ void main() {
     });
   });
 
-  group('PetLayer settled polling and PetSprite minFrameMs striding', () {
-    testWidgets('PetLayer settles post-frame polling when idle and wakes on perch or metric changes', (tester) async {
-      usePhoneView(tester);
-      final clock = TestClock();
-      await warmSheets(tester, deepy, [deepy.animFor(PetStateName.idle)]);
-      await tester.pumpWidget(
-        testApp(
-          const ChatBottomHarness(),
-          overrides: [
-            ...petOverrides(pack: deepy, clock: clock),
-            harnessConfigProvider.overrideWith(() => HarnessConfigController(const HarnessConfig())),
-          ],
-        ),
-      );
-      final container = ProviderScope.containerOf(tester.element(find.byType(ChatBottomHarness)));
-      // Let initial mount + 3 settle frames finish.
-      for (var i = 0; i < 8; i++) {
-        await tester.pump();
-      }
-      await tester.pump(const Duration(milliseconds: 300));
-      for (var i = 0; i < 6; i++) {
-        await tester.pump();
-      }
-      expect(petLayer(tester).perch, PerchKind.composer);
-      expect(petLayer(tester).isPolling, isFalse, reason: 'must not keep an infinite post-frame poll loop at rest');
-
-      // Mounting the run strip immediately wakes polling, hops onto strip, then settles again.
-      container.read(harnessConfigProvider.notifier).set(const HarnessConfig(strip: true));
-      await tester.pump();
-      await tester.pump();
-      expect(petLayer(tester).perch, PerchKind.strip);
-      for (var i = 0; i < 32; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(petLayer(tester).hopping, isFalse);
-      expect(petLayer(tester).isPolling, isFalse, reason: 'returns to settled state after hop finishes');
-    });
-
+  group('PetSprite minFrameMs striding', () {
     testWidgets('PetSprite minFrameMs strides high-rate loops while preserving real-time cycle speed', (tester) async {
       final idle = deepy.animFor(PetStateName.idle);
       expect(idle.frames.first.ms, 50);

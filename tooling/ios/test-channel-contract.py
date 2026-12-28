@@ -29,7 +29,7 @@ class SpeechChannelContract(unittest.TestCase):
         exceptions = {
             'dsh/attachment-files', 'dsh/authorized-workspaces', 'dsh/dynamic_color', 'dsh/media_video',
             'dsh/paste', 'dsh/phone/preview', 'dsh/phone/operator', 'dsh/phone/settings_observing',
-            'dsh/picture_shortcut', 'dsh/secrets', 'dsh/streaming_asr', 'dsh/update', 'dsh/web-files',
+            'dsh/picture_shortcut', 'dsh/pet_overlay', 'dsh/secrets', 'dsh/streaming_asr', 'dsh/update', 'dsh/web-files',
             'dsh/companion_reminders', 'dsh/companion_maps', 'dsh/companion_embeddings',
             'dsh/companion/always_on', 'dsh/companion_screen/state', 'dsh/companion', 'dsh/phone/trace',
             'dsh/phone/settings_observing', 'dsh/phone/skydive', 'dsh/phone/skydive/events', 'dsh/desktop',

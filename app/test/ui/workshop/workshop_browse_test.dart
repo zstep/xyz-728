@@ -139,7 +139,7 @@ class FakeRequest implements WorkshopReplacementRequest {
 }
 
 WorkshopEntry entry({
-  String kind = 'pet',
+  String kind = 'theme',
   String id = 'cat',
   String version = '1.0.0',
   String zh = '小猫',
@@ -256,15 +256,19 @@ void main() {
     final stats = MarketStatsSnapshot(
       generatedAt: DateTime.utc(2026, 12, 10),
       workshop: const {
-        'pet/cat': ItemEngagementStats(downloads: 42, likes: 12),
-        'pet/fox': ItemEngagementStats(downloads: 1200, likes: 88),
+        'theme/cat': ItemEngagementStats(downloads: 42, likes: 12),
+        'theme/fox': ItemEngagementStats(downloads: 1200, likes: 88),
       },
     );
     await pump(
       tester,
       catalog([
         WorkshopItemState(entry: cat),
-        WorkshopItemState(entry: fox, installed: installed(fox, version: '1.0.0'), updateAvailable: true),
+        WorkshopItemState(
+          entry: fox,
+          installed: installed(fox, version: '1.0.0'),
+          updateAvailable: true,
+        ),
         WorkshopItemState(entry: whale, installed: installed(whale)),
       ]),
       stats: stats,
@@ -285,9 +289,16 @@ void main() {
       tester,
       catalog([
         WorkshopItemState(entry: entry()),
-        WorkshopItemState(entry: entry(kind: 'companion', id: 'whale', zh: '鲸娘', en: 'Whale girl')),
+        WorkshopItemState(
+          entry: entry(kind: 'companion', id: 'whale', zh: '鲸娘', en: 'Whale girl'),
+        ),
+        WorkshopItemState(
+          entry: entry(kind: 'pet', id: 'neko', zh: '像素宠物', en: 'Pixel pet'),
+        ),
       ]),
     );
+    expect(find.widgetWithText(ChoiceChip, '像素宠物'), findsNothing);
+    expect(find.text('像素宠物'), findsNothing);
     await tester.tap(find.widgetWithText(ChoiceChip, '伙伴'));
     await tester.pumpAndSettle();
     expect(find.text('小猫'), findsNothing);
@@ -338,7 +349,11 @@ void main() {
     final client = AuthClient();
     await pump(
       tester,
-      catalog([WorkshopItemState(entry: entry())]).copyWith(kind: WorkshopKindFilter.theme),
+      catalog([
+        WorkshopItemState(
+          entry: entry(kind: 'companion', id: 'whale', zh: '鲸娘', en: 'Whale girl'),
+        ),
+      ]).copyWith(kind: WorkshopKindFilter.theme),
       overrides: [
         workshopAccountProvider.overrideWith(() => AuthAccountController(authSignedOut)),
         workshopClientProvider.overrideWith((ref) async => client),
@@ -372,7 +387,7 @@ void main() {
     expect(find.text('一只会打哈欠的猫。'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '获取').last);
     await tester.pumpAndSettle();
-    expect(install.installs.single.metadata.identity, 'pet/cat');
+    expect(install.installs.single.metadata.identity, 'theme/cat');
     expect(find.textContaining('上一个安装或卸载还没结束'), findsOneWidget);
   });
 
@@ -381,7 +396,12 @@ void main() {
     final (_, install) = await pump(
       tester,
       catalog([WorkshopItemState(entry: cat)]),
-      install: WorkshopInstallState(phase: WorkshopInstallPhase.downloading, entry: cat, received: 512 * 1024, total: 2 * 1024 * 1024),
+      install: WorkshopInstallState(
+        phase: WorkshopInstallPhase.downloading,
+        entry: cat,
+        received: 512 * 1024,
+        total: 2 * 1024 * 1024,
+      ),
       settle: false,
     );
     expect(find.text('安装中'), findsOneWidget);
@@ -402,7 +422,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final request = FakeRequest(cat);
-    install.show(WorkshopInstallState(phase: WorkshopInstallPhase.awaitingReplacement, entry: cat, replacement: request));
+    install.show(
+      WorkshopInstallState(phase: WorkshopInstallPhase.awaitingReplacement, entry: cat, replacement: request),
+    );
     await tester.pumpAndSettle();
     expect(find.text('覆盖本机已有的？'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '覆盖'));
@@ -411,7 +433,9 @@ void main() {
     expect(install.declined, isEmpty);
 
     final second = FakeRequest(cat);
-    install.show(WorkshopInstallState(phase: WorkshopInstallPhase.awaitingReplacement, entry: cat, replacement: second));
+    install.show(
+      WorkshopInstallState(phase: WorkshopInstallPhase.awaitingReplacement, entry: cat, replacement: second),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, '取消'));
     await tester.pumpAndSettle();
@@ -444,7 +468,9 @@ void main() {
     install.show(WorkshopInstallState(phase: WorkshopInstallPhase.failed, entry: cat, error: 'workshop_no_space'));
     await tester.pumpAndSettle();
     expect(find.textContaining('手机空间不够'), findsOneWidget);
-    install.show(WorkshopInstallState(phase: WorkshopInstallPhase.failed, entry: cat, error: 'workshop_some_future_code'));
+    install.show(
+      WorkshopInstallState(phase: WorkshopInstallPhase.failed, entry: cat, error: 'workshop_some_future_code'),
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('没有成功'), findsOneWidget);
     expectNoCodes(tester);
@@ -463,7 +489,13 @@ void main() {
     final long = entry(id: 'long', zh: '一个名字非常非常非常非常非常非常长的像素宠物', en: 'A pet with a very long name indeed');
     await pump(
       tester,
-      catalog([WorkshopItemState(entry: long, installed: installed(long, version: '0.9.0'), updateAvailable: true)]),
+      catalog([
+        WorkshopItemState(
+          entry: long,
+          installed: installed(long, version: '0.9.0'),
+          updateAvailable: true,
+        ),
+      ]),
       width: 360,
       scale: 1.3,
     );
@@ -473,14 +505,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('detail sheet shows Whale Island mark, like/reactions, and clickable tag closes sheet and filters', (tester) async {
+  testWidgets('detail sheet shows Whale Island mark, like/reactions, and clickable tag closes sheet and filters', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
-    final cat = entry(id: 'cat', zh: '小猫', category: 'animal', tags: ['治愈', '像素'], updatedAt: '2026-12-08T00:00:00.000Z');
+    final cat = entry(
+      id: 'cat',
+      zh: '小猫',
+      category: 'animal',
+      tags: ['治愈', '像素'],
+      updatedAt: '2026-12-08T00:00:00.000Z',
+    );
     final fox = entry(id: 'fox', zh: '小狐狸', category: 'animal', tags: ['像素']);
     final stats = MarketStatsSnapshot(
       generatedAt: DateTime.utc(2026, 12, 10),
       workshop: const {
-        'pet/cat': ItemEngagementStats(
+        'theme/cat': ItemEngagementStats(
           downloads: 230,
           likes: 18,
           reactions: {'cute': 9, 'polished': 4},
@@ -497,9 +537,19 @@ void main() {
         marketApiHttpClientProvider.overrideWithValue(
           MockClient((req) async {
             if (req.url.path == '/api/market/v1/like') {
-              return http.Response(jsonEncode({'target': 'workshop:pet/cat', 'liked': true, 'downloads': 230, 'likes': 19}), 200);
+              return http.Response(
+                jsonEncode({'target': 'workshop:theme/cat', 'liked': true, 'downloads': 230, 'likes': 19}),
+                200,
+              );
             }
-            return http.Response(jsonEncode({'target': 'workshop:pet/cat', 'tags': ['cute'], 'reactions': {'cute': 10, 'polished': 4}}), 200);
+            return http.Response(
+              jsonEncode({
+                'target': 'workshop:theme/cat',
+                'tags': ['cute'],
+                'reactions': {'cute': 10, 'polished': 4},
+              }),
+              200,
+            );
           }),
         ),
       ],
@@ -535,7 +585,9 @@ void main() {
     expectNoCodes(tester);
   });
 
-  testWidgets('theme detail preview supports app-wide live override and restores + cleans temp files on exit', (tester) async {
+  testWidgets('theme detail preview supports app-wide live override and restores + cleans temp files on exit', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     final tempDir = Directory.systemTemp.createTempSync('workshop-ui-preview-test-');
     addTearDown(() {
@@ -563,9 +615,7 @@ void main() {
     await pump(
       tester,
       catalog([WorkshopItemState(entry: themeEntry)]),
-      overrides: [
-        workshopRepositoryProvider.overrideWith((ref) async => repo),
-      ],
+      overrides: [workshopRepositoryProvider.overrideWith((ref) async => repo)],
     );
     final container = ProviderScope.containerOf(tester.element(find.byType(WorkshopScreen)));
     expect(container.read(themePreviewOverrideProvider), isNull);
@@ -613,12 +663,7 @@ void main() {
         'palette': {'seed': '#1C3B8F'},
         'surfaces': {'preset': 'paper'},
       }, folderPath: tempDir.path);
-      return WorkshopThemePreviewSession(
-        pack: pack,
-        fonts: const {},
-        tempFontId: 'preview-ui-anim',
-        tempDir: tempDir,
-      );
+      return WorkshopThemePreviewSession(pack: pack, fonts: const {}, tempFontId: 'preview-ui-anim', tempDir: tempDir);
     });
 
     final themeEntry = entry(kind: 'theme', id: 'cobalt-codex', zh: '钴蓝手稿', en: 'Cobalt Codex', category: 'minimal');

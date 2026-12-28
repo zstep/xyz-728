@@ -91,11 +91,7 @@ class VoxelTagMesh {
 
   static final Map<String, VoxelTagMesh> _cache = {};
 
-  static VoxelTagMesh obtain({
-    required bool lit,
-    required String handle,
-    required String year,
-  }) {
+  static VoxelTagMesh obtain({required bool lit, required String handle, required String year}) {
     final cleanHandle = _sanitizeStamp(handle, maxLen: 5, fallback: lit ? 'STAR' : '-----');
     final cleanYear = _sanitizeStamp(year, maxLen: 4, fallback: '----');
     final key = '$lit|$cleanHandle|$cleanYear';
@@ -119,11 +115,7 @@ class VoxelTagMesh {
   static const int _h = 28;
   static const int _d = 6; // z = 0..5
 
-  static VoxelTagMesh _build({
-    required bool lit,
-    required String handle,
-    required String year,
-  }) {
+  static VoxelTagMesh _build({required bool lit, required String handle, required String year}) {
     final grid = List<_Mat>.filled(_w * _h * _d, _Mat.empty);
     int idx(int x, int y, int z) => (z * _h + y) * _w + x;
     void setV(int x, int y, int z, _Mat m) {
@@ -156,7 +148,16 @@ class VoxelTagMesh {
       };
     }
 
-    bool isInnerDish(int x, int y) => y >= 6 && y <= 24 && x >= 2 && x <= 20 && inSilhouette(x, y) && inSilhouette(x - 1, y) && inSilhouette(x + 1, y) && inSilhouette(x, y - 1) && inSilhouette(x, y + 1);
+    bool isInnerDish(int x, int y) =>
+        y >= 6 &&
+        y <= 24 &&
+        x >= 2 &&
+        x <= 20 &&
+        inSilhouette(x, y) &&
+        inSilhouette(x - 1, y) &&
+        inSilhouette(x + 1, y) &&
+        inSilhouette(x, y - 1) &&
+        inSilhouette(x, y + 1);
 
     final rimMat = lit ? _Mat.rimGold : _Mat.rimSteel;
 
@@ -323,87 +324,99 @@ class VoxelTagMesh {
 
           // +Z (Front)
           if (getV(x, y, z + 1) == _Mat.empty) {
-            faces.add(_QuadFace(
-              v0: vIdx(x, y, z + 1),
-              v1: vIdx(x + 1, y, z + 1),
-              v2: vIdx(x + 1, y + 1, z + 1),
-              v3: vIdx(x, y + 1, z + 1),
-              nx: 0,
-              ny: 0,
-              nz: 1,
-              mat: m,
-              ao: computeAo(x, y, z + 1),
-            ));
+            faces.add(
+              _QuadFace(
+                v0: vIdx(x, y, z + 1),
+                v1: vIdx(x + 1, y, z + 1),
+                v2: vIdx(x + 1, y + 1, z + 1),
+                v3: vIdx(x, y + 1, z + 1),
+                nx: 0,
+                ny: 0,
+                nz: 1,
+                mat: m,
+                ao: computeAo(x, y, z + 1),
+              ),
+            );
           }
           // -Z (Back)
           if (getV(x, y, z - 1) == _Mat.empty) {
-            faces.add(_QuadFace(
-              v0: vIdx(x + 1, y, z),
-              v1: vIdx(x, y, z),
-              v2: vIdx(x, y + 1, z),
-              v3: vIdx(x + 1, y + 1, z),
-              nx: 0,
-              ny: 0,
-              nz: -1,
-              mat: m,
-              ao: computeAo(x, y, z - 1),
-            ));
+            faces.add(
+              _QuadFace(
+                v0: vIdx(x + 1, y, z),
+                v1: vIdx(x, y, z),
+                v2: vIdx(x, y + 1, z),
+                v3: vIdx(x + 1, y + 1, z),
+                nx: 0,
+                ny: 0,
+                nz: -1,
+                mat: m,
+                ao: computeAo(x, y, z - 1),
+              ),
+            );
           }
           // +X (Right)
           if (getV(x + 1, y, z) == _Mat.empty) {
-            faces.add(_QuadFace(
-              v0: vIdx(x + 1, y, z + 1),
-              v1: vIdx(x + 1, y, z),
-              v2: vIdx(x + 1, y + 1, z),
-              v3: vIdx(x + 1, y + 1, z + 1),
-              nx: 1,
-              ny: 0,
-              nz: 0,
-              mat: m,
-              ao: 0.92,
-            ));
+            faces.add(
+              _QuadFace(
+                v0: vIdx(x + 1, y, z + 1),
+                v1: vIdx(x + 1, y, z),
+                v2: vIdx(x + 1, y + 1, z),
+                v3: vIdx(x + 1, y + 1, z + 1),
+                nx: 1,
+                ny: 0,
+                nz: 0,
+                mat: m,
+                ao: 0.92,
+              ),
+            );
           }
           // -X (Left)
           if (getV(x - 1, y, z) == _Mat.empty) {
-            faces.add(_QuadFace(
-              v0: vIdx(x, y, z),
-              v1: vIdx(x, y, z + 1),
-              v2: vIdx(x, y + 1, z + 1),
-              v3: vIdx(x, y + 1, z),
-              nx: -1,
-              ny: 0,
-              nz: 0,
-              mat: m,
-              ao: 0.92,
-            ));
+            faces.add(
+              _QuadFace(
+                v0: vIdx(x, y, z),
+                v1: vIdx(x, y, z + 1),
+                v2: vIdx(x, y + 1, z + 1),
+                v3: vIdx(x, y + 1, z),
+                nx: -1,
+                ny: 0,
+                nz: 0,
+                mat: m,
+                ao: 0.92,
+              ),
+            );
           }
           // -Y (Top bevel — catches overhead key light!)
           if (getV(x, y - 1, z) == _Mat.empty) {
-            faces.add(_QuadFace(
-              v0: vIdx(x, y, z + 1),
-              v1: vIdx(x + 1, y, z + 1),
-              v2: vIdx(x + 1, y, z),
-              v3: vIdx(x, y, z),
-              nx: 0,
-              ny: -1,
-              nz: 0,
-              mat: m,
-              ao: 1.0,
-            ));
+            faces.add(
+              _QuadFace(
+                v0: vIdx(x, y, z + 1),
+                v1: vIdx(x + 1, y, z + 1),
+                v2: vIdx(x + 1, y, z),
+                v3: vIdx(x, y, z),
+                nx: 0,
+                ny: -1,
+                nz: 0,
+                mat: m,
+                ao: 1.0,
+              ),
+            );
           }
           // +Y (Bottom bevel)
           if (getV(x, y + 1, z) == _Mat.empty) {
-            faces.add(_QuadFace(
-              v0: vIdx(x, y + 1, z),
-              v1: vIdx(x + 1, y + 1, z),
-              v2: vIdx(x + 1, y + 1, z + 1),
-              v3: vIdx(x, y + 1, z + 1),
-              nx: 0,
-              ny: 1,
-              nz: 0,
-              mat: m,
-              ao: 0.80,
-            ));
+            faces.add(
+              _QuadFace(
+                v0: vIdx(x, y + 1, z),
+                v1: vIdx(x + 1, y + 1, z),
+                v2: vIdx(x + 1, y + 1, z + 1),
+                v3: vIdx(x, y + 1, z + 1),
+                nx: 0,
+                ny: 1,
+                nz: 0,
+                mat: m,
+                ao: 0.80,
+              ),
+            );
           }
         }
       }
@@ -412,11 +425,7 @@ class VoxelTagMesh {
     return VoxelTagMesh._(vertices, faces);
   }
 
-  static void _stampBackText(
-    String text, {
-    required int topY,
-    required void Function(int x, int y) setVoxel,
-  }) {
+  static void _stampBackText(String text, {required int topY, required void Function(int x, int y) setVoxel}) {
     if (text.isEmpty) return;
     final totalW = text.length * 4 - 1;
     // Centered on _w = 23, mirrored along X so viewing from -Z reads left-to-right!
@@ -518,13 +527,7 @@ class VoxelTagView extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: CustomPaint(
-        painter: _VoxelTagPainter(
-          mesh: mesh,
-          yaw: yaw,
-          pitch: pitch,
-          dark: dark,
-          showShadow: showShadow,
-        ),
+        painter: _VoxelTagPainter(mesh: mesh, yaw: yaw, pitch: pitch, dark: dark, showShadow: showShadow),
       ),
     );
   }

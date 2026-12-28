@@ -20,10 +20,6 @@
 "Stop" = "Stop";
 "Not updating · open the app" = "Not updating · open the app";
 "Close caption" = "Close caption";
-"Always show the pet?" = "Always show the pet?";
-"Enable the picture-in-picture pet?" = "Enable the picture-in-picture pet?";
-"The pet may keep its video and audio session active after phone control ends, allowing the local engine to continue while Picture in Picture is playing. iOS may interrupt it. This uses more battery; you can turn it off at any time." = "The pet may keep its video and audio session active after phone control ends, allowing the local engine to continue while Picture in Picture is playing. iOS may interrupt it. This uses more battery; you can turn it off at any time.";
-"While a phone-control task is running, a visible pet video can continue in Picture in Picture when you leave 鹏宝 AI. iOS may interrupt it. This uses an audio session and may affect other audio. It stops when the task ends unless you separately choose Always show." = "While a phone-control task is running, a visible pet video can continue in Picture in Picture when you leave 鹏宝 AI. iOS may interrupt it. This uses an audio session and may affect other audio. It stops when the task ends unless you separately choose Always show.";
 "Cancel" = "Cancel";
 "Enable" = "Enable";
 "Phone control paused" = "Phone control paused";

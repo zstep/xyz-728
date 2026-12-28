@@ -163,9 +163,7 @@ class _VisitSendSheetState extends ConsumerState<_VisitSendSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(kSheetGutter + 8, 0, kSheetGutter + 8, 16),
                 child: Text(
-                  needsCard
-                      ? '${l10n.porchPairNeedsCard}\n${l10n.porchVisitCost}'
-                      : l10n.porchVisitCost,
+                  needsCard ? '${l10n.porchPairNeedsCard}\n${l10n.porchVisitCost}' : l10n.porchVisitCost,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary, height: 1.5),
                 ),
@@ -780,9 +778,7 @@ class _NeighborSheet extends ConsumerWidget {
                 TextButton.icon(
                   onPressed: () => porchAction(
                     context,
-                    () => ref
-                        .read(companionSocialProvider.notifier)
-                        .setPinned(fishId, pinned: !neighbor.pinned),
+                    () => ref.read(companionSocialProvider.notifier).setPinned(fishId, pinned: !neighbor.pinned),
                   ),
                   icon: Icon(neighbor.pinned ? AppIcons.pinActive : AppIcons.pin, size: 16),
                   label: Text(neighbor.pinned ? l10n.porchNeighborUnpin : l10n.porchNeighborPin),

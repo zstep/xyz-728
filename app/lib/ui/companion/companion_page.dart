@@ -103,6 +103,7 @@ import 'companion_appearance_sheet.dart';
 import 'companion_ask.dart';
 import 'companion_backdrop.dart';
 import 'companion_chrome.dart';
+import 'companion_overlay_settings.dart';
 import 'companion_composer.dart';
 import 'companion_assistant_settings.dart';
 import 'companion_draft_inputs.dart';
@@ -4342,6 +4343,13 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               );
             },
           ),
+          const CompanionOverlaySwitch(),
+          const CompanionOverlayRetry(),
+          const CompanionOverlayAlwaysShow(),
+          const CompanionOverlayFade(),
+          const CompanionOverlayFraming(),
+          const CompanionOverlayRestricted(),
+          const CompanionOverlaySnooze(),
           // Shown with her away too: turning it on brings her.
           Consumer(
             builder: (context, ref, _) {

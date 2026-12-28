@@ -169,7 +169,7 @@ abstract final class RiskNotices {
     action: appL10n.phonePrivilegedRootPrepare,
   );
 
-  /// 宠物 › App 外显示, before the trip to 「显示在其他应用上层」.
+  /// 伙伴 › 悬浮窗, before the trip to 「显示在其他应用上层」.
   static RiskNotice get petOverlay => RiskNotice(
     id: 'pets.overlay-permission',
     level: RiskLevel.medium,

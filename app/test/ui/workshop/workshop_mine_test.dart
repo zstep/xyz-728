@@ -141,7 +141,7 @@ void main() {
 
     expect(find.byType(WorkshopSubmissionRow), findsNWidgets(3));
     expect(find.text('小猫'), findsNWidgets(3));
-    expect(find.text('${zh.workshopKindPet} · 1.0.0'), findsNWidgets(3));
+    expect(find.text('${zh.workshopKindTheme} · 1.0.0'), findsNWidgets(3));
     final chips = tester.widgetList<StatusChip>(find.byType(StatusChip)).map((chip) => chip.label).toList();
     expect(chips, [zh.workshopMineStatusPending, zh.workshopMineStatusRejected, zh.workshopMineStatusWithdrawn]);
     // 一个投稿入口，没有第二个实心按钮。
@@ -280,10 +280,7 @@ void main() {
     final next = Completer<WorkshopSubmissionPage>();
     world.client.readPage = (cursor, status) => next.future;
     world.accountController.emit(
-      authSignedIn(
-        credential: const WorkshopAccountCredential('TEST_ONLY_KEY_B'),
-        userId: 43,
-      ),
+      authSignedIn(credential: const WorkshopAccountCredential('TEST_ONLY_KEY_B'), userId: 43),
     );
     await settle(tester, 4);
     expect(find.byType(WorkshopSubmissionRow), findsNothing);
@@ -552,10 +549,7 @@ void main() {
 
       world.client.readPage = (cursor, status) async => const WorkshopSubmissionPage([], null);
       world.accountController.emit(
-        authSignedIn(
-          credential: const WorkshopAccountCredential('TEST_ONLY_KEY_B'),
-          userId: 43,
-        ),
+        authSignedIn(credential: const WorkshopAccountCredential('TEST_ONLY_KEY_B'), userId: 43),
       );
       await settle(tester);
       expect(find.text(zh.workshopMineAccountChanged), findsOneWidget);
@@ -641,10 +635,10 @@ void main() {
 
       final world = WorkshopPageWorld()
         ..client.readPage = (cursor, status) async => WorkshopSubmissionPage([
-          // Two approved versions of pet/cat should count as 1 unique work without double-counting stats.
+          // Two approved versions of theme/cat should count as 1 unique work without double-counting stats.
           approvedRow(
             sid: personalFirstId,
-            kind: 'pet',
+            kind: 'theme',
             id: 'cat',
             version: '1.0.0',
             zhTitle: '小猫',
@@ -652,7 +646,7 @@ void main() {
           ),
           approvedRow(
             sid: personalSecondId,
-            kind: 'pet',
+            kind: 'theme',
             id: 'cat',
             version: '1.1.0',
             zhTitle: '小猫新版',
@@ -671,19 +665,13 @@ void main() {
       final stats = MarketStatsSnapshot(
         generatedAt: DateTime.utc(2026, 12, 10),
         workshop: const {
-          'pet/cat': ItemEngagementStats(downloads: 40, likes: 8),
+          'theme/cat': ItemEngagementStats(downloads: 40, likes: 8),
           'theme/cobalt-codex': ItemEngagementStats(downloads: 80, likes: 15),
         },
       );
 
       await tester.pumpWidget(
-        testApp(
-          _page(),
-          overrides: [
-            ...world.overrides,
-            marketStatsProvider.overrideWith((ref) async => stats),
-          ],
-        ),
+        testApp(_page(), overrides: [...world.overrides, marketStatsProvider.overrideWith((ref) async => stats)]),
       );
       await settle(tester);
 

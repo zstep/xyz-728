@@ -172,8 +172,7 @@
   "viewTipSwitchHost": "Toca el nombre del host al pie de la barra lateral para cambiar a DSH en tu equipo",
   "viewTipPasteImage": "Puedes pegar capturas y stickers de tu teclado directamente en el cuadro de texto",
   "viewTipLauncher": "Mantén pulsado el icono de la app para preguntar por voz o iniciar un chat nuevo",
-  "viewTipPetBubble": "Cuando la mascota muestre una burbuja, tócala para ir al chat que te espera",
-  "viewTipPetPlay": "Toca la mascota tres veces para hacerle cosquillas; mantenla pulsada para cambiarla",
+
   "viewTipActivityStrip": "Mientras trabaja, toca la barra de estado para ver el recorrido completo de este turno",
   "viewTipImageZoom": "En el visor de imágenes, haz doble toque o pellizca para ampliar; mantén pulsado para guardar",
   "viewTipQueuedRecall": "Puedes devolver un mensaje en cola al cuadro de texto para editarlo",

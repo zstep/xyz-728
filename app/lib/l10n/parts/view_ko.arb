@@ -172,8 +172,7 @@
   "viewTipSwitchHost": "사이드바 하단의 호스트 이름을 탭하면 컴퓨터의 DSH로 전환할 수 있어요",
   "viewTipPasteImage": "키보드의 스크린샷이나 스티커를 입력창에 바로 붙여넣을 수 있어요",
   "viewTipLauncher": "앱 아이콘을 길게 누르면 바로 음성으로 질문하거나 새 채팅을 시작할 수 있어요",
-  "viewTipPetBubble": "펫이 말풍선을 띄웠을 때 탭하면 기다리고 있는 채팅으로 바로 이동해요",
-  "viewTipPetPlay": "펫을 세 번 연달아 탭하면 간지럼을 태우고, 길게 누르면 다른 펫으로 바꿀 수 있어요",
+
   "viewTipActivityStrip": "생성 중에 상태 표시줄을 탭하면 이번 턴의 전체 진행 기록을 볼 수 있어요",
   "viewTipImageZoom": "이미지를 볼 때 두 번 탭하거나 두 손가락으로 확대/축소하고, 길게 누르면 저장할 수 있어요",
   "viewTipQueuedRecall": "대기열에 있는 메시지는 입력창으로 되돌려 다시 수정할 수 있어요",

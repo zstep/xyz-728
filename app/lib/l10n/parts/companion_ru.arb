@@ -860,5 +860,7 @@
   "companionBindSessionDone": "Переключено обратно на этот чат.",
   "companionBindSessionUnsupported": "Движок на этом хосте слишком старый для привязки старого чата. Сначала обнови хост.",
   "companionBindSessionInUse": "Этот чат уже привязан к другому компаньону.",
-  "companionBindSessionFailed": "Не удалось привязать чат. Попробуй позже."
+  "companionBindSessionFailed": "Не удалось привязать чат. Попробуй позже.",
+  "companionOverlayTitle": "Показывать поверх других приложений",
+  "companionOverlayHint": "Нажмите, чтобы поиграть, дважды — открыть чат. Останавливается при выключенном экране или скрытии"
 }

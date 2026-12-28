@@ -35,7 +35,7 @@
 
 ## 4. 批准、隐私保护与生命周期不变量
 
-- **严格准入链**：任务 owner / PiP 源准备 → 回前台 →（若 `clipboard.pendingRestore` 先走独立恢复确认）→ 30 分钟单调时钟任务资格（含睡眠，绑定 run/session）→ **每次调用单独点击原生允许按钮** → 切回目标后等待 ≥ 750 ms 且校验画面新鲜度 → 派发。
+- **严格准入链**：任务 owner → 回前台 →（若 `clipboard.pendingRestore` 先走独立恢复确认）→ 30 分钟单调时钟任务资格（含睡眠，绑定 run/session）→ **每次调用单独点击原生允许按钮** → 切回目标后等待 ≥ 750 ms 且校验画面新鲜度 → 派发。
 - **资格过期与拒批回收**：30 分钟资格到期（~1s 定时轮询连续单调时钟）或单次拒批时，主动拆掉闲置 CoreDevice 会话。
 - **后台/切应用遮蔽（`IOSPhoneApproval`）**：监听 `willResignActive`、`didEnterBackground`、`protectedDataWillBeUnavailable` 与 Scene 失活事件，在 MainActor 同步清空标题、操作文本与截图预览（防切换器截屏泄漏），不自动取消或同意待审请求。
 - **批准文本可见转义**：模型参数拒绝 C0/C1、双向控制、行/段分隔符、所有 `Cf` 及 `U+2800`/`U+3164`/`U+FFF9–FFFB`/`U+E0000–E007F`；确认框将完整原文包在 ASCII 引号内不截断，对不可见/默认可忽略/引号混淆字符转义为 `\uXXXX` 并折叠连续空白，实际执行保持原字节。
@@ -47,4 +47,3 @@
 - **画面复核容差**：动作前重新捕获并绑定 `session`/`generation`/`screen token`/方向/120s 含睡眠有效期；允许窄幅有限容差，整图变色、文本/几何变化与键盘过渡均拒绝。
 - **触摸与文本**：CoreDevice 触摸仅支持 portrait 方向（横屏拒）；文本上限 4096 UTF-8 字节（ASCII 1024），启发式拒绝 3–8 位纯数字 OTP/PIN；CoreDevice 非 ASCII 经 RAM 保存原剪贴板（≤ 16 项 / 4 MiB），临时 `localOnly` + 10 分钟过期 + 12 秒单次派发资格，派发 Command+V 后不做读屏也不自动派发回车，返回固定核对回执，用户回前台后按独立入口恢复剪贴板。
 - **结果上限**：runner `/result` 校验文本 ≤ 512 KiB、图片 base64 ≤ 1200 KiB、整包 JSON ≤ 2 MiB，超限拒绝不截断。
-- **宠物 PiP 协同**：见 [../pet-overlay-tests/README.md](../pet-overlay-tests/README.md)；PiP 仅在任务期或用户开启 `alwaysShow` 时激活，不代替用户逐次确认。

@@ -66,13 +66,22 @@ Future<void> _openSettings(WidgetTester tester) async {
   Navigator.of(tester.element(find.byType(ChatScreen)))
       .push(MaterialPageRoute<void>(builder: (_) => const InterfacePage()));
   await pumpFrames(tester);
-  // Under 精简模式 at the top: below what the list has built yet.
   final page = find.descendant(
     of: find.byType(InterfacePage),
     matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down),
   );
-  await tester.scrollUntilVisible(_switch(), 200, scrollable: page.first);
+  final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+  for (var i = 0; i < 12; i++) {
+    final found = _switch().evaluate();
+    if (found.isNotEmpty) {
+      final rect = tester.getRect(_switch());
+      if (rect.top >= 0 && rect.bottom <= height) break;
+    }
+    await tester.drag(page.first, const Offset(0, -150));
+    await pumpFrames(tester);
+  }
   await tester.ensureVisible(_switch());
+  await pumpFrames(tester);
 }
 
 void main() {

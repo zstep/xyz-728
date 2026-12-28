@@ -44,7 +44,10 @@ class _RemoteSpeechSettingsState extends ConsumerState<RemoteSpeechSettings> {
     final l10n = context.l10n;
     final host = widget.host;
     if (host == null) {
-      return SettingsSection(title: l10n.commonRemoteHost, children: [SettingsTile(title: l10n.commonNotConnected)]);
+      return SettingsSection(
+        title: l10n.commonRemoteHost,
+        children: [SettingsTile(title: l10n.commonNotConnected)],
+      );
     }
     final catalog = ref.watch(remoteSpeechCatalogProvider);
     return SettingsSection(

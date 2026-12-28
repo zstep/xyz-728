@@ -12,13 +12,12 @@ WorkshopInstallSample _readInstall(_LocalSample harness, WorkshopEntry entry) =>
   catalog: harness.container.read(workshopCatalogProvider),
   item: harness.container.read(workshopItemProvider(entry.metadata.identity)),
   install: harness.container.read(workshopInstallProvider),
-  mutation: harness.container.read(workshopMutationProvider));
+  mutation: harness.container.read(workshopMutationProvider),
+);
 
 Future<WorkshopInstalled> _sampleCommit(_LocalSample harness, StateInstallCall call) async {
   final saved = await harness.repository.commit(call);
-  if (saved.receipt.kind != 'pet') return saved;
-  // Keep the existing seam's call recording, but use PetLibrary's real prefix
-  // instead of StatePackages' arbitrary local label in page-facing samples.
+  if (saved.receipt.kind == 'companion') return saved;
   final local = WorkshopInstalled(localId: 'user-${saved.receipt.id}', receipt: saved.receipt);
   harness.packages.rows = [for (final row in harness.packages.rows) identical(row, saved) ? local : row];
   return local;
@@ -30,11 +29,17 @@ Future<WorkshopInstallSample> installIdle() async {
   try {
     await harness.catalogReady();
     return _readInstall(harness, entry);
-  } finally { harness.dispose(); }
+  } finally {
+    harness.dispose();
+  }
 }
 
-Future<WorkshopInstallSample> _installInFlight({int? received, int? total,
-  bool verifying = false, bool cancelling = false}) async {
+Future<WorkshopInstallSample> _installInFlight({
+  int? received,
+  int? total,
+  bool verifying = false,
+  bool cancelling = false,
+}) async {
   final entry = workshopSampleEntry();
   final harness = _LocalSample(client: StateClient()..network = _sampleCatalog(entries: [entry]));
   final gate = _SampleGate();
@@ -57,26 +62,36 @@ Future<WorkshopInstallSample> _installInFlight({int? received, int? total,
       if (cancelling) controller.cancel();
       return _readInstall(harness, entry);
     });
-  } finally { harness.dispose(); }
+  } finally {
+    harness.dispose();
+  }
 }
 
 Future<WorkshopInstallSample> installPreparing() => _installInFlight();
 Future<WorkshopInstallSample> installDownloadingStarted() => _installInFlight(received: 0, total: 4);
 Future<WorkshopInstallSample> installDownloadingHalf() => _installInFlight(received: 2, total: 4);
+
 /// The notifier's nullable progress contract. The current repository normally
 /// supplies metadata.size to its downloader, so this is a seam-level sample.
 Future<WorkshopInstallSample> installDownloadingUnknownTotal() => _installInFlight(received: 2);
 Future<WorkshopInstallSample> installVerifying() => _installInFlight(received: 4, total: 4, verifying: true);
 Future<WorkshopInstallSample> installCancelling() => _installInFlight(received: 2, total: 4, cancelling: true);
 
-Future<WorkshopInstallSample> _installFinished({String? error, bool refreshFailure = false,
-  bool cancel = false, bool committedDespiteCancel = false, bool confirmReplacement = false}) async {
+Future<WorkshopInstallSample> _installFinished({
+  String? error,
+  bool refreshFailure = false,
+  bool cancel = false,
+  bool committedDespiteCancel = false,
+  bool confirmReplacement = false,
+}) async {
   final entry = workshopSampleEntry();
   final gate = _SampleGate();
-  final harness = _LocalSample(client: StateClient()..network = _sampleCatalog(entries: [entry]),
+  final harness = _LocalSample(
+    client: StateClient()..network = _sampleCatalog(entries: [entry]),
     changed: (item, {required removed}) async {
       if (refreshFailure) throw const WorkshopException('workshop_storage');
-    });
+    },
+  );
   harness.repository.installAction = (call) async {
     if (error == 'workshop_no_space') throw const WorkshopException('workshop_no_space');
     call.onProgress?.call(const DownloadProgress(received: 2, total: 4, source: 'Workshop'));
@@ -100,7 +115,10 @@ Future<WorkshopInstallSample> _installFinished({String? error, bool refreshFailu
     final controller = harness.container.read(workshopInstallProvider.notifier);
     pending = controller.install(entry);
     if (cancel) {
-      await _sampleWhile(pending, gate, () { controller.cancel(); return null; });
+      await _sampleWhile(pending, gate, () {
+        controller.cancel();
+        return null;
+      });
     } else {
       await pending;
     }
@@ -118,30 +136,40 @@ Future<WorkshopInstallSample> _installFinished({String? error, bool refreshFailu
 }
 
 Future<WorkshopInstallSample> installAwaitingReplacement() => _installFinished(error: 'workshop_install_conflict');
-Future<WorkshopInstallSample> installConfirmedReplacement() => _installFinished(
-  error: 'workshop_install_conflict', confirmReplacement: true);
+Future<WorkshopInstallSample> installConfirmedReplacement() =>
+    _installFinished(error: 'workshop_install_conflict', confirmReplacement: true);
 Future<WorkshopInstallSample> installNoSpace() => _installFinished(error: 'workshop_no_space');
 Future<WorkshopInstallSample> installNetworkFailed() => _installFinished(error: 'workshop_network');
 Future<WorkshopInstallSample> installChecksumFailed() => _installFinished(error: 'workshop_sha_mismatch');
 Future<WorkshopInstallSample> installSucceeded() => _installFinished();
 Future<WorkshopInstallSample> installSucceededRefreshFailed() => _installFinished(refreshFailure: true);
 Future<WorkshopInstallSample> installCancelled() => _installFinished(cancel: true);
-Future<WorkshopInstallSample> installCancelledButCommitted() => _installFinished(cancel: true, committedDespiteCancel: true);
+Future<WorkshopInstallSample> installCancelledButCommitted() =>
+    _installFinished(cancel: true, committedDespiteCancel: true);
 
 /// This uses the REAL repository preflight with an old selected entry. The
 /// fresh catalog no longer contains that entry. _current rejects before any
 /// downloader/filesystem work, rather than a fake inventing the rejection.
 Future<WorkshopInstallSample> _installOldSelection({required bool companionDisabled}) async {
-  final entry = workshopSampleEntry(kind: companionDisabled ? 'companion' : 'pet');
+  final entry = workshopSampleEntry(kind: companionDisabled ? 'companion' : 'theme');
   final old = workshopSampleInstalled(kind: entry.metadata.kind);
-  final client = StateClient()..network = _sampleCatalog(entries: [],
-    companion: !companionDisabled, withdrawn: companionDisabled ? [] : [old]);
+  final client = StateClient()
+    ..network = _sampleCatalog(entries: [], companion: !companionDisabled, withdrawn: companionDisabled ? [] : [old]);
   final harness = _LocalSample(client: client);
-  final realRepository = WorkshopRepository(client: client, packages: harness.packages,
-    downloadDirectory: harness.repository.downloadDirectory, appVersion: '2.0.0', freeBytes: () async => null);
-  harness.repository.installAction = (call) => realRepository.install(call.entry,
-    cancel: call.cancel, replaceExisting: call.replaceExisting,
-    onProgress: call.onProgress, onVerifying: call.onVerifying);
+  final realRepository = WorkshopRepository(
+    client: client,
+    packages: harness.packages,
+    downloadDirectory: harness.repository.downloadDirectory,
+    appVersion: '2.0.0',
+    freeBytes: () async => null,
+  );
+  harness.repository.installAction = (call) => realRepository.install(
+    call.entry,
+    cancel: call.cancel,
+    replaceExisting: call.replaceExisting,
+    onProgress: call.onProgress,
+    onVerifying: call.onVerifying,
+  );
   try {
     await harness.catalogReady();
     await harness.container.read(workshopInstallProvider.notifier).install(entry);
@@ -149,14 +177,17 @@ Future<WorkshopInstallSample> _installOldSelection({required bool companionDisab
       throw StateError('Sample did not exercise the fresh preflight rejection');
     }
     return _readInstall(harness, entry);
-  } finally { harness.dispose(); }
+  } finally {
+    harness.dispose();
+  }
 }
 
 Future<WorkshopInstallSample> installWithdrawnAfterSelection() => _installOldSelection(companionDisabled: false);
 Future<WorkshopInstallSample> installCompanionDisabledAfterSelection() => _installOldSelection(companionDisabled: true);
 
 Future<WorkshopInstallSample> detailOtherItemDownloading() async {
-  final installing = workshopSampleEntry(), displayed = workshopSampleEntry(id: 'evening-fox', text: WorkshopSampleText.english);
+  final installing = workshopSampleEntry(),
+      displayed = workshopSampleEntry(id: 'evening-fox', text: WorkshopSampleText.english);
   final gate = _SampleGate();
   final harness = _LocalSample(client: StateClient()..network = _sampleCatalog(entries: [installing, displayed]));
   harness.repository.installAction = (call) async {
@@ -166,10 +197,17 @@ Future<WorkshopInstallSample> detailOtherItemDownloading() async {
   };
   try {
     await harness.catalogReady();
-    return await _sampleWhile(harness.container.read(workshopInstallProvider.notifier).install(installing), gate,
-      () => WorkshopInstallSample(catalog: harness.container.read(workshopCatalogProvider),
+    return await _sampleWhile(
+      harness.container.read(workshopInstallProvider.notifier).install(installing),
+      gate,
+      () => WorkshopInstallSample(
+        catalog: harness.container.read(workshopCatalogProvider),
         item: harness.container.read(workshopItemProvider(displayed.metadata.identity)),
         install: harness.container.read(workshopInstallProvider),
-        mutation: harness.container.read(workshopMutationProvider)));
-  } finally { harness.dispose(); }
+        mutation: harness.container.read(workshopMutationProvider),
+      ),
+    );
+  } finally {
+    harness.dispose();
+  }
 }

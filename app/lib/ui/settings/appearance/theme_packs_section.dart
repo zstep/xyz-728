@@ -205,7 +205,9 @@ class _ThemePacksSectionState extends ConsumerState<ThemePacksSection> {
     if (!mounted) return;
     showBriefNotice(
       context,
-      AppLocale.usesEnglishFallback ? 'Saved and applied "${saved.displayName('en')}".' : '已保存并启用「${saved.displayName('zh')}」。',
+      AppLocale.usesEnglishFallback
+          ? 'Saved and applied "${saved.displayName('en')}".'
+          : '已保存并启用「${saved.displayName('zh')}」。',
     );
   }
 
@@ -452,10 +454,7 @@ class _PluginThemeNoticeRow extends StatelessWidget {
           Icon(AppIcons.info, size: 15, color: scheme.onSurfaceVariant),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              message,
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
+            child: Text(message, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
           ),
         ],
       ),

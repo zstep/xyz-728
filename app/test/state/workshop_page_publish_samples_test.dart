@@ -162,18 +162,18 @@ void main() {
     _access(state);
     expect(state.accountId, isNull);
     expect(state.canAuthenticate, isTrue);
-    expect(state.canSubmit('pet'), isFalse);
+    expect(state.canSubmit('theme'), isFalse);
   });
   _sample('accessUploadsDisabled', accessUploadsDisabled, (state) {
     _access(state);
     expect(state.capabilities!.features.uploads, isFalse);
     expect(state.canAuthenticate, isTrue);
-    expect(state.canSubmit('pet'), isFalse);
+    expect(state.canSubmit('theme'), isFalse);
     expect(state.canSubmit('companion'), isFalse);
   });
   _sample('accessCompanionDisabled', accessCompanionDisabled, (state) {
     _access(state);
-    expect(state.canSubmit('pet'), isTrue);
+    expect(state.canSubmit('theme'), isTrue);
     expect(state.canSubmit('companion'), isFalse);
   });
   for (final (name, factory, code) in <(String, Future<WorkshopAccessState> Function(), String)>[
@@ -182,7 +182,11 @@ void main() {
     ('accessUnconfigured', accessUnconfigured, 'workshop_unconfigured'),
     ('accessStaleDisclosure', accessStaleDisclosure, 'workshop_confirmation_stale'),
   ]) {
-    _sample(name, factory, (state) { _access(state); expect(state.error!.code, code); expect(state.canAuthenticate, isFalse); });
+    _sample(name, factory, (state) {
+      _access(state);
+      expect(state.error!.code, code);
+      expect(state.canAuthenticate, isFalse);
+    });
   }
   _sample('accessDisclosureReadFailed', accessDisclosureReadFailed, (state) {
     _access(state);
@@ -200,7 +204,7 @@ void main() {
     _access(state);
     expect(state.disclosureSaved, isTrue);
     expect(state.savingDisclosure, isFalse);
-    expect(state.canSubmit('pet'), isTrue);
+    expect(state.canSubmit('theme'), isTrue);
   });
   _sample('accessDisclosureSaveFailed', accessDisclosureSaveFailed, (state) {
     _access(state);
@@ -211,70 +215,92 @@ void main() {
   });
 
   _sample('publishSourcesLoading', publishSourcesLoading, (state) {
-    expect(state.loading, isTrue); expect(state.values, isEmpty); expect(state.issues, isEmpty);
+    expect(state.loading, isTrue);
+    expect(state.values, isEmpty);
+    expect(state.issues, isEmpty);
   });
   _sample('publishSourcesChoices', publishSourcesChoices, (state) {
     expect(state.loading, isFalse);
-    expect(state.values.map((value) => value.kind), ['pet', 'companion']);
-    final pet = state.values.first.initialInput(), companion = state.values.last.initialInput();
-    expect(pet.id, 'moon-cat');
-    expect(pet.titleZh, '月白');
-    expect(pet.rightsConfirmed, isFalse);
+    expect(state.values.map((value) => value.kind), ['theme', 'companion']);
+    final theme = state.values.first.initialInput(), companion = state.values.last.initialInput();
+    expect(theme.id, 'moon-cat');
+    expect(theme.titleZh, '月白');
+    expect(theme.rightsConfirmed, isFalse);
     expect(companion.id, isEmpty);
     expect(companion.titleZh, isEmpty); // No private companion nickname/persona copied.
     expect(companion.rightsConfirmed, isFalse);
     expect(() => state.values.clear(), throwsUnsupportedError);
   });
   _sample('publishSourcesEmpty', publishSourcesEmpty, (state) {
-    expect(state.loading, isFalse); expect(state.values, isEmpty);
+    expect(state.loading, isFalse);
+    expect(state.values, isEmpty);
     expect(state.issues['companion']!.code, 'workshop_companion_unavailable');
   });
-  _sample('publishSourcesPetFailed', publishSourcesPetFailed, (state) {
-    expect(state.values.single.kind, 'companion'); expect(state.issues['pet']!.code, 'workshop_storage');
+  _sample('publishSourcesThemeFailed', publishSourcesThemeFailed, (state) {
+    expect(state.values.single.kind, 'companion');
+    expect(state.issues['theme']!.code, 'workshop_storage');
   });
   _sample('publishSourcesCompanionMissing', publishSourcesCompanionMissing, (state) {
-    expect(state.values.single.kind, 'pet'); expect(state.issues['companion']!.code, 'workshop_companion_unavailable');
+    expect(state.values.single.kind, 'theme');
+    expect(state.issues['companion']!.code, 'workshop_companion_unavailable');
   });
   _sample('publishSourcesRefreshing', publishSourcesRefreshing, (state) {
-    expect(state.loading, isTrue); expect(state.values, hasLength(2));
+    expect(state.loading, isTrue);
+    expect(state.values, hasLength(2));
   });
   _sample('publishSourcesRefreshFailedKeepsChoices', publishSourcesRefreshFailedKeepsChoices, (state) {
-    expect(state.loading, isFalse); expect(state.values, hasLength(2));
+    expect(state.loading, isFalse);
+    expect(state.values, hasLength(2));
     expect(state.issues['all']!.code, 'workshop_storage');
   });
 
   _sample('publishIdleBeforePendingCheck', publishIdleBeforePendingCheck, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.idle);
-    expect(sample.publish.pendingChecked, isFalse); expect(sample.publish.canEditMetadata, isFalse);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.idle);
+    expect(sample.publish.pendingChecked, isFalse);
+    expect(sample.publish.canEditMetadata, isFalse);
   });
   _sample('publishLoggedOut', publishLoggedOut, (sample) {
-    _publisher(sample); expect(sample.access.signedIn, isFalse);
-    expect(sample.publish.phase, WorkshopPublishPhase.idle); expect(sample.publish.error, isNull);
+    _publisher(sample);
+    expect(sample.access.signedIn, isFalse);
+    expect(sample.publish.phase, WorkshopPublishPhase.idle);
+    expect(sample.publish.error, isNull);
   });
   _sample('publishDisclosureRequired', publishDisclosureRequired, (sample) {
-    _publisher(sample); expect(sample.access.disclosure, isNotNull);
-    expect(sample.access.disclosureAccepted, isFalse); expect(sample.publish.phase, WorkshopPublishPhase.idle);
+    _publisher(sample);
+    expect(sample.access.disclosure, isNotNull);
+    expect(sample.access.disclosureAccepted, isFalse);
+    expect(sample.publish.phase, WorkshopPublishPhase.idle);
   });
   _sample('publishEditable', publishEditable, (sample) {
-    _publisher(sample); expect(sample.publish.canEditMetadata, isTrue);
-    expect(sample.publish.source, isNotNull); expect(sample.publish.input.rightsConfirmed, isFalse);
+    _publisher(sample);
+    expect(sample.publish.canEditMetadata, isTrue);
+    expect(sample.publish.source, isNotNull);
+    expect(sample.publish.input.rightsConfirmed, isFalse);
   });
   _sample('publishCheckingPending', publishCheckingPending, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.checking);
-    expect(sample.publish.busy, isTrue); expect(sample.publish.pendingChecked, isFalse);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.checking);
+    expect(sample.publish.busy, isTrue);
+    expect(sample.publish.pendingChecked, isFalse);
   });
   _sample('publishPendingReadFailed', publishPendingReadFailed, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.failed);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.failed);
     expect(sample.publish.pendingChecked, isFalse);
     expect(sample.publish.preferenceError!.code, 'workshop_preferences');
   });
   _sample('publishProfileRequired', publishProfileRequired, (sample) {
-    _publisher(sample); expect(sample.access.accountId, isNull);
-    expect(sample.publish.error!.code, 'workshop_profile_required'); expect(sample.publish.pendingChecked, isFalse);
+    _publisher(sample);
+    expect(sample.access.accountId, isNull);
+    expect(sample.publish.error!.code, 'workshop_profile_required');
+    expect(sample.publish.pendingChecked, isFalse);
   });
   _sample('publishPreparing', publishPreparing, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.preparing);
-    expect(sample.publish.busy, isTrue); expect(sample.publish.preparedMetadata, isNull);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.preparing);
+    expect(sample.publish.busy, isTrue);
+    expect(sample.publish.preparedMetadata, isNull);
   });
   for (final (name, factory) in <(String, Future<WorkshopPublishSample> Function())>[
     ('publishReadyShortChinese', publishReadyShortChinese),
@@ -297,7 +323,8 @@ void main() {
       }
       if (name == 'publishReadyEmoji') expect(state.input.titleZh, contains('☁️✨'));
       if (name == 'publishReadyEnglish') {
-        expect(state.input.titleZh, 'Evening Fox'); expect(state.input.titleEn, 'Evening Fox');
+        expect(state.input.titleZh, 'Evening Fox');
+        expect(state.input.titleEn, 'Evening Fox');
       }
     });
   }
@@ -325,13 +352,17 @@ void main() {
     });
   }
   _sample('publishPrepareFailed', publishPrepareFailed, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.failed);
-    expect(sample.publish.error!.code, 'workshop_no_space'); expect(sample.publish.hasPending, isFalse);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.failed);
+    expect(sample.publish.error!.code, 'workshop_no_space');
+    expect(sample.publish.hasPending, isFalse);
   });
   _sample('publishPrepareCleanupFailed', publishPrepareCleanupFailed, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.failed);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.failed);
     expect(sample.publish.cleanupError!.code, 'workshop_draft_cleanup');
-    expect(sample.publish.error, isNull); expect(sample.publish.preparedMetadata, isNull);
+    expect(sample.publish.error, isNull);
+    expect(sample.publish.preparedMetadata, isNull);
   });
   for (final (name, factory, phase) in <(String, Future<WorkshopPublishSample> Function(), WorkshopPublishPhase)>[
     ('publishCreating', publishCreating, WorkshopPublishPhase.creating),
@@ -340,70 +371,106 @@ void main() {
     ('publishCompleteStillBusy', publishCompleteStillBusy, WorkshopPublishPhase.complete),
   ]) {
     _sample(name, factory, (sample) {
-      _publisher(sample); expect(sample.publish.phase, phase); expect(sample.publish.busy, isTrue);
+      _publisher(sample);
+      expect(sample.publish.phase, phase);
+      expect(sample.publish.busy, isTrue);
       expect(sample.publish.hasPending, isTrue);
-      if (phase == WorkshopPublishPhase.uploading) { expect(sample.publish.sent, 2); expect(sample.publish.total, 4); }
-      if (phase == WorkshopPublishPhase.complete) expect(sample.publish.result!.status, WorkshopSubmissionStatus.pending);
+      if (phase == WorkshopPublishPhase.uploading) {
+        expect(sample.publish.sent, 2);
+        expect(sample.publish.total, 4);
+      }
+      if (phase == WorkshopPublishPhase.complete) {
+        expect(sample.publish.result!.status, WorkshopSubmissionStatus.pending);
+      }
     });
   }
   _sample('publishComplete', publishComplete, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.complete);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.complete);
     expect(sample.publish.result!.status, WorkshopSubmissionStatus.pending);
-    expect(sample.publish.hasPending, isFalse); expect(sample.publish.busy, isFalse);
-    expect(sample.publish.preferenceError, isNull); expect(sample.publish.cleanupError, isNull);
+    expect(sample.publish.hasPending, isFalse);
+    expect(sample.publish.busy, isFalse);
+    expect(sample.publish.preferenceError, isNull);
+    expect(sample.publish.cleanupError, isNull);
   });
   _sample('publishUnknownResult', publishUnknownResult, (sample) {
-    _publisher(sample); expect(sample.publish.error!.resultUnknown, isTrue);
-    expect(sample.publish.error!.code, 'workshop_timeout'); expect(sample.publish.result, isNull);
+    _publisher(sample);
+    expect(sample.publish.error!.resultUnknown, isTrue);
+    expect(sample.publish.error!.code, 'workshop_timeout');
+    expect(sample.publish.result, isNull);
   });
   _sample('publishPendingSaveFailed', publishPendingSaveFailed, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.failed);
-    expect(sample.publish.hasPending, isTrue); expect(sample.publish.preferenceError!.code, 'workshop_preferences');
-    expect(sample.publish.error, isNull); expect(sample.publish.result, isNull);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.failed);
+    expect(sample.publish.hasPending, isTrue);
+    expect(sample.publish.preferenceError!.code, 'workshop_preferences');
+    expect(sample.publish.error, isNull);
+    expect(sample.publish.result, isNull);
     expect(sample.publish.canDiscardUnsentSubmission, isTrue);
   });
   _sample('publishKnownResultPreferenceFailed', publishKnownResultPreferenceFailed, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.complete);
-    expect(sample.publish.hasPending, isTrue); expect(sample.publish.result!.status, WorkshopSubmissionStatus.pending);
-    expect(sample.publish.preferenceError!.code, 'workshop_preferences'); expect(sample.publish.error, isNull);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.complete);
+    expect(sample.publish.hasPending, isTrue);
+    expect(sample.publish.result!.status, WorkshopSubmissionStatus.pending);
+    expect(sample.publish.preferenceError!.code, 'workshop_preferences');
+    expect(sample.publish.error, isNull);
   });
   _sample('publishCompleteCleanupFailed', publishCompleteCleanupFailed, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.complete);
-    expect(sample.publish.hasPending, isFalse); expect(sample.publish.cleanupError!.code, 'workshop_draft_cleanup');
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.complete);
+    expect(sample.publish.hasPending, isFalse);
+    expect(sample.publish.cleanupError!.code, 'workshop_draft_cleanup');
     expect(sample.publish.error, isNull);
   });
   _sample('publishRestoredPending', publishRestoredPending, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.ready);
-    expect(sample.publish.source, isNull); expect(sample.publish.hasPending, isTrue);
-    expect(sample.publish.pendingChecked, isTrue); expect(sample.publish.preparedMetadata!.id, 'moon-cat');
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.ready);
+    expect(sample.publish.source, isNull);
+    expect(sample.publish.hasPending, isTrue);
+    expect(sample.publish.pendingChecked, isTrue);
+    expect(sample.publish.preparedMetadata!.id, 'moon-cat');
     expect(sample.publish.pendingKnownUnsent, isFalse);
     expect(sample.publish.canDiscardUnsentSubmission, isFalse);
   });
   _sample('publishRestoredKnownWithoutArchive', publishRestoredKnownWithoutArchive, (sample) {
-    _publisher(sample); expect(sample.publish.result!.status, WorkshopSubmissionStatus.approved);
-    expect(sample.publish.source, isNull); expect(sample.publish.hasPending, isFalse);
+    _publisher(sample);
+    expect(sample.publish.result!.status, WorkshopSubmissionStatus.approved);
+    expect(sample.publish.source, isNull);
+    expect(sample.publish.hasPending, isFalse);
   });
   _sample('publishRestoredArchiveMissing', publishRestoredArchiveMissing, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.failed);
-    expect(sample.publish.error!.code, 'workshop_storage'); expect(sample.publish.error!.resultUnknown, isFalse);
-    expect(sample.publish.hasPending, isTrue); expect(sample.publish.source, isNull);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.failed);
+    expect(sample.publish.error!.code, 'workshop_storage');
+    expect(sample.publish.error!.resultUnknown, isFalse);
+    expect(sample.publish.hasPending, isTrue);
+    expect(sample.publish.source, isNull);
   });
   _sample('publishPendingUploadsDisabled', publishPendingUploadsDisabled, (sample) {
-    _publisher(sample); expect(sample.access.canSubmit('pet'), isFalse);
-    expect(sample.publish.error!.code, 'workshop_upload_disabled'); expect(sample.publish.hasPending, isTrue);
+    _publisher(sample);
+    expect(sample.access.canSubmit('theme'), isFalse);
+    expect(sample.publish.error!.code, 'workshop_upload_disabled');
+    expect(sample.publish.hasPending, isTrue);
     expect(sample.publish.canStartNewSubmission, isFalse);
   });
   _sample('publishKnownResultRetryStarting', publishKnownResultRetryStarting, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.creating);
-    expect(sample.publish.result!.status, WorkshopSubmissionStatus.pending); expect(sample.publish.busy, isTrue);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.creating);
+    expect(sample.publish.result!.status, WorkshopSubmissionStatus.pending);
+    expect(sample.publish.busy, isTrue);
     expect(sample.publish.input.rightsConfirmed, isFalse);
-    expect(sample.access.accountId, isNull); expect(sample.access.canSubmit('pet'), isFalse);
+    expect(sample.access.accountId, isNull);
+    expect(sample.access.canSubmit('theme'), isFalse);
   });
   _sample('publishKnownResultLocalRetryComplete', publishKnownResultLocalRetryComplete, (sample) {
-    _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.complete);
-    expect(sample.publish.hasPending, isFalse); expect(sample.publish.preferenceError, isNull);
+    _publisher(sample);
+    expect(sample.publish.phase, WorkshopPublishPhase.complete);
+    expect(sample.publish.hasPending, isFalse);
+    expect(sample.publish.preferenceError, isNull);
     expect(sample.publish.input.rightsConfirmed, isFalse);
-    expect(sample.access.accountId, isNull); expect(sample.access.canSubmit('pet'), isFalse);
+    expect(sample.access.accountId, isNull);
+    expect(sample.access.canSubmit('theme'), isFalse);
   });
   for (final (name, factory, status) in <(String, Future<WorkshopPublishSample> Function(), WorkshopSubmissionStatus)>[
     ('publishCompleteApproved', publishCompleteApproved, WorkshopSubmissionStatus.approved),
@@ -411,25 +478,34 @@ void main() {
     ('publishCompleteWithdrawn', publishCompleteWithdrawn, WorkshopSubmissionStatus.withdrawn),
   ]) {
     _sample(name, factory, (sample) {
-      _publisher(sample); expect(sample.publish.result!.status, status);
+      _publisher(sample);
+      expect(sample.publish.result!.status, status);
       expect(sample.publish.canStartNewSubmission, status != WorkshopSubmissionStatus.approved);
       expect(sample.publish.hasPending, isFalse);
     });
   }
   for (final (name, factory) in <(String, Future<WorkshopPublishSample> Function())>[
-    ('publishNewAfterRejected', publishNewAfterRejected), ('publishNewAfterWithdrawn', publishNewAfterWithdrawn),
+    ('publishNewAfterRejected', publishNewAfterRejected),
+    ('publishNewAfterWithdrawn', publishNewAfterWithdrawn),
   ]) {
     _sample(name, factory, (sample) {
-      _publisher(sample); expect(sample.publish.phase, WorkshopPublishPhase.idle);
-      expect(sample.publish.canEditMetadata, isTrue); expect(sample.publish.input.rightsConfirmed, isFalse);
-      expect(sample.publish.preparedMetadata, isNull); expect(sample.publish.result, isNull);
+      _publisher(sample);
+      expect(sample.publish.phase, WorkshopPublishPhase.idle);
+      expect(sample.publish.canEditMetadata, isTrue);
+      expect(sample.publish.input.rightsConfirmed, isFalse);
+      expect(sample.publish.preparedMetadata, isNull);
+      expect(sample.publish.result, isNull);
     });
   }
   _sample('publishWaitingForPreviousSession', publishWaitingForPreviousSession, (sample) {
-    _publisher(sample); expect(sample.access.accountId, 43);
-    expect(sample.publish.waitingForPreviousOperation, isTrue); expect(sample.publish.busy, isFalse);
-    expect(sample.publish.canEditMetadata, isFalse); expect(sample.publish.source, isNull);
-    expect(sample.publish.result, isNull); expect(sample.publish.preparedMetadata, isNull);
+    _publisher(sample);
+    expect(sample.access.accountId, 43);
+    expect(sample.publish.waitingForPreviousOperation, isTrue);
+    expect(sample.publish.busy, isFalse);
+    expect(sample.publish.canEditMetadata, isFalse);
+    expect(sample.publish.source, isNull);
+    expect(sample.publish.result, isNull);
+    expect(sample.publish.preparedMetadata, isNull);
     expect(sample.publish.input.id, isEmpty);
   });
 }

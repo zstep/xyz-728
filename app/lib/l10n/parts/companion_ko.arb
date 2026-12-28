@@ -860,5 +860,7 @@
   "companionBindSessionDone": "이 대화로 돌아왔어요.",
   "companionBindSessionUnsupported": "이 호스트 엔진 버전이 오래되어 기존 세션을 연결할 수 없어요. 먼저 호스트를 업데이트해 주세요.",
   "companionBindSessionInUse": "이 대화는 이미 다른 컴패니언에 연결되어 있어요.",
-  "companionBindSessionFailed": "연결하지 못했어요. 잠시 후 다시 시도해 주세요."
+  "companionBindSessionFailed": "연결하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  "companionOverlayTitle": "다른 앱 위에 표시",
+  "companionOverlayHint": "탭하면 함께 놀고, 두 번 탭하면 채팅이 열립니다. 화면이 꺼지거나 숨겨지면 멈춥니다"
 }

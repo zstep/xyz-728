@@ -20,10 +20,6 @@
 "Stop" = "Detener";
 "Not updating · open the app" = "Sin actualizar · abre la app";
 "Close caption" = "Cerrar subtítulos";
-"Always show the pet?" = "¿Mostrar siempre la mascota?";
-"Enable the picture-in-picture pet?" = "¿Activar la mascota en imagen dentro de imagen?";
-"The pet may keep its video and audio session active after phone control ends, allowing the local engine to continue while Picture in Picture is playing. iOS may interrupt it. This uses more battery; you can turn it off at any time." = "La mascota puede mantener activa su sesión de video y audio tras finalizar el control del teléfono para que el motor local siga funcionando mientras se reproduce Imagen dentro de imagen. iOS puede interrumpirlo. Consume más batería; puedes desactivarlo en cualquier momento.";
-"While a phone-control task is running, a visible pet video can continue in Picture in Picture when you leave 鹏宝 AI. iOS may interrupt it. This uses an audio session and may affect other audio. It stops when the task ends unless you separately choose Always show." = "Mientras se ejecuta una tarea de control del teléfono, el video de la mascota puede continuar en Imagen dentro de imagen al salir de 鹏宝 AI. iOS puede interrumpirlo. Usa una sesión de audio y puede afectar otros sonidos. Se detiene al acabar la tarea salvo que elijas Mostrar siempre.";
 "Cancel" = "Cancelar";
 "Enable" = "Activar";
 "Phone control paused" = "Control del teléfono en pausa";

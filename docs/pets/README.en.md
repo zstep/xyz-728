@@ -1,3 +1,5 @@
+> **Status (2026-12-28):** The in-app status pet UI, Android pixel overlay, iOS picture-in-picture and Workshop pet category have been removed; this guide and `app/lib/pets/` remain as format references for the shared pet pack/state/art library still used by the Android floating companion and Live Activities.
+
 # Make a dsh-go pet pack (author guide)
 
 A dsh-go state pet is "one zip + one `pack.json` + a few tiled PNG sheets". Build it, import it into the app to test, then submit it to the Creative Workshop.

@@ -37,7 +37,6 @@ Below the top card, **Whale Island · 3D Diorama** opens the offline 360° 3D ca
 ## Appearance
 
 - **Theme** ([Open](dshgo://open/appearance)), **Chat text size** and **Collapse steps when done**: see [Appearance](09-appearance.md).
-- **Pets** ([Open](dshgo://open/pets)): status pets, the companion room and the Workshop; see [Pets](06-pets.md).
 
 ## General
 

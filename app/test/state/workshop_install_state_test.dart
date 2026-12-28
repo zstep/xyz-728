@@ -37,8 +37,11 @@ void main() {
       return repository.commit(value);
     };
     final notices = <({WorkshopInstalled item, bool removed})>[];
-    final container = stateContainer(packages: packages, sources: [StateSource(client, repository)],
-      changed: (item, {required removed}) async => notices.add((item: item, removed: removed)));
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, repository)],
+      changed: (item, {required removed}) async => notices.add((item: item, removed: removed)),
+    );
     final controller = container.read(workshopInstallProvider.notifier);
     final pending = controller.install(stateEntry());
     // Observe the actual operation before any assertion can fail.
@@ -59,7 +62,7 @@ void main() {
       expect(state.error, isNull);
       expect(notices, [(item: state.result!, removed: false)]);
       expect(container.read(workshopInstalledProvider).rows.single.local, same(state.result));
-      expect(container.read(workshopItemProvider('pet/cat'))!.updateAvailable, isFalse);
+      expect(container.read(workshopItemProvider('theme/cat'))!.updateAvailable, isFalse);
       expect(container.read(workshopMutationProvider), isNull);
     } finally {
       if (!release.isCompleted) release.complete();
@@ -111,8 +114,13 @@ void main() {
       await release.future;
       return repository.commit(call);
     };
-    final container = stateContainer(packages: packages, sources: [StateSource(client, repository)],
-      changed: (item, {required removed}) async { throw StateError('refresh failed'); });
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, repository)],
+      changed: (item, {required removed}) async {
+        throw StateError('refresh failed');
+      },
+    );
     final controller = container.read(workshopInstallProvider.notifier);
     final pending = controller.install(stateEntry());
     final settled = stateSettled(pending);
@@ -158,7 +166,9 @@ void main() {
       expect(repository.calls.last.replaceExisting, isTrue);
       expect(container.read(workshopInstallProvider).phase, WorkshopInstallPhase.succeeded);
       expect(await controller.confirmReplacement(second), isFalse);
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('declining replacement does not install and a downgrade has no confirmation', () async {
@@ -179,7 +189,9 @@ void main() {
       expect(container.read(workshopInstallProvider).phase, WorkshopInstallPhase.failed);
       expect(container.read(workshopInstallProvider).error, 'workshop_downgrade');
       expect(container.read(workshopInstallProvider).replacement, isNull);
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('no-space failure has a stable code and no committed result', () async {
@@ -195,19 +207,24 @@ void main() {
       expect(state.result, isNull);
       expect(packages.installedCalls, isEmpty);
       expect(container.read(workshopMutationProvider), isNull);
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('a second explicit install retries a failed repository factory', () async {
     final packages = StatePackages(), client = StateClient();
     final repository = StateRepository(client, packages);
     var attempts = 0;
-    final container = stateContainer(packages: packages, sources: [StateSource(client, repository)],
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, repository)],
       loadRepository: (source) async {
         attempts++;
         if (attempts == 1) throw const WorkshopException('workshop_storage');
         return source.repository;
-      });
+      },
+    );
     try {
       final controller = container.read(workshopInstallProvider.notifier);
       await controller.install(stateEntry());
@@ -219,7 +236,9 @@ void main() {
       expect(attempts, 2);
       expect(container.read(workshopInstallProvider).phase, WorkshopInstallPhase.succeeded);
       expect(repository.calls, hasLength(1));
-    } finally { container.dispose(); }
+    } finally {
+      container.dispose();
+    }
   });
 
   test('the shared gate rejects another install and uninstall without changing ownership', () async {
@@ -264,9 +283,11 @@ void main() {
       return oldRepository.commit(call);
     };
     final notices = <Uri>[];
-    final container = stateContainer(packages: packages, sources: [
-      StateSource(oldClient, oldRepository), StateSource(newClient, newRepository),
-    ], changed: (item, {required removed}) async => notices.add(item.receipt.origin));
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(oldClient, oldRepository), StateSource(newClient, newRepository)],
+      changed: (item, {required removed}) async => notices.add(item.receipt.origin),
+    );
     final pending = container.read(workshopInstallProvider.notifier).install(stateEntry());
     final settled = stateSettled(pending);
     try {
@@ -281,8 +302,10 @@ void main() {
       expect(notices, [stateOrigin]);
       expect(container.read(workshopInstallProvider).phase, WorkshopInstallPhase.idle);
       expect(container.read(workshopInstallProvider).entry, isNull);
-      expect(container.read(workshopInstalledProvider).rows.single.local,
-        isA<WorkshopInstalled>().having((item) => item.receipt.origin, 'origin', stateOrigin));
+      expect(
+        container.read(workshopInstalledProvider).rows.single.local,
+        isA<WorkshopInstalled>().having((item) => item.receipt.origin, 'origin', stateOrigin),
+      );
       expect(container.read(workshopMutationProvider), isNull);
       expect(await newController.install(stateEntry(id: 'new')), isTrue);
       expect(container.read(workshopInstallProvider).result!.receipt.origin, otherStateOrigin);
@@ -297,8 +320,14 @@ void main() {
     final packages = StatePackages(), client = StateClient();
     final repository = StateRepository(client, packages);
     final entered = Completer<void>(), release = Completer<void>();
-    final container = stateContainer(packages: packages, sources: [StateSource(client, repository)],
-      changed: (item, {required removed}) async { entered.complete(); await release.future; });
+    final container = stateContainer(
+      packages: packages,
+      sources: [StateSource(client, repository)],
+      changed: (item, {required removed}) async {
+        entered.complete();
+        await release.future;
+      },
+    );
     final controller = container.read(workshopInstallProvider.notifier);
     final pending = controller.install(stateEntry());
     final operationSettled = stateSettled(pending);

@@ -95,10 +95,10 @@
 
 <br>
 
-<h3 align="center">主题配色和桌宠</h3>
+<h3 align="center">主题配色与外观</h3>
 
 <p align="center">
-  六套主题色、壁纸取色、四款桌面图标和三种图标风格。Deepy 和鲸娘干活时敲代码、做完翻跟头、闲下来打盹，打开「App 外显示」还能跟你到桌面。
+  六套主题色、壁纸取色、四款桌面图标和三种图标风格。
 </p>
 
 <p align="center">
@@ -108,10 +108,6 @@
   </picture>
 </p>
 
-<p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-deepy-typing-zh-dark.gif"><img src="docs/assets/pet-deepy-typing-zh-light.gif" width="144" alt="Deepy 敲代码"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-deepy-happy-zh-dark.gif"><img src="docs/assets/pet-deepy-happy-zh-light.gif" width="144" alt="Deepy 完成"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-girl-typing-zh-dark.gif"><img src="docs/assets/pet-girl-typing-zh-light.gif" width="144" alt="鲸娘 敲代码"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-girl-happy-zh-dark.gif"><img src="docs/assets/pet-girl-happy-zh-light.gif" width="144" alt="鲸娘 完成"></picture>
-  <br><sub>互动动画：<a href="https://github.com/wp3171216237">淡定吃糖</a></sub>
-</p>
 
 <br>
 
@@ -161,7 +157,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 
 - **是 DeepSeek 官方出的吗？收费吗？** 不是。DSH Go 是免费开源的社区客户端，基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 开发；模型请求直连你自己配的提供方，按提供方计费。
 - **一定要装本机引擎吗？** 不用。可以直接通过 SSH、DSH Remote 或 Windows / macOS / Linux 桌面端局域网网关连电脑；电脑没装 DSH 也能经 SSH 直接部署独立 Agent 主机。
-- **用不上伙伴小屋、酒馆或桌宠怎么办？** 去 **设置 › 界面 › 精简模式** 按项关掉就行，本地数据和记忆不会丢，想用再开。
+- **用不上伙伴小屋或酒馆怎么办？** 去 **设置 › 界面 › 精简模式** 按项关掉就行，本地数据和记忆不会丢，想用再开。
 - **隐私和统计怎么处理？** 模型请求只发给你自己配的提供方。匿名聚合统计可以在 **设置 › 隐私与分享** 随时关掉（鸿蒙默认关闭不上报），绝不含对话、提示词、密钥或文件。更多看[常见问题](docs/guide/zh/11-faq.md)。
 
 </details>

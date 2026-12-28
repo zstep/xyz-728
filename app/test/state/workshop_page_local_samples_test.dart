@@ -18,8 +18,11 @@ void _catalog(WorkshopCatalogState state) {
     if (item.updateAvailable) {
       expect(item.unavailable, isNull);
       expect(item.installed, isNotNull);
-      expect(WorkshopVersion.tryParse(item.entry.metadata.version)!
-        .compareTo(WorkshopVersion.tryParse(item.installed!.receipt.version)!), greaterThan(0));
+      expect(
+        WorkshopVersion.tryParse(item.entry.metadata.version)!
+            .compareTo(WorkshopVersion.tryParse(item.installed!.receipt.version)!),
+        greaterThan(0),
+      );
     }
   }
 }
@@ -132,7 +135,7 @@ void main() {
     _catalog(state);
     expect(state.snapshot!.stale, isFalse);
     expect(state.snapshot!.catalog.features.companion, isFalse);
-    expect(state.items.every((item) => item.entry.metadata.kind == 'pet'), isTrue);
+    expect(state.items.every((item) => item.entry.metadata.kind == 'theme'), isTrue);
     expect(state.visibleItems, isEmpty);
   });
   _sample('browseRefreshErrorKeepsContent', browseRefreshErrorKeepsContent, (state) {
@@ -143,8 +146,12 @@ void main() {
     expect(state.refreshing, isFalse);
   });
   _sample('browseRefreshingKeepsContent', browseRefreshingKeepsContent, (state) {
-    _catalog(state); expect(state.items, hasLength(1)); expect(state.refreshing, isTrue);
-    expect(state.loading, isFalse); expect(state.snapshot!.stale, isFalse); expect(state.refreshError, isNull);
+    _catalog(state);
+    expect(state.items, hasLength(1));
+    expect(state.refreshing, isTrue);
+    expect(state.loading, isFalse);
+    expect(state.snapshot!.stale, isFalse);
+    expect(state.refreshError, isNull);
   });
   _sample('browseOfflineWithoutCache', browseOfflineWithoutCache, (state) {
     _catalog(state);
@@ -202,13 +209,15 @@ void main() {
       expect(item.installedWithdrawn, name == 'detailWithdrawnOldVersionHasUpdate');
       if (name == 'detailLatestInstalled') expect(item.installed!.receipt.version, item.entry.metadata.version);
       if (name == 'detailLocalIssueStillInstalled') expect(item.installed!.issue, 'workshop_pet_not_a_pack');
-      if (name == 'detailNotInstalled' || name == 'detailOtherOriginIsNotCurrentInstall') expect(item.installed, isNull);
+      if (name == 'detailNotInstalled' || name == 'detailOtherOriginIsNotCurrentInstall') {
+        expect(item.installed, isNull);
+      }
     });
   }
   _sample('detailWithdrawnCurrentAbsent', detailWithdrawnCurrentAbsent, (sample) {
     expect(sample.item, isNull);
     expect(sample.catalog.items, isEmpty);
-    expect(sample.catalog.snapshot!.catalog.blocked('pet', 'moon-cat', '2.0.0'), isTrue);
+    expect(sample.catalog.snapshot!.catalog.blocked('theme', 'moon-cat', '2.0.0'), isTrue);
   });
   _sample('detailCompanionDisabledAbsent', detailCompanionDisabledAbsent, (sample) {
     expect(sample.item, isNull);
@@ -255,16 +264,22 @@ void main() {
       expect(sample.install.phase, WorkshopInstallPhase.failed);
       expect(sample.install.error, code);
       expect(sample.install.result, isNull);
-      if (name == 'installNoSpace') { expect(sample.install.received, 0); expect(sample.install.total, isNull); }
-      if (name == 'installChecksumFailed') { expect(sample.install.received, 4); expect(sample.install.total, 4); }
+      if (name == 'installNoSpace') {
+        expect(sample.install.received, 0);
+        expect(sample.install.total, isNull);
+      }
+      if (name == 'installChecksumFailed') {
+        expect(sample.install.received, 4);
+        expect(sample.install.total, 4);
+      }
       if (name.endsWith('AfterSelection')) expect(sample.item, isNull);
     });
   }
   _sample('detailOtherItemDownloading', detailOtherItemDownloading, (sample) {
     _install(sample);
     expect(sample.install.phase, WorkshopInstallPhase.downloading);
-    expect(sample.install.entry!.metadata.identity, 'pet/moon-cat');
-    expect(sample.item!.entry.metadata.identity, 'pet/evening-fox');
+    expect(sample.install.entry!.metadata.identity, 'theme/moon-cat');
+    expect(sample.item!.entry.metadata.identity, 'theme/evening-fox');
     expect(sample.item!.installed, isNull);
     expect(sample.mutation!.identity, isNot(sample.item!.entry.metadata.identity));
   });
@@ -273,7 +288,12 @@ void main() {
     ('installedTrustedHealthy', installedTrustedHealthy, null, null),
     ('installedTrustedLocalIssue', installedTrustedLocalIssue, 'workshop_pet_not_a_pack', null),
     ('installedUntrustedReceiptIssue', installedUntrustedReceiptIssue, 'workshop_install_record', null),
-    ('installedUntrustedCompanionRecoveryIssue', installedUntrustedCompanionRecoveryIssue, 'workshop_readers_busy', null),
+    (
+      'installedUntrustedCompanionRecoveryIssue',
+      installedUntrustedCompanionRecoveryIssue,
+      'workshop_readers_busy',
+      null,
+    ),
     ('installedRemoteWithdrawn', installedRemoteWithdrawn, null, 'workshop_version_withdrawn'),
     ('installedCompanionDisabled', installedCompanionDisabled, null, 'workshop_companion_disabled'),
     ('installedOtherOrigin', installedOtherOrigin, null, 'workshop_other_origin'),
@@ -302,8 +322,16 @@ void main() {
       }
     });
   }
-  _sample('installedEmpty', installedEmpty, (state) { _installed(state); expect(state.rows, isEmpty); expect(state.loadError, isNull); });
-  _sample('installedInitial', installedInitial, (state) { _installed(state); expect(state.loading, isTrue); expect(state.rows, isEmpty); });
+  _sample('installedEmpty', installedEmpty, (state) {
+    _installed(state);
+    expect(state.rows, isEmpty);
+    expect(state.loadError, isNull);
+  });
+  _sample('installedInitial', installedInitial, (state) {
+    _installed(state);
+    expect(state.loading, isTrue);
+    expect(state.rows, isEmpty);
+  });
   _sample('installedWithoutWorker', installedWithoutWorker, (state) {
     _installed(state);
     expect(state.rows.single.canUninstall, isTrue);
@@ -334,8 +362,11 @@ void main() {
     expect(state.loadError, 'workshop_storage');
   });
   _sample('installedRefreshingKeepsRows', installedRefreshingKeepsRows, (state) {
-    _installed(state); expect(state.refreshing, isTrue); expect(state.loading, isFalse);
-    expect(state.rows, hasLength(1)); expect(state.loadError, isNull);
+    _installed(state);
+    expect(state.refreshing, isTrue);
+    expect(state.loading, isFalse);
+    expect(state.rows, hasLength(1));
+    expect(state.loadError, isNull);
   });
   final removalCases = <(String, Future<WorkshopInstalledListState> Function(), WorkshopRemovalPhase)>[
     ('installedRemoving', installedRemoving, WorkshopRemovalPhase.removing),

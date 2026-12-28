@@ -357,6 +357,7 @@ abstract final class AppIcons {
   static const subagents = DshGlyphs.treeStructure;
   static const workflow = DshGlyphs.flowArrow;
   static const todo = DshGlyphs.listChecks;
+
   /// DSH 0.3 时间线: the agent's task tree for a long task (dock bar, sheet).
   static const timeline = DshGlyphs.treeStructure;
   static const goal = DshGlyphs.flag;
@@ -443,10 +444,10 @@ abstract final class AppIcons {
   static const shareConfig = DshGlyphs.export;
   static const chart = DshGlyphs.chartBar;
 
-  /// 设置 › 宠物.
+  /// Shared smiley used by companion surfaces.
   static const pet = DshGlyphs.smiley;
 
-  /// 精简模式's 伙伴小屋 (the mode keeps [pet]).
+  /// 精简模式's 伙伴小屋.
   static const companionRoom = DshGlyphs.heart;
 
   /// 精简模式: what is put away, swept aside.

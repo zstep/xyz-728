@@ -67,7 +67,10 @@ class _PorchPageState extends ConsumerState<PorchPage> {
   Future<void> _togglePin(SocialNeighbor neighbor) async {
     final l10n = context.l10n;
     final id = neighbor.card.fishId;
-    await runPorchAction(context, () => ref.read(companionSocialProvider.notifier).setPinned(id, pinned: !neighbor.pinned));
+    await runPorchAction(
+      context,
+      () => ref.read(companionSocialProvider.notifier).setPinned(id, pinned: !neighbor.pinned),
+    );
     if (!mounted) return;
     // A companion switch can cancel the write: say only what the list now shows.
     final after = ref.read(companionSocialProvider).neighbors.where((n) => n.card.fishId == id).firstOrNull;

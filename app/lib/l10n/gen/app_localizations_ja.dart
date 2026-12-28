@@ -1694,9 +1694,6 @@ class L10nJa extends L10n {
   String get activityTipAllFeatures => 'チャット一覧下の丸ボタンから全機能へすぐアクセス';
 
   @override
-  String get activityTipPetDrag => 'ペットは左右にドラッグ、長押しで交代できます';
-
-  @override
   String get activityTipCompanionPat => 'コンパニオンルームで頭をなでて交流（トークン消費なし）';
 
   @override
@@ -1709,22 +1706,10 @@ class L10nJa extends L10n {
   String get activityTipSchedules => '自動化タスクでAIに決まった時刻に作業させられます';
 
   @override
-  String get activityTipAndroidFloatPet => 'ペットのオーバーレイ表示で他アプリ使用中も通知';
-
-  @override
-  String get activityTipAndroidSnapAsk => 'フローティングペットを長押しでスクショ質問';
-
-  @override
-  String get activityTipAndroidPetJump => 'フローティングペットをダブルタップで対応待ちへ移動';
-
-  @override
   String get activityTipAndroidPhoneControl => 'スマホ操作をオンにするとAIが画面を操作してくれます';
 
   @override
   String get activityTipIosLiveActivity => 'ライブアクティビティでDynamic Islandに進捗表示';
-
-  @override
-  String get activityTipIosPetPip => 'ペットPiPでバックグラウンド中も状態を確認できます';
 
   @override
   String get activityTipIosLinux => 'ローカルエンジンにAlpine Linux環境を追加できます';
@@ -5324,13 +5309,13 @@ class L10nJa extends L10n {
   String get botsPetOverlayUnavailable => 'この端末では現在コンパニオンを表示できません';
 
   @override
-  String get botsPetOverlayCompanionHint => 'タップでふれあい、ダブルタップでチャットを開きます。ピクセルペットより消費電力が高く、画面消灯や非表示時は停止します';
+  String get botsPetOverlayCompanionHint => 'タップでふれあい、ダブルタップでチャットを開きます。画面消灯や非表示時は停止します';
 
   @override
   String get botsPetOverlayLoading => 'コンパニオンを呼び出し中…';
 
   @override
-  String get botsPetOverlayFallback => 'コンパニオンを呼び出せなかったため、ピクセルペットを表示しています';
+  String get botsPetOverlayFallback => 'コンパニオンを呼び出せませんでした。「再試行」でもう一度お試しください';
 
   @override
   String get botsPetOverlayFraming => '表示範囲';
@@ -10689,6 +10674,12 @@ class L10nJa extends L10n {
 
   @override
   String get companionBindSessionFailed => '紐づけられませんでした。後でもう一度お試しください。';
+
+  @override
+  String get companionOverlayTitle => '他のアプリ上に表示';
+
+  @override
+  String get companionOverlayHint => 'タップで遊び、2回タップでチャットを開けます。画面オフや非表示のときは止まります';
 
   @override
   String companionHiveLineDecide(String room, String question) {
@@ -17200,74 +17191,6 @@ class L10nJa extends L10n {
   String iosPhoneLinkErrorOther(String code) {
     return '完了できませんでした（$code）。';
   }
-
-  @override
-  String get iosPetPipTitle => 'ペットのピクチャ・イン・ピクチャ';
-
-  @override
-  String get iosPetPipHint => 'バックグラウンド維持を補助する任意のペット小窓です。スマホ操作自体はシステムの継続タスクを使うため、PiPやペット選択は必須ではありません。';
-
-  @override
-  String get iosPetPipRequired => '任意（デフォルトはオフ）';
-
-  @override
-  String get iosPetPipReady => '準備完了（スマホタスク開始時に表示）';
-
-  @override
-  String get iosPetPipKeepingAlive => 'バックグラウンドでアプリを継続稼働中';
-
-  @override
-  String get iosPetPipAlways => 'タスク終了後も表示を残す';
-
-  @override
-  String get iosPetPipStart => 'ピクチャ・イン・ピクチャを開始';
-
-  @override
-  String get iosPetPipStartHint => '自動で表示されない場合はここから開いてください';
-
-  @override
-  String get iosPetPipPaused => 'ピクチャ・イン・ピクチャからスマホタスクを一時停止しました';
-
-  @override
-  String get iosPetPipReview => '再開または停止';
-
-  @override
-  String get iosPetPipResume => '再開';
-
-  @override
-  String get iosPetPipChoosePet => 'ペットを選ぶ';
-
-  @override
-  String get iosPetPipErrorNoPet => '先にペットを1体選んでください';
-
-  @override
-  String get iosPetPipErrorUnsupported => 'この端末はピクチャ・イン・ピクチャに対応していません';
-
-  @override
-  String get iosPetPipErrorLocked => '画面ロックによりピクチャ・イン・ピクチャが停止しました';
-
-  @override
-  String get iosPetPipErrorAudio => '録音・通話・他の音声再生によりピクチャ・イン・ピクチャが停止しました';
-
-  @override
-  String get iosPetPipErrorPack => 'このペットの素材に問題があります。別のペットをお試しください。';
-
-  @override
-  String get iosPetPipErrorStart => 'ピクチャ・イン・ピクチャを開けませんでした';
-
-  @override
-  String get iosPetPipErrorClosed => 'ピクチャ・イン・ピクチャが閉じられました';
-
-  @override
-  String iosPetPipErrorOther(String code) {
-    return 'ピクチャ・イン・ピクチャが停止しました（$code）';
-  }
-
-  @override
-  String get iosPetPipChoosePetHint => 'ペット設定から1体選んでください';
-
-  @override
-  String get iosPetPipReopen => 'ピクチャ・イン・ピクチャを再準備';
 
   @override
   String get launchScreenTitle => '起動画面';
@@ -26713,7 +26636,7 @@ class L10nJa extends L10n {
   String get riskPetOverlayTitle => '他のアプリの上に重ねて表示しますか？';
 
   @override
-  String get riskPetOverlayBody => 'システム設定で鹏宝 AIに「他のアプリの上に重ねて表示」を許可すると、他のアプリの上にもペットを表示できます。';
+  String get riskPetOverlayBody => 'システム設定で鹏宝 AIに「他のアプリの上に重ねて表示」を許可すると、他のアプリの上にもコンパニオンを表示できます。';
 
   @override
   String get riskPetOverlayAction => '設定を開く';
@@ -26984,9 +26907,6 @@ class L10nJa extends L10n {
   String get searchKwTheme => '外観,配色,カラー,テーマカラー,アクセントカラー,アイコン';
 
   @override
-  String get searchKwPets => 'ペット,クジラ,デスクトップペット,オーバーレイ';
-
-  @override
   String get searchKwPerformance => '省電力,滑らか,重い,発熱,軽量,フル,速度';
 
   @override
@@ -27020,7 +26940,7 @@ class L10nJa extends L10n {
   String get searchKwBackground => 'バックグラウンド,常駐,バッテリー最適化,自動起動,タスクキル,省電力';
 
   @override
-  String get searchKwSystemAccess => '権限一覧,許可,オーバーレイ,ユーザー補助,バックグラウンドポップアップ,マイク,ファイルアクセス,通知権限,制限付き設定';
+  String get searchKwSystemAccess => '権限一覧,許可,ユーザー補助,バックグラウンドポップアップ,マイク,ファイルアクセス,通知権限,制限付き設定';
 
   @override
   String get searchKwDiagnostics => 'ログ,トラブルシューティング,診断パッケージ,問題報告,エラー';
@@ -27135,27 +27055,6 @@ class L10nJa extends L10n {
 
   @override
   String get searchKwAppIcon => 'アプリアイコン,アイコン';
-
-  @override
-  String get searchKwPetSize => 'ペットサイズ,ペットの大きさ';
-
-  @override
-  String get searchKwPetQuiet => '静か,ペット静音';
-
-  @override
-  String get searchKwPetOutside => 'オーバーレイ,デスクトップペット,フローティングペット';
-
-  @override
-  String get searchKwPetDisplayWhen => 'ペット表示,表示タイミング';
-
-  @override
-  String get searchKwPetFade => '薄くする,フェード,半透明,常に鮮明';
-
-  @override
-  String get searchKwPetOverlayShows => 'フローティングコンパニオン,コンパニオンルーム,ドットペット,Live2D';
-
-  @override
-  String get searchKwPetOverlayFraming => 'フレーミング,全身,上半身';
 
   @override
   String get searchKwWorkshop => 'ワークショップ,ペットダウンロード,コンパニオン取得,共有,投稿';
@@ -27337,7 +27236,7 @@ class L10nJa extends L10n {
   String get searchNeedsSlimShown => 'シンプルモードで非表示になっています';
 
   @override
-  String get searchKwSlimMode => 'シンプル,簡潔,非表示,機能が多い,コンパニオン,ルーム,タバーン,デスクトップペット,クジラ島,コミュニティ,フォーラム';
+  String get searchKwSlimMode => 'シンプル,簡潔,非表示,機能が多い,コンパニオン,ルーム,タバーン,クジラ島,コミュニティ,フォーラム';
 
   @override
   String get searchKwAgents => 'エージェント,Claude,Codex,Antigravity,agy,外部エージェント,エージェントログイン,権限モード';
@@ -29096,9 +28995,6 @@ class L10nJa extends L10n {
   }
 
   @override
-  String get slimPets => 'デスクトップペット';
-
-  @override
   String get slimWhaleIsland => 'クジラ島カード';
 
   @override
@@ -29106,9 +29002,6 @@ class L10nJa extends L10n {
 
   @override
   String get slimTavernDetail => 'キャラクターカードを取り込んで物語を始める';
-
-  @override
-  String get slimPetsDetail => 'チャット画面で一緒に作業する小さなペット';
 
   @override
   String get slimWhaleIslandDetail => 'あなただけの特別な3Dの小さな島';
@@ -36349,12 +36242,6 @@ class L10nJa extends L10n {
   String get viewTipLauncher => 'アプリアイコンを長押しすると、音声質問や新しいチャットをすぐ開けます';
 
   @override
-  String get viewTipPetBubble => 'ペットが吹き出しを出したときにタップすると、待っているチャットへ移動します';
-
-  @override
-  String get viewTipPetPlay => 'ペットを3回連打するとくすぐり反応、長押しでペットを切り替えられます';
-
-  @override
   String get viewTipActivityStrip => '生成中にステータスバーをタップすると、このターンの詳細トレースを見られます';
 
   @override
@@ -39256,7 +39143,7 @@ class L10nJa extends L10n {
   String get workshopPublishFromFile => 'ファイルから選ぶ';
 
   @override
-  String get workshopPublishFromFileHint => 'テーマ・ペット・コンパニオンのZIP（事前のインポート不要）';
+  String get workshopPublishFromFileHint => 'テーマまたはコンパニオンの ZIP（先にインポート不要）';
 
   @override
   String get workshopPublishTitleEnHelper => '任意。空欄の場合は中国語名を使用します';
@@ -39537,7 +39424,7 @@ class L10nJa extends L10n {
   String get workshopPublishReviewPreviewNone => 'プレビュー画像なし';
 
   @override
-  String get workshopPublishErrorPreviewPet => 'このペットはフレームサイズが512pxを超えているためプレビュー画像を作成できません。プレビューをオフにすると通常どおり投稿できます。';
+  String get workshopPublishErrorPreviewPet => '画像が 512 px を超えているためカバーにできません。別の画像を選ぶか削除すると通常どおり投稿できます。';
 
   @override
   String get workshopPublishErrorPreviewConflict => 'コンパニオンパック内にすでに preview.png があるためカバー画像を追加できません。カバーを削除すると投稿できます。';

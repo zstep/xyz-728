@@ -14,5 +14,4 @@ iOS `mcp__phone__*` 工具插件（`runtime/ios/phone/plugin.mjs` + 原生 `IOSP
 python3 tooling/ios/phone/check-catalog.py --repo .  # 需 PATH 含 kotlinc 与 java
 node --test runtime/ios/phone/bridge.test.mjs runtime/tests/ios-phone-descriptions.test.mjs
 python3 tooling/ios/engine-smoke/test-engine-background.py  # macOS Foundation
-bash tooling/ios/pet-overlay-tests/contract.sh
 ```

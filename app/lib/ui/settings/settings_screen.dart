@@ -45,7 +45,6 @@ import '../features/feature_catalog.dart' show communityPage;
 import '../features/feature_format.dart' show permissionName;
 import '../features/permission_page.dart';
 import '../onboarding/api_key_page.dart' show maskApiKey;
-import '../pets/pet_settings_page.dart';
 import '../phone/phone_control_screen.dart';
 import '../phone/system_actions_page.dart';
 import '../plugins/native/native_settings_items.dart';
@@ -292,7 +291,6 @@ class SettingsScreen extends ConsumerWidget {
               value: settings.foldCompletedTurns,
               onChanged: (v) => unawaited(notifier.setFoldCompletedTurns(v)),
             ),
-            if (slim.shows(SlimFeature.pets)) const PetEntryTile(tint: SettingsHues.appearance),
             ...nativeSettingsItems(context, ref, groups: const ['appearance'], tint: SettingsHues.appearance),
           ],
         ),
@@ -448,10 +446,9 @@ class SettingsScreen extends ConsumerWidget {
     );
     final themedPage = desktop
         ? Theme(
-            data: Theme.of(context).copyWith(
-              hoverColor: desktopHoverFill(context),
-              highlightColor: desktopHoverFill(context, pressed: true),
-            ),
+            data: Theme.of(
+              context,
+            ).copyWith(hoverColor: desktopHoverFill(context), highlightColor: desktopHoverFill(context, pressed: true)),
             child: page,
           )
         : page;
@@ -540,7 +537,11 @@ class _SettingsOverviewState extends ConsumerState<SettingsOverview> {
     String? hostLink;
     switch (account.phase) {
       case _ when PengbaoSession.of(context) != null:
-        leading = Image.asset('assets/brand/pengbao.png', width: OverviewCard.avatarSize, height: OverviewCard.avatarSize);
+        leading = Image.asset(
+          'assets/brand/pengbao.png',
+          width: OverviewCard.avatarSize,
+          height: OverviewCard.avatarSize,
+        );
         title = '鹏宝 AI';
         subtitle = l10n.commonSignedIn;
       case AccountPhase.signedIn:

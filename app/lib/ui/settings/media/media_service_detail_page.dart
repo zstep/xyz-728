@@ -46,7 +46,9 @@ class MediaServiceDetailPage extends ConsumerWidget {
     final service = settings == null
         ? null
         : mediaServiceById(mediaServicesOf(settings.valueOf(FieldRef(ns, const ['services']))), serviceId);
-    final title = service == null ? serviceId : mediaServiceTitle(service, presets, english: AppLocale.usesEnglishFallback);
+    final title = service == null
+        ? serviceId
+        : mediaServiceTitle(service, presets, english: AppLocale.usesEnglishFallback);
     return EngineFormScaffold(
       title: title,
       namespaces: [ns],
@@ -370,9 +372,7 @@ class _MediaServiceDetailBody extends ConsumerWidget {
                         return save(service.copyWith(models: List.unmodifiable(parsed)));
                       },
                       onReset: () => save(
-                        service.copyWith(
-                          models: preset == null ? service.models : List.unmodifiable(preset.models),
-                        ),
+                        service.copyWith(models: preset == null ? service.models : List.unmodifiable(preset.models)),
                       ),
                     ),
                   )

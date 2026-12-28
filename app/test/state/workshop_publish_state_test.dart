@@ -32,8 +32,9 @@ class _PreflightPublishClient extends PublishClient {
           return workshopJsonResponse({'error': 'workshop_companion_disabled'}, status: 409);
         }
         final metadata = WorkshopMetadata.fromJson(jsonDecode(utf8.decode(body!)));
-        return workshopJsonResponse({'submission': workshopSubmissionJson(
-          metadata: metadata.toJson(), status: 'pending')});
+        return workshopJsonResponse({
+          'submission': workshopSubmissionJson(metadata: metadata.toJson(), status: 'pending'),
+        });
       }
       throw StateError('Unexpected publisher recovery request: $method ${url.path}');
     });
@@ -46,26 +47,36 @@ class _PreflightPublishClient extends PublishClient {
   int get posts => transport.requests.where((request) => request.method == 'POST').length;
 
   @override
-  Future<WorkshopSubmission> createSubmission(WorkshopMetadata metadata, {required String requestId,
-    required bool rightsConfirmed, required WorkshopCredential credential}) {
+  Future<WorkshopSubmission> createSubmission(
+    WorkshopMetadata metadata, {
+    required String requestId,
+    required bool rightsConfirmed,
+    required WorkshopCredential credential,
+  }) {
     events.add('create');
     creates.add(PublishCreateCall(metadata, requestId, rightsConfirmed, credential));
-    return delegate.createSubmission(metadata, requestId: requestId,
-      rightsConfirmed: rightsConfirmed, credential: credential);
+    return delegate.createSubmission(
+      metadata,
+      requestId: requestId,
+      rightsConfirmed: rightsConfirmed,
+      credential: credential,
+    );
   }
 }
 
 Future<void> _prepareCompanion(PublishHarness h) async {
   await h.start();
-  expect(h.controller.selectSource(const WorkshopPublishSource(
-    kind: 'companion', localId: 'companion', name: '小猫伙伴')), isTrue);
+  expect(
+    h.controller.selectSource(const WorkshopPublishSource(kind: 'companion', localId: 'companion', name: '小猫伙伴')),
+    isTrue,
+  );
   expect(h.controller.setInput(publishInput()), isTrue);
   await h.controller.prepare();
   expect(h.state.phase, WorkshopPublishPhase.ready);
 }
 
 void main() {
-  test('real create preflight rejection can leave its unsent journal and select a pet', () async {
+  test('real create preflight rejection can leave its unsent journal and select a theme', () async {
     final events = <String>[];
     final client = _PreflightPublishClient(events);
     final h = PublishHarness(client: client, events: events);
@@ -104,11 +115,13 @@ void main() {
       await h.controller.prepare();
       await h.controller.submit();
       expect(client.posts, 1);
-      expect(client.creates.last.metadata.kind, 'pet');
+      expect(client.creates.last.metadata.kind, 'theme');
       expect(client.creates.last.requestId, isNot(pending.requestId));
       expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
       expect(h.state.hasPending, isFalse);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('the same error code returned by an actual POST does not permit discarding', () async {
@@ -134,12 +147,15 @@ void main() {
       expect(h.preferences.clears, 0);
       expect(h.drafts.probes.single.draft.retained, isTrue);
       expect(client.posts, 1);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('a later unsent preflight cannot erase an earlier unknown create', () async {
     final events = <String>[];
-    final client = _PreflightPublishClient(events)..companionEnabled = true
+    final client = _PreflightPublishClient(events)
+      ..companionEnabled = true
       ..postFailure = const SocketException('Synthetic response loss');
     final h = PublishHarness(client: client, events: events);
     try {
@@ -174,7 +190,9 @@ void main() {
       expect(client.creates.last.requestId, pending.requestId);
       expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
       expect(h.preferences.pending, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('a restored journal has no in-memory unsent proof even after a new preflight rejection', () async {
@@ -234,47 +252,54 @@ void main() {
       expect(h.state.canEditMetadata, isTrue);
       expect(h.drafts.probes.single.cleanups, 1);
       expect(h.client.creates, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   for (final removedBeforeFailure in [false, true]) {
-    test('unsent journal clear failure after disk removal=$removedBeforeFailure stays retained and retries locally', () async {
-      final events = <String>[];
-      final client = _PreflightPublishClient(events);
-      final h = PublishHarness(client: client, events: events);
-      try {
-        await _prepareCompanion(h);
-        await h.controller.submit();
-        final pending = h.preferences.pending.values.single;
-        h.preferences.clearing = (scope, expected) async {
-          expect(expected, pending.requestId);
-          if (removedBeforeFailure && h.preferences.pending[scope]?.requestId == expected) {
-            h.preferences.pending.remove(scope);
-          }
-          throw const WorkshopException('workshop_preferences');
-        };
-        await h.controller.discardUnsentSubmission();
-        expect(h.state.preferenceError?.code, 'workshop_preferences');
-        expect(h.state.hasPending, isTrue);
-        expect(h.state.canDiscardUnsentSubmission, isTrue);
-        expect(h.state.canEditMetadata, isFalse);
-        expect(h.preferences.pending.length, removedBeforeFailure ? 0 : 1);
-        expect(h.drafts.probes.single.draft.retained, isTrue);
-        expect(h.drafts.probes.single.cleanups, 0);
-        expect(h.controller.selectSource(publishSource), isFalse);
-        h.preferences.clearing = null;
-        await h.controller.discardUnsentSubmission();
-        expect(h.state.hasPending, isFalse);
-        expect(h.state.preferenceError, isNull);
-        expect(h.state.error, isNull);
-        expect(h.state.canEditMetadata, isTrue);
-        expect(h.preferences.pending, isEmpty);
-        expect(h.preferences.ids[pending.fingerprint], pending.requestId);
-        expect(h.drafts.probes.single.cleanups, 1);
-        expect(client.transport.requests, hasLength(1));
-        expect(client.posts, 0);
-      } finally { await h.close(); }
-    });
+    test(
+      'unsent journal clear failure after disk removal=$removedBeforeFailure stays retained and retries locally',
+      () async {
+        final events = <String>[];
+        final client = _PreflightPublishClient(events);
+        final h = PublishHarness(client: client, events: events);
+        try {
+          await _prepareCompanion(h);
+          await h.controller.submit();
+          final pending = h.preferences.pending.values.single;
+          h.preferences.clearing = (scope, expected) async {
+            expect(expected, pending.requestId);
+            if (removedBeforeFailure && h.preferences.pending[scope]?.requestId == expected) {
+              h.preferences.pending.remove(scope);
+            }
+            throw const WorkshopException('workshop_preferences');
+          };
+          await h.controller.discardUnsentSubmission();
+          expect(h.state.preferenceError?.code, 'workshop_preferences');
+          expect(h.state.hasPending, isTrue);
+          expect(h.state.canDiscardUnsentSubmission, isTrue);
+          expect(h.state.canEditMetadata, isFalse);
+          expect(h.preferences.pending.length, removedBeforeFailure ? 0 : 1);
+          expect(h.drafts.probes.single.draft.retained, isTrue);
+          expect(h.drafts.probes.single.cleanups, 0);
+          expect(h.controller.selectSource(publishSource), isFalse);
+          h.preferences.clearing = null;
+          await h.controller.discardUnsentSubmission();
+          expect(h.state.hasPending, isFalse);
+          expect(h.state.preferenceError, isNull);
+          expect(h.state.error, isNull);
+          expect(h.state.canEditMetadata, isTrue);
+          expect(h.preferences.pending, isEmpty);
+          expect(h.preferences.ids[pending.fingerprint], pending.requestId);
+          expect(h.drafts.probes.single.cleanups, 1);
+          expect(client.transport.requests, hasLength(1));
+          expect(client.posts, 0);
+        } finally {
+          await h.close();
+        }
+      },
+    );
   }
 
   test('late unsent discard clears only its captured account and releases the draft after storage settles', () async {
@@ -332,8 +357,11 @@ void main() {
     const credentials = WorkshopAccountCredential('TEST_ONLY_KEY_A');
     final events = <String>[];
     final client = _PreflightPublishClient(events);
-    final h = PublishHarness(client: client, events: events,
-      initial: authSignedIn(credential: credentials));
+    final h = PublishHarness(
+      client: client,
+      events: events,
+      initial: authSignedIn(credential: credentials),
+    );
     try {
       await _prepareCompanion(h);
       await h.controller.submit();
@@ -355,7 +383,9 @@ void main() {
       expect(client.capabilityReads, reads);
       expect(client.transport.requests, hasLength(1));
       expect(client.posts, 0);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('owned archive cleanup failure does not recreate a cleared unsent journal', () async {
@@ -406,7 +436,9 @@ void main() {
       expect(h.preferences.reads, 1);
       expect(h.client.creates, isEmpty);
       expect(h.client.uploads, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('failed cold pending storage is not an empty journal and explicit retry can recover', () async {
@@ -426,7 +458,9 @@ void main() {
       expect(h.state.preferenceError, isNull);
       expect(h.preferences.reads, 2);
       expect(h.controller.selectSource(publishSource), isTrue);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('unknown profile cannot check an account journal and first profile arrival can retry', () async {
@@ -443,7 +477,9 @@ void main() {
       await h.controller.restorePending();
       expect(h.state.pendingChecked, isTrue);
       expect(h.preferences.reads, 1);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('field validation precedes prepare and rights confirmation is required only for submit', () async {
@@ -465,7 +501,9 @@ void main() {
       expect(h.state.preparedMetadata, same(metadata));
       await h.controller.submit();
       expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('metadata edits including attribution and discovery fields invalidate the prepared archive', () async {
@@ -498,7 +536,9 @@ void main() {
         expect(h.state.preparedMetadata?.tags, input.tags);
       }
       expect(h.client.creates, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('persisted intent precedes create and 100 percent waits for the server response', () async {
@@ -562,7 +602,9 @@ void main() {
       expect(h.client.creates.single.requestId, firstId);
       expect(h.idsProposed, 2);
       expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('journal write uncertainty retains the archive before save and retries the exact intent', () async {
@@ -591,7 +633,9 @@ void main() {
       expect(h.idsProposed, 1);
       expect(h.state.preferenceError, isNull);
       expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('unknown create keeps the same request and cannot silently start a new submission', () async {
@@ -617,7 +661,9 @@ void main() {
       expect(h.client.creates.last.metadata.toJson(), first.metadata.toJson());
       expect(h.client.uploads, isEmpty);
       expect(h.preferences.pending, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('cold recovery is read-only and reconciles a known result before needing an archive', () async {
@@ -630,8 +676,10 @@ void main() {
       final id = first.client.creates.single.requestId;
       await first.close();
       recovered = PublishHarness(preferences: first.preferences);
-      recovered.client.creating = (call) async => publishResult(call.metadata, status: WorkshopSubmissionStatus.approved);
-      recovered.client.uploading = (_) async => throw StateError('A known result must not open or upload the missing archive');
+      recovered.client.creating = (call) async =>
+          publishResult(call.metadata, status: WorkshopSubmissionStatus.approved);
+      recovered.client.uploading = (_) async =>
+          throw StateError('A known result must not open or upload the missing archive');
       await recovered.start();
       expect(recovered.state.hasPending, isTrue);
       expect(recovered.state.source, isNull);
@@ -659,8 +707,12 @@ void main() {
       await first.controller.submit();
       final entry = first.preferences.pending.entries.single;
       first.preferences.pending[entry.key] = WorkshopPendingSubmission(
-        requestId: entry.value.requestId, fingerprint: 'f' * 64,
-        directoryName: entry.value.directoryName, metadata: entry.value.metadata, files: entry.value.files);
+        requestId: entry.value.requestId,
+        fingerprint: 'f' * 64,
+        directoryName: entry.value.directoryName,
+        metadata: entry.value.metadata,
+        files: entry.value.files,
+      );
       await first.close();
       recovered = PublishHarness(preferences: first.preferences);
       await recovered.start();
@@ -680,11 +732,13 @@ void main() {
     test('a $mismatch response mismatch is unknown and cannot clear the original journal', () async {
       final h = PublishHarness();
       if (mismatch == 'uploadId') {
-        h.client.uploading = (call) async => publishResult(call.draft.metadata,
-          id: 'c' * 32, status: WorkshopSubmissionStatus.pending);
+        h.client.uploading = (call) async =>
+            publishResult(call.draft.metadata, id: 'c' * 32, status: WorkshopSubmissionStatus.pending);
       } else {
         h.client.creating = (call) async => publishResult(
-          mismatch == 'metadata' ? WorkshopMetadata.fromJson({...call.metadata.toJson(), 'author': 'Other'}) : call.metadata,
+          mismatch == 'metadata'
+              ? WorkshopMetadata.fromJson({...call.metadata.toJson(), 'author': 'Other'})
+              : call.metadata,
           ownerId: mismatch == 'ownerId' ? 43 : 42,
           account: mismatch == 'ownerOrigin' ? Uri.parse('https://another-account.example') : authAccount,
         );
@@ -700,7 +754,9 @@ void main() {
         expect(h.preferences.pending, hasLength(1));
         expect(h.drafts.probes.single.cleanups, 0);
         expect(h.client.uploads.length, mismatch == 'uploadId' ? 1 : 0);
-      } finally { await h.close(); }
+      } finally {
+        await h.close();
+      }
     });
   }
   test('journal removal failure preserves the known result and local retry needs no new rights confirmation', () async {
@@ -730,7 +786,9 @@ void main() {
       expect(h.client.uploads, hasLength(1));
       expect(h.client.capabilityReads, capabilityReads);
       expect(h.drafts.probes.single.cleanups, 1);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('cleanup failure is separate from submission success and explicit retry only cleans', () async {
@@ -775,13 +833,15 @@ void main() {
         expect(h.state.input.rightsConfirmed, isFalse);
         await h.controller.prepare();
         h.controller.setInput(h.state.input.copyWith(rightsConfirmed: true));
-        h.client.creating = (call) async => publishResult(call.metadata, id: 'c' * 32,
-          status: WorkshopSubmissionStatus.pending);
+        h.client.creating = (call) async =>
+            publishResult(call.metadata, id: 'c' * 32, status: WorkshopSubmissionStatus.pending);
         await h.controller.submit();
         expect(h.client.creates.last.requestId, isNot(first));
         expect(h.client.creates.last.metadata.toJson(), h.client.creates.first.metadata.toJson());
         expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
-      } finally { await h.close(); }
+      } finally {
+        await h.close();
+      }
     });
   }
 
@@ -789,7 +849,10 @@ void main() {
     final h = PublishHarness();
     final entered = Completer<void>(), release = Completer<void>();
     Future<void>? pending, settled;
-    h.drafts.beforeReturn = (_) async { entered.complete(); await release.future; };
+    h.drafts.beforeReturn = (_) async {
+      entered.complete();
+      await release.future;
+    };
     try {
       await h.start();
       h.controller.selectSource(publishSource);
@@ -898,7 +961,11 @@ void main() {
     try {
       await h.prepared();
       h.client.readCapabilities = () async {
-        if (first) { first = false; entered.complete(); await release.future; }
+        if (first) {
+          first = false;
+          entered.complete();
+          await release.future;
+        }
         return h.client.value;
       };
       refresh = h.container.read(workshopAccessProvider.notifier).refresh();
@@ -943,7 +1010,9 @@ void main() {
       expect(h.preferences.reads, 2);
       expect(h.state.pendingChecked, isTrue);
       expect(next.creates, isEmpty);
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 
   test('synchronous provider initialization failures release operation and draft-borrow gates', () async {
@@ -977,44 +1046,52 @@ void main() {
       await h.controller.submit();
       expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
       expect(h.state.working, isFalse);
-    } finally { await h.close(); }
-  });
-  test('a known result keeps its draft borrowed until delayed journal cleanup settles across an account switch', () async {
-    final h = PublishHarness();
-    final entered = Completer<void>(), release = Completer<void>();
-    Future<void>? pending, settled;
-    h.preferences.clearing = (_, _) async { entered.complete(); await release.future; };
-    try {
-      await h.prepared();
-      pending = h.controller.submit();
-      settled = authSettled(pending);
-      await authSignal(entered, pending);
-      expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
-      expect(h.state.busy, isTrue);
-      h.client.uploads.single.progress?.call(2, 4);
-      expect(h.state.phase, WorkshopPublishPhase.complete);
-      expect(h.drafts.probes.single.cleanups, 0);
-      h.account.emit(authSignedIn(credential: const WorkshopAccountCredential('TEST_ONLY_KEY_B'), userId: 43));
-      await authReady(h.container);
-      expect(h.state.result, isNull);
-      expect(h.state.waitingForPreviousOperation, isTrue);
-      await h.controller.restorePending();
-      expect(h.preferences.reads, 1);
-      release.complete();
-      await pending;
-      expect(h.preferences.pending, isEmpty);
-      expect(h.drafts.probes.single.draft.retained, isFalse);
-      expect(h.drafts.probes.single.cleanups, 1);
-      expect(h.state.result, isNull);
-      expect(h.state.working, isFalse);
-      await h.controller.restorePending();
-      expect(h.state.pendingChecked, isTrue);
     } finally {
-      if (!release.isCompleted) release.complete();
-      if (settled != null) await settled;
       await h.close();
     }
   });
+  test(
+    'a known result keeps its draft borrowed until delayed journal cleanup settles across an account switch',
+    () async {
+      final h = PublishHarness();
+      final entered = Completer<void>(), release = Completer<void>();
+      Future<void>? pending, settled;
+      h.preferences.clearing = (_, _) async {
+        entered.complete();
+        await release.future;
+      };
+      try {
+        await h.prepared();
+        pending = h.controller.submit();
+        settled = authSettled(pending);
+        await authSignal(entered, pending);
+        expect(h.state.result?.status, WorkshopSubmissionStatus.pending);
+        expect(h.state.busy, isTrue);
+        h.client.uploads.single.progress?.call(2, 4);
+        expect(h.state.phase, WorkshopPublishPhase.complete);
+        expect(h.drafts.probes.single.cleanups, 0);
+        h.account.emit(authSignedIn(credential: const WorkshopAccountCredential('TEST_ONLY_KEY_B'), userId: 43));
+        await authReady(h.container);
+        expect(h.state.result, isNull);
+        expect(h.state.waitingForPreviousOperation, isTrue);
+        await h.controller.restorePending();
+        expect(h.preferences.reads, 1);
+        release.complete();
+        await pending;
+        expect(h.preferences.pending, isEmpty);
+        expect(h.drafts.probes.single.draft.retained, isFalse);
+        expect(h.drafts.probes.single.cleanups, 1);
+        expect(h.state.result, isNull);
+        expect(h.state.working, isFalse);
+        await h.controller.restorePending();
+        expect(h.state.pendingChecked, isTrue);
+      } finally {
+        if (!release.isCompleted) release.complete();
+        if (settled != null) await settled;
+        await h.close();
+      }
+    },
+  );
 
   test('a token the Worker refuses signs the account out and keeps the journal for the next sign-in', () async {
     final h = PublishHarness();
@@ -1025,6 +1102,8 @@ void main() {
       expect(h.account.invalidated, 1);
       expect(h.container.read(workshopAccessProvider).signedIn, isFalse);
       expect(h.preferences.pending, hasLength(1));
-    } finally { await h.close(); }
+    } finally {
+      await h.close();
+    }
   });
 }

@@ -19,8 +19,6 @@ def without_imports(source):
     return '\n'.join(line for line in source.splitlines() if not line.startswith('import '))
 
 
-recovery_source = (runner / 'PetOverlay/PetOverlayState.swift').read_text()
-recovery = recovery_source[recovery_source.index('struct PetOverlayAudioRecoveryState {'):recovery_source.index('struct PetOverlayPolicy {')]
 engine_source = (runner / 'EngineChannel.swift').read_text()
 lifecycle = engine_source[engine_source.index('private final class EngineLifecycle:'):engine_source.index('/// dsh/runtime:')]
 coordinator = without_imports((runner / 'IOSAudioSessionCoordinator.swift').read_text())
@@ -269,6 +267,6 @@ with tempfile.TemporaryDirectory(prefix='dsh-background-protection-') as directo
     directory = Path(directory)
     swift = directory / 'fixture.swift'
     executable = directory / 'fixture'
-    swift.write_text('\n\n'.join([stubs, recovery, coordinator, protection, lifecycle, fixture]))
+    swift.write_text('\n\n'.join([stubs, coordinator, protection, lifecycle, fixture]))
     subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library', str(swift), '-o', str(executable)], check=True)
     subprocess.run([str(executable)], check=True, timeout=60)

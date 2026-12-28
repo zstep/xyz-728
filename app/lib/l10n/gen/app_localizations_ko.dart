@@ -1694,9 +1694,6 @@ class L10nKo extends L10n {
   String get activityTipAllFeatures => '채팅 목록 하단 둥근 버튼으로 모든 기능에 바로 가요';
 
   @override
-  String get activityTipPetDrag => '펫을 좌우로 끌어 옮기고, 길게 눌러 바꿀 수 있어요';
-
-  @override
   String get activityTipCompanionPat => '컴패니언 하우스에서 머리 쓰다듬기는 토큰이 들지 않아요';
 
   @override
@@ -1709,22 +1706,10 @@ class L10nKo extends L10n {
   String get activityTipSchedules => '자동화 작업으로 AI가 정해진 시간에 알아서 일하게 해요';
 
   @override
-  String get activityTipAndroidFloatPet => '펫 플로팅 창을 켜면 다른 앱에서도 알림을 받아요';
-
-  @override
-  String get activityTipAndroidSnapAsk => '플로팅 펫을 길게 눌러 한 번에 화면 캡처 후 질문해요';
-
-  @override
-  String get activityTipAndroidPetJump => '플로팅 펫을 두 번 눌러 대기 중인 채팅으로 바로 가요';
-
-  @override
   String get activityTipAndroidPhoneControl => '휴대폰 제어를 켜면 AI가 화면을 대신 눌러 작업해요';
 
   @override
   String get activityTipIosLiveActivity => '실시간 알림을 켜면 다이내믹 아일랜드에서 진행 상황을 봐요';
-
-  @override
-  String get activityTipIosPetPip => '펫 화면 속 화면을 켜면 앱을 전환해도 상태를 볼 수 있어요';
 
   @override
   String get activityTipIosLinux => '로컬 엔진에 Alpine Linux 환경을 추가할 수 있어요';
@@ -5333,13 +5318,13 @@ class L10nKo extends L10n {
   String get botsPetOverlayUnavailable => '지금 이 기기에서는 컴패니언을 띄울 수 없어요';
 
   @override
-  String get botsPetOverlayCompanionHint => '한 번 탭해 교감하고, 두 번 탭해 채팅을 열어요. 픽셀 펫보다 배터리를 더 사용하며 화면이 꺼지거나 숨겨지면 멈춰요';
+  String get botsPetOverlayCompanionHint => '한 번 탭해 교감하고, 두 번 탭해 채팅을 열어요. 화면이 꺼지거나 숨겨지면 멈춰요';
 
   @override
   String get botsPetOverlayLoading => '컴패니언을 불러오는 중…';
 
   @override
-  String get botsPetOverlayFallback => '컴패니언을 불러오지 못해 잠시 픽셀 펫이 대신할게요';
+  String get botsPetOverlayFallback => '컴패니언을 불러오지 못했어요. 다시 시도를 눌러 주세요';
 
   @override
   String get botsPetOverlayFraming => '프레이밍';
@@ -10715,6 +10700,12 @@ class L10nKo extends L10n {
 
   @override
   String get companionBindSessionFailed => '연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get companionOverlayTitle => '다른 앱 위에 표시';
+
+  @override
+  String get companionOverlayHint => '탭하면 함께 놀고, 두 번 탭하면 채팅이 열립니다. 화면이 꺼지거나 숨겨지면 멈춥니다';
 
   @override
   String companionHiveLineDecide(String room, String question) {
@@ -17230,74 +17221,6 @@ class L10nKo extends L10n {
   String iosPhoneLinkErrorOther(String code) {
     return '완료하지 못했어요($code).';
   }
-
-  @override
-  String get iosPetPipTitle => '펫 화면 속 화면(PiP)';
-
-  @override
-  String get iosPetPipHint => '백그라운드 유지를 도울 수 있는 선택형 펫 미니 창이에요. 휴대폰 제어는 시스템 연속 작업을 사용하므로 미리 PiP를 켜거나 펫을 고를 필요는 없어요.';
-
-  @override
-  String get iosPetPipRequired => '선택 사항, 기본 꺼짐';
-
-  @override
-  String get iosPetPipReady => '준비 완료, 휴대폰 작업이 시작될 때 나타나요';
-
-  @override
-  String get iosPetPipKeepingAlive => '앱이 백그라운드에서 계속 실행되도록 유지 중이에요';
-
-  @override
-  String get iosPetPipAlways => '작업이 끝난 뒤에도 유지';
-
-  @override
-  String get iosPetPipStart => '화면 속 화면 시작';
-
-  @override
-  String get iosPetPipStartHint => '화면 속 화면이 자동으로 나타나지 않으면 여기를 눌러 열어주세요';
-
-  @override
-  String get iosPetPipPaused => '화면 속 화면에서 휴대폰 작업이 일시 중지되었어요';
-
-  @override
-  String get iosPetPipReview => '계속 또는 중지';
-
-  @override
-  String get iosPetPipResume => '재개';
-
-  @override
-  String get iosPetPipChoosePet => '펫 선택';
-
-  @override
-  String get iosPetPipErrorNoPet => '먼저 펫을 선택해 주세요';
-
-  @override
-  String get iosPetPipErrorUnsupported => '이 기기는 화면 속 화면을 지원하지 않아요';
-
-  @override
-  String get iosPetPipErrorLocked => '화면이 잠겨 화면 속 화면이 중지되었어요';
-
-  @override
-  String get iosPetPipErrorAudio => '녹음, 통화 또는 다른 오디오가 재생되어 화면 속 화면이 중지되었어요';
-
-  @override
-  String get iosPetPipErrorPack => '이 펫의 리소스에 문제가 있어요. 다른 펫을 선택해 보세요.';
-
-  @override
-  String get iosPetPipErrorStart => '화면 속 화면을 열지 못했어요';
-
-  @override
-  String get iosPetPipErrorClosed => '화면 속 화면이 닫혔어요';
-
-  @override
-  String iosPetPipErrorOther(String code) {
-    return '화면 속 화면이 중지되었어요($code)';
-  }
-
-  @override
-  String get iosPetPipChoosePetHint => '펫 설정에서 선택해 주세요';
-
-  @override
-  String get iosPetPipReopen => '화면 속 화면 다시 준비';
 
   @override
   String get launchScreenTitle => '시작 화면';
@@ -26760,7 +26683,7 @@ class L10nKo extends L10n {
   String get riskPetOverlayTitle => '다른 앱 위에 표시할까요?';
 
   @override
-  String get riskPetOverlayBody => '시스템 설정에서 鹏宝 AI에 \'다른 앱 위에 표시\' 권한을 허용하면 다른 앱 위에도 펫이 나타나요.';
+  String get riskPetOverlayBody => '시스템 설정에서 鹏宝 AI에 \'다른 앱 위에 표시\' 권한을 허용하면 다른 앱 위에도 컴패니언이 나타나요.';
 
   @override
   String get riskPetOverlayAction => '설정 열기';
@@ -27032,9 +26955,6 @@ class L10nKo extends L10n {
   String get searchKwTheme => '화면 스타일,배색,색상,테마 색,강조 색,아이콘,appearance,theme';
 
   @override
-  String get searchKwPets => '펫,작은 고래,데스크톱 펫,플로팅,고래,pet,overlay';
-
-  @override
   String get searchKwPerformance => '절전,부드러움,버벅임,발열,경량,전체,성능,performance';
 
   @override
@@ -27068,7 +26988,7 @@ class L10nKo extends L10n {
   String get searchKwBackground => '백그라운드 유지,백그라운드,배터리 최적화,자동 시작,강제 종료,절전,background';
 
   @override
-  String get searchKwSystemAccess => '권한 목록,권한 허용,플로팅 창,접근성,백그라운드 팝업,마이크,파일 접근,알림 권한,제한된 설정,permissions';
+  String get searchKwSystemAccess => '권한 목록,권한 허용,접근성,백그라운드 팝업,마이크,파일 접근,알림 권한,제한된 설정,permissions';
 
   @override
   String get searchKwDiagnostics => '로그,문제 해결,진단 패키지,문제 신고,오류,diagnostics';
@@ -27183,27 +27103,6 @@ class L10nKo extends L10n {
 
   @override
   String get searchKwAppIcon => '앱 아이콘,런처 아이콘,아이콘,app icon';
-
-  @override
-  String get searchKwPetSize => '펫 크기,펫 사이즈,pet size';
-
-  @override
-  String get searchKwPetQuiet => '조용히,펫 조용히,pet quiet';
-
-  @override
-  String get searchKwPetOutside => '플로팅 창,데스크톱 펫,펫 플로팅,overlay';
-
-  @override
-  String get searchKwPetDisplayWhen => '펫 표시,표시 시점,pet display';
-
-  @override
-  String get searchKwPetFade => '흐려짐,페이드,투명,항상 선명,fade';
-
-  @override
-  String get searchKwPetOverlayShows => '플로팅 컴패니언,하우스 컴패니언,픽셀 펫,Live2D,overlay';
-
-  @override
-  String get searchKwPetOverlayFraming => '프레이밍,전신,상반신,framing';
 
   @override
   String get searchKwWorkshop => '워크숍,펫 다운로드,컴패니언 다운로드,펫 공유,게시,workshop';
@@ -27386,7 +27285,7 @@ class L10nKo extends L10n {
   String get searchNeedsSlimShown => '간편 모드에서 숨겨져 있어요';
 
   @override
-  String get searchKwSlimMode => '간편,간단히,숨기기,정리,기능 많음,컴패니언,하우스,태번,데스크톱 펫,펫,고래섬,커뮤니티,포럼,simple mode';
+  String get searchKwSlimMode => '간편,간단히,숨기기,정리,기능 많음,컴패니언,하우스,태번,고래섬,커뮤니티,포럼,simple mode';
 
   @override
   String get searchKwAgents => '에이전트,Agent,Claude,Codex,Antigravity,agy,외부 에이전트,에이전트 로그인,권한 모드,권한 건너뛰기';
@@ -29147,9 +29046,6 @@ class L10nKo extends L10n {
   }
 
   @override
-  String get slimPets => '데스크톱 펫';
-
-  @override
   String get slimWhaleIsland => '고래섬 카드';
 
   @override
@@ -29157,9 +29053,6 @@ class L10nKo extends L10n {
 
   @override
   String get slimTavernDetail => '캐릭터 카드를 불러와 이야기를 시작해요';
-
-  @override
-  String get slimPetsDetail => '채팅 화면에서 함께 작업하는 작은 펫';
 
   @override
   String get slimWhaleIslandDetail => '세상에 하나뿐인 나만의 3D 작은 섬';
@@ -36406,12 +36299,6 @@ class L10nKo extends L10n {
   String get viewTipLauncher => '앱 아이콘을 길게 누르면 바로 음성으로 질문하거나 새 채팅을 시작할 수 있어요';
 
   @override
-  String get viewTipPetBubble => '펫이 말풍선을 띄웠을 때 탭하면 기다리고 있는 채팅으로 바로 이동해요';
-
-  @override
-  String get viewTipPetPlay => '펫을 세 번 연달아 탭하면 간지럼을 태우고, 길게 누르면 다른 펫으로 바꿀 수 있어요';
-
-  @override
   String get viewTipActivityStrip => '생성 중에 상태 표시줄을 탭하면 이번 턴의 전체 진행 기록을 볼 수 있어요';
 
   @override
@@ -39313,7 +39200,7 @@ class L10nKo extends L10n {
   String get workshopPublishFromFile => '파일에서 선택';
 
   @override
-  String get workshopPublishFromFileHint => '테마, 펫, 컴패니언 ZIP 파일 (미리 가져오지 않아도 돼요)';
+  String get workshopPublishFromFileHint => '테마 또는 컴패니언 ZIP, 먼저 가져올 필요 없어요';
 
   @override
   String get workshopPublishTitleEnHelper => '선택 입력, 비워 두면 중국어 이름이 사용돼요';
@@ -39595,7 +39482,7 @@ class L10nKo extends L10n {
   String get workshopPublishReviewPreviewNone => '미리보기 없음';
 
   @override
-  String get workshopPublishErrorPreviewPet => '이 펫의 프레임 크기가 512 px를 초과해 미리보기를 만들 수 없어요. 미리보기를 끄면 정상적으로 제출할 수 있어요.';
+  String get workshopPublishErrorPreviewPet => '이미지가 512 px를 초과해 커버로 쓸 수 없어요. 다른 이미지를 고르거나 제거하면 정상적으로 제출할 수 있어요.';
 
   @override
   String get workshopPublishErrorPreviewConflict =>

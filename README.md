@@ -95,10 +95,10 @@ The [prod branch](https://github.com/zstep/xyz-728/tree/prod) contains the corre
 
 <br>
 
-<h3 align="center">Themes and pets</h3>
+<h3 align="center">Themes and appearance</h3>
 
 <p align="center">
-  Six color accents, wallpaper tinting, four app icons, and three icon styles. Deepy and Whale girl code, flip, and nap alongside your runs, and can follow you onto the home screen.
+  Six color accents, wallpaper tinting, four app icons, and three icon styles.
 </p>
 
 <p align="center">
@@ -108,10 +108,6 @@ The [prod branch](https://github.com/zstep/xyz-728/tree/prod) contains the corre
   </picture>
 </p>
 
-<p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-deepy-typing-en-dark.gif"><img src="docs/assets/pet-deepy-typing-en-light.gif" width="144" alt="Deepy coding"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-deepy-happy-en-dark.gif"><img src="docs/assets/pet-deepy-happy-en-light.gif" width="144" alt="Deepy done"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-girl-typing-en-dark.gif"><img src="docs/assets/pet-girl-typing-en-light.gif" width="144" alt="Whale girl coding"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pet-girl-happy-en-dark.gif"><img src="docs/assets/pet-girl-happy-en-light.gif" width="144" alt="Whale girl done"></picture>
-  <br><sub>Animations: <a href="https://github.com/wp3171216237">淡定吃糖</a></sub>
-</p>
 
 <br>
 
@@ -161,7 +157,7 @@ bash tooling/build-apk.sh -f arm64 --no-companion
 
 - **Is this official? Does it cost money?** No. DSH Go is a free, open-source community client built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Model requests go straight to whatever provider you configure and follow that provider's pricing.
 - **Do I have to install the local engine?** No. You can connect to a computer over SSH, DSH Remote, or the Windows / macOS / Linux Desktop LAN gateway — even if DSH is not installed on that machine.
-- **Can I hide modules I do not use?** Yes. Go to **Settings › Interface › Simple mode** to hide Companion Room, Tavern, Pets, Whale Island, or Community without deleting any data.
+- **Can I hide modules I do not use?** Yes. Go to **Settings › Interface › Simple mode** to hide Companion Room, Tavern, Whale Island, or Community without deleting any data.
 - **What about privacy and stats?** Model traffic only goes to your configured provider. Anonymous aggregate stats can be turned off anytime under **Settings › Privacy and sharing** (always off on HarmonyOS) and never include prompts, chats, keys, or files. More in [Troubleshooting & FAQ](docs/guide/en/11-faq.md).
 
 </details>

@@ -860,5 +860,7 @@
   "companionBindSessionDone": "Ya volviste a esa conversación.",
   "companionBindSessionUnsupported": "El motor de este host es demasiado antiguo para vincular una sesión existente. Actualiza el host primero.",
   "companionBindSessionInUse": "Esa conversación ya está vinculada a otro compañero.",
-  "companionBindSessionFailed": "No se pudo vincular. Inténtalo de nuevo más tarde."
+  "companionBindSessionFailed": "No se pudo vincular. Inténtalo de nuevo más tarde.",
+  "companionOverlayTitle": "Mostrarla sobre otras apps",
+  "companionOverlayHint": "Toca para jugar con ella; toca dos veces para abrir el chat. Se detiene con la pantalla apagada u oculta"
 }

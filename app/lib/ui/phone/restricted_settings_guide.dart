@@ -49,7 +49,7 @@ enum RomFamily {
 }
 
 /// Which switch the restricted setting greys out: phone control's accessibility
-/// service, or the floating pet's 「显示在其他应用上层」.
+/// service, or the floating companion's 「显示在其他应用上层」.
 enum RestrictedTarget {
   accessibility,
   overlay;

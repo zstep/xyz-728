@@ -122,13 +122,8 @@ Future<List<CompanionBindCandidate>> loadCompanionBindCandidates({
 
 /// Shows the companion session picker sheet and returns the selected candidate,
 /// or null if dismissed.
-Future<CompanionBindCandidate?> showCompanionSessionBindSheet(
-  BuildContext context, {
-  required String? sourceKey,
-}) => showAppSheet<CompanionBindCandidate>(
-  context,
-  builder: (_) => CompanionSessionBindSheet(sourceKey: sourceKey),
-);
+Future<CompanionBindCandidate?> showCompanionSessionBindSheet(BuildContext context, {required String? sourceKey}) =>
+    showAppSheet<CompanionBindCandidate>(context, builder: (_) => CompanionSessionBindSheet(sourceKey: sourceKey));
 
 class CompanionSessionBindSheet extends ConsumerStatefulWidget {
   const CompanionSessionBindSheet({super.key, required this.sourceKey});
@@ -252,10 +247,7 @@ class _CompanionSessionBindSheetState extends ConsumerState<CompanionSessionBind
           children: [
             const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: 12),
-            Text(
-              l10n.companionBindSessionLoading,
-              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-            ),
+            Text(l10n.companionBindSessionLoading, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
           ],
         ),
       );
@@ -321,10 +313,7 @@ class _CompanionSessionBindSheetState extends ConsumerState<CompanionSessionBind
             SheetTitleBar(l10n.companionBindSessionTitle),
             Padding(
               padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
-              child: Text(
-                l10n.companionBindSessionSheetHint,
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
+              child: Text(l10n.companionBindSessionSheetHint, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
             ),
             body,
           ],

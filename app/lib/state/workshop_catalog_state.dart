@@ -9,7 +9,7 @@ import '../workshop/workshop_repository.dart';
 import 'market_stats.dart';
 import 'workshop_dependencies.dart';
 
-enum WorkshopKindFilter { all, pet, companion, theme }
+enum WorkshopKindFilter { all, companion, theme }
 
 const _unchanged = Object();
 
@@ -47,11 +47,22 @@ String workshopCategoryLabelForL10n(L10n l10n, String category) => switch (categ
 };
 
 class WorkshopCatalogState {
-  WorkshopCatalogState({this.origin, this.snapshot, List<WorkshopItemState> items = const [],
-    this.loading = false, this.refreshing = false, this.localStateKnown = false,
-    this.refreshError, this.localError, this.cacheIssue,
-    this.kind = WorkshopKindFilter.all, this.category, this.tag,
-    this.sort = MarketSort.defaultOrder, this.query = ''}) : items = List.unmodifiable(items);
+  WorkshopCatalogState({
+    this.origin,
+    this.snapshot,
+    List<WorkshopItemState> items = const [],
+    this.loading = false,
+    this.refreshing = false,
+    this.localStateKnown = false,
+    this.refreshError,
+    this.localError,
+    this.cacheIssue,
+    this.kind = WorkshopKindFilter.all,
+    this.category,
+    this.tag,
+    this.sort = MarketSort.defaultOrder,
+    this.query = '',
+  }) : items = List.unmodifiable(items);
 
   final Uri? origin;
   final WorkshopCatalogSnapshot? snapshot;
@@ -76,10 +87,7 @@ class WorkshopCatalogState {
     final scoped = kind == WorkshopKindFilter.all
         ? items
         : items.where((item) => item.entry.metadata.kind == kind.name);
-    final present = <String>{
-      for (final item in scoped) ?item.entry.metadata.category,
-      ?category,
-    };
+    final present = <String>{for (final item in scoped) ?item.entry.metadata.category, ?category};
     if (present.isEmpty) return const [];
     final preferred = kind == WorkshopKindFilter.all
         ? _allCategoryOrder
@@ -125,6 +133,7 @@ class WorkshopCatalogState {
 
   bool _matches(WorkshopItemState item, {required String search, required String? activeTag}) {
     final metadata = item.entry.metadata;
+    if (metadata.kind == 'pet') return false;
     if (kind != WorkshopKindFilter.all && metadata.kind != kind.name) return false;
     if (category != null && metadata.category != category) return false;
     if (activeTag != null && activeTag.isNotEmpty && !metadata.tags.any((t) => t.toLowerCase() == activeTag)) {
@@ -148,10 +157,7 @@ class WorkshopCatalogState {
 
   /// Filters and sorts all catalog items (including >20 MiB large entries)
   /// using optional engagement stats and local optimistic overrides.
-  List<WorkshopItemState> filteredItems({
-    MarketStatsSnapshot? stats,
-    MarketEngagementState? engagement,
-  }) {
+  List<WorkshopItemState> filteredItems({MarketStatsSnapshot? stats, MarketEngagementState? engagement}) {
     final search = query.trim().toLowerCase();
     final activeTag = tag?.trim().toLowerCase();
     final matched = [
@@ -177,24 +183,37 @@ class WorkshopCatalogState {
 
   List<WorkshopItemState> get visibleItems => filteredItems();
 
-  WorkshopCatalogState copyWith({Uri? origin, WorkshopCatalogSnapshot? snapshot,
-    List<WorkshopItemState>? items, bool? loading, bool? refreshing, bool? localStateKnown,
-    Object? refreshError = _unchanged, Object? localError = _unchanged,
-    Object? cacheIssue = _unchanged, WorkshopKindFilter? kind,
-    Object? category = _unchanged, Object? tag = _unchanged,
-    MarketSort? sort, String? query}) => WorkshopCatalogState(
-      origin: origin ?? this.origin, snapshot: snapshot ?? this.snapshot, items: items ?? this.items,
-      loading: loading ?? this.loading, refreshing: refreshing ?? this.refreshing,
-      localStateKnown: localStateKnown ?? this.localStateKnown,
-      refreshError: identical(refreshError, _unchanged) ? this.refreshError : refreshError as String?,
-      localError: identical(localError, _unchanged) ? this.localError : localError as String?,
-      cacheIssue: identical(cacheIssue, _unchanged) ? this.cacheIssue : cacheIssue as String?,
-      kind: kind ?? this.kind,
-      category: identical(category, _unchanged) ? this.category : category as String?,
-      tag: identical(tag, _unchanged) ? this.tag : tag as String?,
-      sort: sort ?? this.sort,
-      query: query ?? this.query,
-    );
+  WorkshopCatalogState copyWith({
+    Uri? origin,
+    WorkshopCatalogSnapshot? snapshot,
+    List<WorkshopItemState>? items,
+    bool? loading,
+    bool? refreshing,
+    bool? localStateKnown,
+    Object? refreshError = _unchanged,
+    Object? localError = _unchanged,
+    Object? cacheIssue = _unchanged,
+    WorkshopKindFilter? kind,
+    Object? category = _unchanged,
+    Object? tag = _unchanged,
+    MarketSort? sort,
+    String? query,
+  }) => WorkshopCatalogState(
+    origin: origin ?? this.origin,
+    snapshot: snapshot ?? this.snapshot,
+    items: items ?? this.items,
+    loading: loading ?? this.loading,
+    refreshing: refreshing ?? this.refreshing,
+    localStateKnown: localStateKnown ?? this.localStateKnown,
+    refreshError: identical(refreshError, _unchanged) ? this.refreshError : refreshError as String?,
+    localError: identical(localError, _unchanged) ? this.localError : localError as String?,
+    cacheIssue: identical(cacheIssue, _unchanged) ? this.cacheIssue : cacheIssue as String?,
+    kind: kind ?? this.kind,
+    category: identical(category, _unchanged) ? this.category : category as String?,
+    tag: identical(tag, _unchanged) ? this.tag : tag as String?,
+    sort: sort ?? this.sort,
+    query: query ?? this.query,
+  );
 }
 
 final workshopCatalogProvider = NotifierProvider<WorkshopCatalogController, WorkshopCatalogState>(
@@ -212,8 +231,7 @@ final workshopVisibleItemsProvider = Provider<List<WorkshopItemState>>((ref) {
 /// Details and the filtered browser share the repository's one item projection.
 /// Read [workshopCatalogProvider] as well to distinguish unknown local state.
 final workshopItemProvider = Provider.family<WorkshopItemState?, String>((ref, identity) {
-  return ref.watch(workshopCatalogProvider).items
-    .where((item) => item.entry.metadata.identity == identity).firstOrNull;
+  return ref.watch(workshopCatalogProvider).items.where((item) => item.entry.metadata.identity == identity).firstOrNull;
 });
 
 class WorkshopCatalogController extends Notifier<WorkshopCatalogState> {
@@ -244,9 +262,11 @@ class WorkshopCatalogController extends Notifier<WorkshopCatalogState> {
     _localRefresh = null;
     _ready = Future<void>.microtask(() => _load(generation, cachedFirst: true));
     _refreshing = _ready;
-    unawaited(_ready.whenComplete(() {
-      if (_current(generation)) _refreshing = null;
-    }));
+    unawaited(
+      _ready.whenComplete(() {
+        if (_current(generation)) _refreshing = null;
+      }),
+    );
     return WorkshopCatalogState(loading: true, refreshing: true);
   }
 
@@ -262,7 +282,8 @@ class WorkshopCatalogController extends Notifier<WorkshopCatalogState> {
     var nextCategory = state.category;
     if (nextCategory != null && kind != WorkshopKindFilter.all) {
       final allowed = workshopCategoryValid(kind.name, nextCategory);
-      final hasMatch = state.items.isEmpty ||
+      final hasMatch =
+          state.items.isEmpty ||
           state.items.any((i) => i.entry.metadata.kind == kind.name && i.entry.metadata.category == nextCategory);
       if (!allowed || !hasMatch) {
         nextCategory = null;
@@ -358,22 +379,44 @@ class WorkshopCatalogController extends Notifier<WorkshopCatalogState> {
     }
   }
 
-  Future<void> _accept(int generation, Uri origin, WorkshopCatalogSnapshot snapshot,
-    Future<WorkshopRepository> repositoryFuture, String appVersion) async {
+  Future<void> _accept(
+    int generation,
+    Uri origin,
+    WorkshopCatalogSnapshot snapshot,
+    Future<WorkshopRepository> repositoryFuture,
+    String appVersion,
+  ) async {
     // A receipt read can be queued behind a current installer. Publish the
     // catalog immediately and label its local status unknown until projected.
-    final publicItems = [for (final entry in snapshot.catalog.entries)
-      WorkshopItemState(entry: entry, unavailable: snapshot.catalog.unavailable(entry, appVersion))];
-    state = state.copyWith(origin: origin, snapshot: snapshot, items: publicItems, loading: false,
-      localStateKnown: false, localError: null,
-      refreshError: snapshot.refreshError?.code, cacheIssue: snapshot.cacheIssue);
+    // Pixel pets are no longer part of the app's Workshop.
+    final entries = [
+      for (final entry in snapshot.catalog.entries)
+        if (entry.metadata.kind != 'pet') entry,
+    ];
+    final publicItems = [
+      for (final entry in entries)
+        WorkshopItemState(entry: entry, unavailable: snapshot.catalog.unavailable(entry, appVersion)),
+    ];
+    state = state.copyWith(
+      origin: origin,
+      snapshot: snapshot,
+      items: publicItems,
+      loading: false,
+      localStateKnown: false,
+      localError: null,
+      refreshError: snapshot.refreshError?.code,
+      cacheIssue: snapshot.cacheIssue,
+    );
     List<WorkshopItemState> items;
     String? localError;
     try {
       final repository = await repositoryFuture;
       if (!_current(generation)) return;
       if (repository.client.origin != origin) workshopInvalid('workshop_untrusted_origin');
-      items = await repository.states(snapshot.catalog);
+      items = [
+        for (final item in await repository.states(snapshot.catalog))
+          if (item.entry.metadata.kind != 'pet') item,
+      ];
     } on Object catch (error) {
       localError = workshopLocalError(error).code;
       // Public availability is still useful. Null installed here means
@@ -381,9 +424,16 @@ class WorkshopCatalogController extends Notifier<WorkshopCatalogState> {
       items = publicItems;
     }
     if (!_current(generation)) return;
-    state = state.copyWith(origin: origin, snapshot: snapshot, items: items, loading: false,
-      localStateKnown: localError == null, localError: localError,
-      refreshError: snapshot.refreshError?.code, cacheIssue: snapshot.cacheIssue);
+    state = state.copyWith(
+      origin: origin,
+      snapshot: snapshot,
+      items: items,
+      loading: false,
+      localStateKnown: localError == null,
+      localError: localError,
+      refreshError: snapshot.refreshError?.code,
+      cacheIssue: snapshot.cacheIssue,
+    );
   }
 
   /// Re-read receipts after a mutation without starting another HTTP refresh.
@@ -407,7 +457,10 @@ class WorkshopCatalogController extends Notifier<WorkshopCatalogState> {
       final repository = await _repository;
       if (!_current(generation)) return;
       if (repository.client.origin != state.origin) workshopInvalid('workshop_untrusted_origin');
-      final items = await repository.states(snapshot.catalog);
+      final items = [
+        for (final item in await repository.states(snapshot.catalog))
+          if (item.entry.metadata.kind != 'pet') item,
+      ];
       if (_current(generation) && identical(state.snapshot, snapshot)) {
         state = state.copyWith(items: items, localStateKnown: true, localError: null);
       }

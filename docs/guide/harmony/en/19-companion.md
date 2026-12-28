@@ -1,6 +1,6 @@
 # Companion room, Porch and Whale Island
 
-The Companion room is a dedicated full page with an animated Live2D character, separate from the status pet (see [Pets and Workshop](06-pets.md)).
+The Companion room is a dedicated full page with an animated Live2D character.
 
 ## Opening the room and the five tabs
 

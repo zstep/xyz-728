@@ -1,9 +1,8 @@
 // 精简模式 (lib/state/slim_mode_state.dart): what is put away stays put away
-// across launches, leaves 模式 and the tips, takes the pet out of the chat,
+// across launches, leaves 模式 and the tips,
 // stops 她一直在 with her room, and comes back from 设置 › 界面.
 
 import 'package:dsh_app/companion/companion_residency.dart';
-import 'package:dsh_app/pets/pet_signals.dart';
 import 'package:dsh_app/state/app_mode_state.dart';
 import 'package:dsh_app/state/slim_mode_state.dart';
 import 'package:dsh_app/tavern/tavern_preview.dart';
@@ -77,10 +76,10 @@ void main() {
       expect(prefs.getStringList(SlimModeController.key), ['tavern', 'community']);
 
       SharedPreferences.setMockInitialValues({
-        SlimModeController.key: ['tavern', 'gone', 'pets'],
+        SlimModeController.key: ['tavern', 'gone'],
       });
       final next = (await _loaded()).read(slimModeProvider);
-      expect(next.hidden, {SlimFeature.tavern, SlimFeature.pets});
+      expect(next.hidden, {SlimFeature.tavern});
       expect(next.modes, [AppMode.work, AppMode.companion]);
     });
 
@@ -88,9 +87,9 @@ void main() {
       final container = await _loaded();
       final notifier = container.read(slimModeProvider.notifier);
       await notifier.show(SlimFeature.companion, false);
-      await notifier.show(SlimFeature.pets, false);
+      await notifier.show(SlimFeature.tavern, false);
       await notifier.show(SlimFeature.companion, true);
-      expect(container.read(slimModeProvider).hidden, {SlimFeature.pets});
+      expect(container.read(slimModeProvider).hidden, {SlimFeature.tavern});
     });
   });
 
@@ -112,20 +111,14 @@ void main() {
     }
   });
 
-  test('the pet leaves the chat', () async {
-    final container = await _loaded();
-    await container.read(slimModeProvider.notifier).show(SlimFeature.pets, false);
-    expect(container.read(currentPetPackProvider), isNull);
-  });
-
   test('no tips about what is put away', () {
     final all = defaultTips();
-    final slim = defaultTips(hidden: {SlimFeature.pets, SlimFeature.companion});
-    for (final tip in [appL10n.viewTipPetBubble, appL10n.viewTipPetPlay, appL10n.viewTipCompanion]) {
+    final slim = defaultTips(hidden: {SlimFeature.companion});
+    for (final tip in [appL10n.viewTipCompanion]) {
       expect(all, contains(tip));
       expect(slim, isNot(contains(tip)));
     }
-    expect(all.length - slim.length, 3);
+    expect(all.length - slim.length, 1);
   });
 
   group('模式', () {

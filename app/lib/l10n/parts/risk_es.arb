@@ -11,7 +11,7 @@
   "riskAllowForRoomBody": "{name} ejecutará comandos y ediciones en esta sala sin preguntar. Puedes cambiarlo cuando quieras en los permisos de miembros.",
   "riskAllowForRoomAction": "Permitir a {name}",
   "riskPetOverlayTitle": "¿Mostrar sobre otras apps?",
-  "riskPetOverlayBody": "Activa «Mostrar sobre otras apps» para 鹏宝 AI en los ajustes del sistema para que tu mascota aparezca sobre otras apps.",
+  "riskPetOverlayBody": "Activa «Mostrar sobre otras apps» para 鹏宝 AI en los ajustes del sistema para que tu compañera aparezca sobre otras apps.",
   "riskPetOverlayAction": "Abrir ajustes",
   "askAiTooltip": "Preguntar a la IA",
   "askAiHelpTitle": "Ayuda",

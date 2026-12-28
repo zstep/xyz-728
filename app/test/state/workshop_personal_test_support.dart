@@ -2,19 +2,26 @@ import 'package:dsh_app/state/workshop_account_state.dart';
 import 'package:dsh_app/workshop/workshop_client.dart';
 import 'package:dsh_app/workshop/workshop_models.dart';
 
-import '../workshop/support.dart' show workshopEntryJson, workshopSubmissionJson;
+import '../workshop/support.dart' show workshopEntryJson, workshopMeta, workshopSubmissionJson;
 import 'workshop_auth_test_support.dart';
 
 const personalFirstId = '00000000000000000000000000000001';
 const personalSecondId = '00000000000000000000000000000002';
 const personalThirdId = '00000000000000000000000000000003';
 
-WorkshopSubmission personalRow({String id = personalFirstId,
-  WorkshopSubmissionStatus status = WorkshopSubmissionStatus.pending, int userId = 42,
-  String? account}) => WorkshopSubmission.fromJson({
-    ...workshopSubmissionJson(id: id, status: status.name),
-    'owner': {'accountOrigin': account ?? authAccount.toString(), 'accountId': userId, 'username': 'test-user'},
-  });
+WorkshopSubmission personalRow({
+  String id = personalFirstId,
+  WorkshopSubmissionStatus status = WorkshopSubmissionStatus.pending,
+  int userId = 42,
+  String? account,
+}) => WorkshopSubmission.fromJson({
+  ...workshopSubmissionJson(
+    id: id,
+    status: status.name,
+    metadata: workshopMeta(kind: 'theme'),
+  ),
+  'owner': {'accountOrigin': account ?? authAccount.toString(), 'accountId': userId, 'username': 'test-user'},
+});
 
 WorkshopEntry personalEntry() => WorkshopEntry.fromJson(workshopEntryJson());
 
@@ -32,8 +39,12 @@ class PersonalClient extends AuthClient {
   final reports = <({String kind, String id, String version, String reason})>[];
 
   @override
-  Future<WorkshopSubmissionPage> submissions({required WorkshopCredential credential, int limit = 20,
-    String? cursor, WorkshopSubmissionStatus? status}) async {
+  Future<WorkshopSubmissionPage> submissions({
+    required WorkshopCredential credential,
+    int limit = 20,
+    String? cursor,
+    WorkshopSubmissionStatus? status,
+  }) async {
     pages.add((cursor: cursor, status: status, limit: limit));
     return readPage == null ? const WorkshopSubmissionPage([], null) : await readPage!(cursor, status);
   }
@@ -47,13 +58,19 @@ class PersonalClient extends AuthClient {
   @override
   Future<WorkshopSubmission> withdraw(String id, String reason, {required WorkshopCredential credential}) async {
     withdrawals.add((id: id, reason: reason));
-    return withdrawSubmission == null ? personalRow(id: id, status: WorkshopSubmissionStatus.withdrawn)
-      : await withdrawSubmission!(id, reason);
+    return withdrawSubmission == null
+        ? personalRow(id: id, status: WorkshopSubmissionStatus.withdrawn)
+        : await withdrawSubmission!(id, reason);
   }
 
   @override
-  Future<String> report({required String kind, required String id, required String version,
-    required String reason, required WorkshopCredential credential}) async {
+  Future<String> report({
+    required String kind,
+    required String id,
+    required String version,
+    required String reason,
+    required WorkshopCredential credential,
+  }) async {
     reports.add((kind: kind, id: id, version: version, reason: reason));
     return sendReport == null ? personalThirdId : await sendReport!(kind, id, version, reason);
   }

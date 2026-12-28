@@ -40,9 +40,8 @@ int? _compose(int a, int b) {
 }
 
 /// Canonically compose text with the bundled Unicode 15 tables.
-String unicodeNfc(String text) => text.codeUnits.every((unit) => unit <= 0x7f)
-    ? text
-    : String.fromCharCodes(_nfcRunes(text));
+String unicodeNfc(String text) =>
+    text.codeUnits.every((unit) => unit <= 0x7f) ? text : String.fromCharCodes(_nfcRunes(text));
 
 List<int> _nfcRunes(String text) {
   final decomposed = <int>[];

@@ -1773,9 +1773,6 @@ class L10nEn extends L10n {
   String get activityTipAllFeatures => 'Use the hub button for all tools';
 
   @override
-  String get activityTipPetDrag => 'Drag the pet, or hold to swap it';
-
-  @override
   String get activityTipCompanionPat => 'Pat your companion (zero tokens)';
 
   @override
@@ -1788,22 +1785,10 @@ class L10nEn extends L10n {
   String get activityTipSchedules => 'Use Schedules for recurring runs';
 
   @override
-  String get activityTipAndroidFloatPet => 'Float a pet over apps for alerts';
-
-  @override
-  String get activityTipAndroidSnapAsk => 'Hold floating pet to snap & ask';
-
-  @override
-  String get activityTipAndroidPetJump => 'Double-tap floating pet to reply';
-
-  @override
   String get activityTipAndroidPhoneControl => 'Phone Control lets AI tap for you';
 
   @override
   String get activityTipIosLiveActivity => 'Track runs on Dynamic Island';
-
-  @override
-  String get activityTipIosPetPip => 'Use Pet PiP when switching apps';
 
   @override
   String get activityTipIosLinux => 'Add Alpine Linux in Local Engine';
@@ -5549,13 +5534,13 @@ class L10nEn extends L10n {
 
   @override
   String get botsPetOverlayCompanionHint =>
-      'Tap to play with her, tap twice to open the chat. Uses more battery than the pixel pet. It stops when the screen is off or the window is hidden';
+      'Tap to play with her, tap twice to open the chat. It stops when the screen is off or the window is hidden';
 
   @override
   String get botsPetOverlayLoading => 'Bringing your companion out…';
 
   @override
-  String get botsPetOverlayFallback => 'Your companion couldn\'t come out. The pixel pet is filling in';
+  String get botsPetOverlayFallback => 'Your companion couldn\'t come out. Tap Retry to try again';
 
   @override
   String get botsPetOverlayFraming => 'Framing';
@@ -11194,6 +11179,13 @@ class L10nEn extends L10n {
 
   @override
   String get companionBindSessionFailed => 'Couldn’t bind that chat. Try again later.';
+
+  @override
+  String get companionOverlayTitle => 'Show her over other apps';
+
+  @override
+  String get companionOverlayHint =>
+      'Tap to play with her, tap twice to open the chat. Stops when the screen is off or hidden';
 
   @override
   String companionHiveLineDecide(String room, String question) {
@@ -17961,75 +17953,6 @@ class L10nEn extends L10n {
   String iosPhoneLinkErrorOther(String code) {
     return 'Didn\'t finish ($code).';
   }
-
-  @override
-  String get iosPetPipTitle => 'Pet picture-in-picture';
-
-  @override
-  String get iosPetPipHint =>
-      'Optional pet window to help keep the app alive in the background. Phone control uses system continued tasks and doesn\'t require PiP or a pet.';
-
-  @override
-  String get iosPetPipRequired => 'Optional, off by default';
-
-  @override
-  String get iosPetPipReady => 'Ready; it appears when a phone task starts';
-
-  @override
-  String get iosPetPipKeepingAlive => 'Keeping the app running in the background';
-
-  @override
-  String get iosPetPipAlways => 'Keep it after tasks end';
-
-  @override
-  String get iosPetPipStart => 'Start picture-in-picture';
-
-  @override
-  String get iosPetPipStartHint => 'If picture-in-picture didn\'t appear on its own, open it here';
-
-  @override
-  String get iosPetPipPaused => 'The phone task was paused from picture-in-picture';
-
-  @override
-  String get iosPetPipReview => 'Resume or stop';
-
-  @override
-  String get iosPetPipResume => 'Resume';
-
-  @override
-  String get iosPetPipChoosePet => 'Choose';
-
-  @override
-  String get iosPetPipErrorNoPet => 'Choose a pet first';
-
-  @override
-  String get iosPetPipErrorUnsupported => 'This phone doesn\'t support picture-in-picture';
-
-  @override
-  String get iosPetPipErrorLocked => 'Picture-in-picture stopped when the phone locked';
-
-  @override
-  String get iosPetPipErrorAudio => 'Picture-in-picture stopped while recording, a call or other audio took over';
-
-  @override
-  String get iosPetPipErrorPack => 'This pet\'s artwork has a problem. Try another one.';
-
-  @override
-  String get iosPetPipErrorStart => 'Picture-in-picture couldn\'t open';
-
-  @override
-  String get iosPetPipErrorClosed => 'Picture-in-picture was closed';
-
-  @override
-  String iosPetPipErrorOther(String code) {
-    return 'Picture-in-picture stopped ($code)';
-  }
-
-  @override
-  String get iosPetPipChoosePetHint => 'Pick one in pet settings';
-
-  @override
-  String get iosPetPipReopen => 'Get picture-in-picture ready again';
 
   @override
   String get launchScreenTitle => 'Launch screen';
@@ -27892,7 +27815,7 @@ class L10nEn extends L10n {
 
   @override
   String get riskPetOverlayBody =>
-      'Allow “Display over other apps” for 鹏宝 AI in settings so your pet can appear over other apps.';
+      'Allow “Display over other apps” for 鹏宝 AI in settings so your companion can appear over other apps.';
 
   @override
   String get riskPetOverlayAction => 'Open settings';
@@ -28174,9 +28097,6 @@ class L10nEn extends L10n {
   String get searchKwTheme => 'appearance,colors,colours,accent,icons';
 
   @override
-  String get searchKwPets => 'pet,pets,companion,whale,overlay';
-
-  @override
   String get searchKwPerformance => 'battery,smooth,lag,lite,full,speed';
 
   @override
@@ -28211,7 +28131,7 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwSystemAccess =>
-      'permissions,grant,overlay,display over other apps,accessibility,background pop-ups,microphone,file access,notification permission,restricted settings';
+      'permissions,grant,accessibility,background pop-ups,microphone,file access,notification permission,restricted settings';
 
   @override
   String get searchKwDiagnostics => 'logs,troubleshoot,report,bug,errors';
@@ -28326,27 +28246,6 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwAppIcon => 'launcher icon,icon';
-
-  @override
-  String get searchKwPetSize => 'pet size';
-
-  @override
-  String get searchKwPetQuiet => 'quiet,pet quiet';
-
-  @override
-  String get searchKwPetOutside => 'overlay,floating pet,outside app';
-
-  @override
-  String get searchKwPetDisplayWhen => 'pet display,when to show';
-
-  @override
-  String get searchKwPetFade => 'fade,dim,transparent,always visible';
-
-  @override
-  String get searchKwPetOverlayShows => 'floating companion,room companion,pixel pet,live2d';
-
-  @override
-  String get searchKwPetOverlayFraming => 'framing,full body,half body';
 
   @override
   String get searchKwWorkshop => 'workshop,download pets,download companions,share pets,submit';
@@ -28531,7 +28430,7 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwSlimMode =>
-      'simple,simplify,hide,declutter,too many features,bloat,companion,room,tavern,pet,whale island,community,forum';
+      'simple,simplify,hide,declutter,too many features,bloat,companion,room,tavern,whale island,community,forum';
 
   @override
   String get searchKwAgents => 'agents,Claude,Codex,Antigravity,agy,external agent,agent sign-in,permission mode';
@@ -30430,9 +30329,6 @@ class L10nEn extends L10n {
   }
 
   @override
-  String get slimPets => 'Pet';
-
-  @override
   String get slimWhaleIsland => 'Whale Island card';
 
   @override
@@ -30440,9 +30336,6 @@ class L10nEn extends L10n {
 
   @override
   String get slimTavernDetail => 'Import a character card and start a story';
-
-  @override
-  String get slimPetsDetail => 'The little pet keeping you company in chats';
 
   @override
   String get slimWhaleIslandDetail => 'A one-of-a-kind 3D island, just yours';
@@ -37995,12 +37888,6 @@ class L10nEn extends L10n {
   String get viewTipLauncher => 'Long-press the app icon to ask by voice or start a new chat';
 
   @override
-  String get viewTipPetBubble => 'When the pet pops a bubble, tap it to jump to the chat that\'s waiting';
-
-  @override
-  String get viewTipPetPlay => 'Tap the pet three times to tickle it; long-press to swap it';
-
-  @override
   String get viewTipActivityStrip => 'While it works, tap the status strip to see this turn\'s full trace';
 
   @override
@@ -41032,7 +40919,7 @@ class L10nEn extends L10n {
   String get workshopPublishFromFile => 'Choose a file';
 
   @override
-  String get workshopPublishFromFileHint => 'A theme, pet, or companion ZIP; no need to import it first';
+  String get workshopPublishFromFileHint => 'A theme or companion ZIP, without importing it first';
 
   @override
   String get workshopPublishTitleEnHelper => 'Optional; the Chinese name is used if empty';
@@ -41320,7 +41207,7 @@ class L10nEn extends L10n {
 
   @override
   String get workshopPublishErrorPreviewPet =>
-      'This pet\'s frame is larger than 512 px, so it can\'t have a preview. Turn the preview off to submit as usual.';
+      'This image is larger than 512 px, so it can\'t be a cover. Pick another one or remove it to submit as usual.';
 
   @override
   String get workshopPublishErrorPreviewConflict =>

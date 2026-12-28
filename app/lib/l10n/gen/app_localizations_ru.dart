@@ -1852,9 +1852,6 @@ class L10nRu extends L10n {
   String get activityTipAllFeatures => 'Круглая кнопка внизу списка открывает все функции';
 
   @override
-  String get activityTipPetDrag => 'Питомца можно перетаскивать, а удержание меняет его';
-
-  @override
   String get activityTipCompanionPat => 'Погладьте компаньона в Комнате (0 токенов)';
 
   @override
@@ -1867,22 +1864,10 @@ class L10nRu extends L10n {
   String get activityTipSchedules => 'Расписания позволяют запускать задачи по таймеру';
 
   @override
-  String get activityTipAndroidFloatPet => 'Плавающий питомец уведомит даже поверх других приложений';
-
-  @override
-  String get activityTipAndroidSnapAsk => 'Удерживайте плавающего питомца для скриншота и вопроса';
-
-  @override
-  String get activityTipAndroidPetJump => 'Двойной тап по питомцу вернёт в ждущий чат';
-
-  @override
   String get activityTipAndroidPhoneControl => 'Управление телефоном позволяет ИИ нажимать за вас';
 
   @override
   String get activityTipIosLiveActivity => 'Живая активность показывает ход на Dynamic Island';
-
-  @override
-  String get activityTipIosPetPip => 'Режим «Картинка в картинке» покажет статус в фоне';
 
   @override
   String get activityTipIosLinux => 'В локальный движок можно добавить Alpine Linux';
@@ -5830,13 +5815,13 @@ class L10nRu extends L10n {
 
   @override
   String get botsPetOverlayCompanionHint =>
-      'Нажмите, чтобы взаимодействовать, дважды — чтобы открыть чат. Расходует больше заряда, чем пиксельный питомец; приостанавливается при выключении экрана или скрытии окна';
+      'Нажмите, чтобы взаимодействовать, дважды — чтобы открыть чат; при выключении экрана или скрытии окна останавливается';
 
   @override
   String get botsPetOverlayLoading => 'Приглашаем компаньона…';
 
   @override
-  String get botsPetOverlayFallback => 'Компаньон не смог появиться — пока его заменяет пиксельный питомец';
+  String get botsPetOverlayFallback => 'Компаньон не смог появиться. Нажмите «Повторить», чтобы попробовать снова';
 
   @override
   String get botsPetOverlayFraming => 'Ракурс';
@@ -11680,6 +11665,13 @@ class L10nRu extends L10n {
 
   @override
   String get companionBindSessionFailed => 'Не удалось привязать чат. Попробуй позже.';
+
+  @override
+  String get companionOverlayTitle => 'Показывать поверх других приложений';
+
+  @override
+  String get companionOverlayHint =>
+      'Нажмите, чтобы поиграть, дважды — открыть чат. Останавливается при выключенном экране или скрытии';
 
   @override
   String companionHiveLineDecide(String room, String question) {
@@ -18729,75 +18721,6 @@ class L10nRu extends L10n {
   String iosPhoneLinkErrorOther(String code) {
     return 'Не удалось завершить ($code).';
   }
-
-  @override
-  String get iosPetPipTitle => 'Питомец «Картинка в картинке»';
-
-  @override
-  String get iosPetPipHint =>
-      'Необязательное мини-окно питомца, помогающее приложению оставаться активным в фоне. Управление телефоном использует системные длительные задачи и не требует «Картинки в картинке» или выбора питомца.';
-
-  @override
-  String get iosPetPipRequired => 'Необязательно, выключено по умолчанию';
-
-  @override
-  String get iosPetPipReady => 'Готово — появится при запуске задачи на телефоне';
-
-  @override
-  String get iosPetPipKeepingAlive => 'Поддерживает работу приложения в фоне';
-
-  @override
-  String get iosPetPipAlways => 'Оставлять после завершения задач';
-
-  @override
-  String get iosPetPipStart => 'Запустить «Картинку в картинке»';
-
-  @override
-  String get iosPetPipStartHint => 'Если окно не появилось само, откройте его здесь';
-
-  @override
-  String get iosPetPipPaused => 'Задача на телефоне поставлена на паузу из окна «Картинка в картинке»';
-
-  @override
-  String get iosPetPipReview => 'Продолжить или остановить';
-
-  @override
-  String get iosPetPipResume => 'Продолжить';
-
-  @override
-  String get iosPetPipChoosePet => 'Выбрать питомца';
-
-  @override
-  String get iosPetPipErrorNoPet => 'Сначала выберите питомца';
-
-  @override
-  String get iosPetPipErrorUnsupported => 'Этот телефон не поддерживает «Картинку в картинке»';
-
-  @override
-  String get iosPetPipErrorLocked => '«Картинка в картинке» остановилась при блокировке экрана';
-
-  @override
-  String get iosPetPipErrorAudio => '«Картинка в картинке» остановилась из-за записи, звонка или другого звука';
-
-  @override
-  String get iosPetPipErrorPack => 'Проблема с ресурсами этого питомца — попробуйте выбрать другого';
-
-  @override
-  String get iosPetPipErrorStart => 'Не удалось открыть «Картинку в картинке»';
-
-  @override
-  String get iosPetPipErrorClosed => 'Окно «Картинка в картинке» было закрыто';
-
-  @override
-  String iosPetPipErrorOther(String code) {
-    return '«Картинка в картинке» остановлена ($code)';
-  }
-
-  @override
-  String get iosPetPipChoosePetHint => 'Выберите в настройках питомца';
-
-  @override
-  String get iosPetPipReopen => 'Снова подготовить «Картинку в картинке»';
 
   @override
   String get launchScreenTitle => 'Экран запуска';
@@ -29053,7 +28976,7 @@ class L10nRu extends L10n {
 
   @override
   String get riskPetOverlayBody =>
-      'Включите «Поверх других приложений» для 鹏宝 AI в настройках, чтобы питомец мог отображаться в любых приложениях.';
+      'Включите «Поверх других приложений» для 鹏宝 AI в настройках, чтобы компаньонка могла отображаться в любых приложениях.';
 
   @override
   String get riskPetOverlayAction => 'Открыть настройки';
@@ -29334,9 +29257,6 @@ class L10nRu extends L10n {
   String get searchKwTheme => 'оформление,цвета,палитра,акцент,иконки,тема';
 
   @override
-  String get searchKwPets => 'питомец,питомцы,компаньон,кит,поверх окон';
-
-  @override
   String get searchKwPerformance => 'батарея,плавность,тормоза,лёгкий,полный,скорость,производительность';
 
   @override
@@ -29371,7 +29291,7 @@ class L10nRu extends L10n {
 
   @override
   String get searchKwSystemAccess =>
-      'разрешения,доступ,поверх окон,спецвозможности,всплывающие окна,микрофон,файлы,уведомления,ограниченные настройки';
+      'разрешения,доступ,спецвозможности,всплывающие окна,микрофон,файлы,уведомления,ограниченные настройки';
 
   @override
   String get searchKwDiagnostics => 'логи,журналы,диагностика,отчёт,ошибки,проблемы';
@@ -29487,27 +29407,6 @@ class L10nRu extends L10n {
 
   @override
   String get searchKwAppIcon => 'иконка приложения,значок';
-
-  @override
-  String get searchKwPetSize => 'размер питомца';
-
-  @override
-  String get searchKwPetQuiet => 'тихий,без облачков,питомец';
-
-  @override
-  String get searchKwPetOutside => 'поверх окон,плавающий питомец,вне приложения';
-
-  @override
-  String get searchKwPetDisplayWhen => 'показ питомца,когда показывать';
-
-  @override
-  String get searchKwPetFade => 'приглушать,прозрачность,затухание,всегда ярко';
-
-  @override
-  String get searchKwPetOverlayShows => 'плавающий компаньон,компаньон из комнаты,пиксельный питомец,Live2D';
-
-  @override
-  String get searchKwPetOverlayFraming => 'ракурс,в полный рост,по пояс';
 
   @override
   String get searchKwWorkshop => 'мастерская,скачать питомцев,скачать компаньонов,поделиться,публикация';
@@ -29692,7 +29591,7 @@ class L10nRu extends L10n {
 
   @override
   String get searchKwSlimMode =>
-      'простой,упростить,скрыть,лишнее,компаньон,комната,таверна,питомец,остров китов,сообщество,форум';
+      'простой,упростить,скрыть,лишнее,компаньон,комната,таверна,остров китов,сообщество,форум';
 
   @override
   String get searchKwAgents => 'агенты,Claude,Codex,Antigravity,agy,внешний агент,вход агента,режим доступа';
@@ -31697,9 +31596,6 @@ class L10nRu extends L10n {
   }
 
   @override
-  String get slimPets => 'Питомец';
-
-  @override
   String get slimWhaleIsland => 'Карточка Острова Китов';
 
   @override
@@ -31707,9 +31603,6 @@ class L10nRu extends L10n {
 
   @override
   String get slimTavernDetail => 'Импортируйте карточку персонажа и начните историю';
-
-  @override
-  String get slimPetsDetail => 'Маленький питомец, который составляет компанию в чатах';
 
   @override
   String get slimWhaleIslandDetail => 'Уникальный 3D-остров, принадлежащий только тебе';
@@ -39603,13 +39496,6 @@ class L10nRu extends L10n {
       'Удерживайте иконку приложения, чтобы сразу задать вопрос голосом или открыть новый чат';
 
   @override
-  String get viewTipPetBubble =>
-      'Когда у питомца появляется облачко, нажмите на него, чтобы перейти к ждущему вас чату';
-
-  @override
-  String get viewTipPetPlay => 'Нажмите на питомца трижды, чтобы пощекотать его; удерживайте, чтобы сменить питомца';
-
-  @override
   String get viewTipActivityStrip => 'Во время работы нажмите на строку статуса, чтобы увидеть полный ход выполнения';
 
   @override
@@ -43020,7 +42906,7 @@ class L10nRu extends L10n {
   String get workshopPublishFromFile => 'Выбрать файл';
 
   @override
-  String get workshopPublishFromFileHint => 'ZIP с темой, питомцем или компаньоном — импортировать заранее не нужно';
+  String get workshopPublishFromFileHint => 'ZIP темы или компаньона — импортировать заранее не нужно';
 
   @override
   String get workshopPublishTitleEnHelper => 'Необязательно; если оставить пустым, используется китайское название';
@@ -43310,7 +43196,7 @@ class L10nRu extends L10n {
 
   @override
   String get workshopPublishErrorPreviewPet =>
-      'Кадр этого питомца больше 512 пикс., поэтому превью создать нельзя. Отключите превью, чтобы отправить работу как обычно.';
+      'Изображение больше 512 пикс. и не подходит для обложки. Выберите другое или удалите его, чтобы отправить как обычно.';
 
   @override
   String get workshopPublishErrorPreviewConflict =>

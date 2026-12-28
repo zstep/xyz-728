@@ -36,7 +36,11 @@ import 'workshop_theme_preview_sheet.dart';
 import 'workshop_widgets.dart';
 
 /// Opens [item]'s detail. [onReport] shows 举报 in the title row.
-Future<void> showWorkshopItemSheet(BuildContext context, WorkshopItemState item, {ValueChanged<WorkshopEntry>? onReport}) {
+Future<void> showWorkshopItemSheet(
+  BuildContext context,
+  WorkshopItemState item, {
+  ValueChanged<WorkshopEntry>? onReport,
+}) {
   return showAppSheet<void>(
     context,
     heightFactor: 0.84,
@@ -147,7 +151,6 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
           now.refreshError != null
               ? l10n.workshopInstallDoneRefreshIssue
               : switch (now.entry?.metadata.kind) {
-                  'pet' => l10n.workshopInstallDonePet,
                   'companion' => l10n.workshopInstallDoneCompanion,
                   'theme' => l10n.workshopInstallDoneTheme,
                   _ => l10n.workshopInstallDone,
@@ -274,10 +277,7 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: [
-                    for (final tag in meta.tags)
-                      _ClickableTagChip(tag: tag, onTap: () => _selectTag(tag)),
-                  ],
+                  children: [for (final tag in meta.tags) _ClickableTagChip(tag: tag, onTap: () => _selectTag(tag))],
                 ),
               ],
               const SizedBox(height: 20),
@@ -286,10 +286,7 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
               ListPageCard(
                 margin: EdgeInsets.zero,
                 children: [
-                  ListPageRow(
-                    title: l10n.workshopStatLicense,
-                    value: workshopLicenseText(l10n, meta.license),
-                  ),
+                  ListPageRow(title: l10n.workshopStatLicense, value: workshopLicenseText(l10n, meta.license)),
                   if (source != null && source.hasScheme && source.host.isNotEmpty)
                     ListPageRow(
                       title: l10n.workshopSource,
@@ -321,9 +318,7 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
                           failure: mine && install.phase == WorkshopInstallPhase.failed ? install.error : null,
                           onInstall: () => unawaited(_install(item.entry)),
                           onPreviewTheme: canPreviewTheme
-                              ? () => unawaited(
-                                  _previewTheme(item, canInstall: canInstall, installLabel: installLabel),
-                                )
+                              ? () => unawaited(_previewTheme(item, canInstall: canInstall, installLabel: installLabel))
                               : null,
                         ),
                 );
@@ -385,10 +380,7 @@ class _WorkshopHero extends StatelessWidget {
                   if (authorIslandNo case final no?) WorkshopWhaleIslandMark(no),
                 ],
               ),
-              if (badges.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: badges),
-              ],
+              if (badges.isNotEmpty) ...[const SizedBox(height: 8), Wrap(spacing: 6, runSpacing: 6, children: badges)],
             ],
           ),
         ),
@@ -414,10 +406,7 @@ class _ClickableTagChip extends StatelessWidget {
         haptic: false,
         onTap: onTap,
         child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: scheme.surfaceContainerHighest,
-            shape: Squircle.border(8),
-          ),
+          decoration: ShapeDecoration(color: scheme.surfaceContainerHighest, shape: Squircle.border(8)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
             child: Text(

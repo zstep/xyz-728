@@ -169,8 +169,8 @@ class CompanionToolEntry {
     final effectiveStatus = status == CompanionToolStatus.failed && _isUserDenied(decoded)
         ? CompanionToolStatus.denied
         : status;
-    final effectiveError = (effectiveStatus == CompanionToolStatus.failed ||
-            effectiveStatus == CompanionToolStatus.denied)
+    final effectiveError =
+        (effectiveStatus == CompanionToolStatus.failed || effectiveStatus == CompanionToolStatus.denied)
         ? (errorText?.trim().isNotEmpty == true ? errorText!.trim() : _str(decoded, 'message'))
         : errorText;
     final effectiveDuration =
@@ -236,8 +236,7 @@ class CompanionToolEntry {
   bool get isNeedsApproval => resultJson?['needs_approval'] == true || resultJson?['code'] == 'needs_approval';
   String get verb => toolView?.verb ?? ToolGlyphs.labelFor(name);
 
-  static bool _isUserDenied(Map<String, Object?>? json) =>
-      json?['denied'] == true || json?['code'] == 'user_denied';
+  static bool _isUserDenied(Map<String, Object?>? json) => json?['denied'] == true || json?['code'] == 'user_denied';
 
   static CompanionToolStatus _statusFromChat(ToolStatus status, Map<String, Object?>? resultJson) {
     if (_isUserDenied(resultJson)) return CompanionToolStatus.denied;
@@ -369,9 +368,7 @@ class _CompanionToolCardState extends State<CompanionToolCard> {
                         SizedBox(
                           width: CompanionProcessGrid.lead,
                           height: 18,
-                          child: Center(
-                            child: Icon(ToolGlyphs.iconFor(entry.name), size: 15, color: iconColor),
-                          ),
+                          child: Center(child: Icon(ToolGlyphs.iconFor(entry.name), size: 15, color: iconColor)),
                         ),
                         const SizedBox(width: CompanionProcessGrid.gap),
                         Expanded(
@@ -408,10 +405,7 @@ class _CompanionToolCardState extends State<CompanionToolCard> {
                           Text(
                             formatSpan(d),
                             style: AppType.tabular(
-                              theme.textTheme.labelSmall!.copyWith(
-                                color: dsh.textTertiary,
-                                fontSize: 11.5,
-                              ),
+                              theme.textTheme.labelSmall!.copyWith(color: dsh.textTertiary, fontSize: 11.5),
                             ),
                           ),
                         ],
@@ -441,10 +435,7 @@ class _CompanionToolCardState extends State<CompanionToolCard> {
                 : CompanionProcessRail(
                     topInset: 4,
                     bottomInset: 6,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6, bottom: 6),
-                      child: detailBody,
-                    ),
+                    child: Padding(padding: const EdgeInsets.only(top: 6, bottom: 6), child: detailBody),
                   ),
           ),
         ],
@@ -551,12 +542,9 @@ class _CompanionToolCardState extends State<CompanionToolCard> {
               _MemberMeta(agent: member.agent, name: member.name),
               if (member.model case final model? when model.isNotEmpty)
                 Text(hiveShortModelLabel(model), style: metaStyle),
-              if (member.effort case final effort? when effort.isNotEmpty)
-                Text(effortLabel(effort), style: metaStyle),
-              if (member.cwd case final cwd? when cwd.isNotEmpty)
-                Text(hiveFolderTail(cwd), style: metaStyle),
-              if (member.mode case final mode? when mode.isNotEmpty)
-                _modeInlineText(context, mode),
+              if (member.effort case final effort? when effort.isNotEmpty) Text(effortLabel(effort), style: metaStyle),
+              if (member.cwd case final cwd? when cwd.isNotEmpty) Text(hiveFolderTail(cwd), style: metaStyle),
+              if (member.mode case final mode? when mode.isNotEmpty) _modeInlineText(context, mode),
             ],
           ],
         );
@@ -617,7 +605,10 @@ class _CompanionToolCardState extends State<CompanionToolCard> {
         return _DotRow(
           items: [
             if (to != null)
-              Text('@$to', style: metaStyle?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
+              Text(
+                '@$to',
+                style: metaStyle?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
+              ),
             if (text != null) Text(headlineOf(text), maxLines: 1, overflow: TextOverflow.ellipsis, style: metaStyle),
           ],
         );
@@ -737,27 +728,16 @@ class _CompanionToolCardState extends State<CompanionToolCard> {
           }
         }
       }
-      final roomCount = res['totalRooms'] is int
-          ? res['totalRooms']! as int
-          : (rooms is List ? rooms.length : 0);
+      final roomCount = res['totalRooms'] is int ? res['totalRooms']! as int : (rooms is List ? rooms.length : 0);
       final label = agentCount > 0
           ? l10n.companionToolHiveLookFullCounts(deviceCount, agentCount, roomCount)
           : l10n.companionToolHiveLookCounts(deviceCount, roomCount);
-      return Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: AppType.tabular(metaStyle!),
-      );
+      return Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.tabular(metaStyle!));
     }
     return null;
   }
 
-  List<Widget> _configChangeItems(
-    BuildContext context,
-    Map<String, Object?> changes, {
-    required bool resetFlag,
-  }) {
+  List<Widget> _configChangeItems(BuildContext context, Map<String, Object?> changes, {required bool resetFlag}) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -770,21 +750,15 @@ class _CompanionToolCardState extends State<CompanionToolCard> {
     }
     if (changes.containsKey('model')) {
       final v = changes['model'];
-      items.add(
-        Text(_isClearValue(v) ? l10n.companionToolBadgeDefault : hiveShortModelLabel('$v'), style: metaStyle),
-      );
+      items.add(Text(_isClearValue(v) ? l10n.companionToolBadgeDefault : hiveShortModelLabel('$v'), style: metaStyle));
     }
     if (changes.containsKey('effort')) {
       final v = changes['effort'];
-      items.add(
-        Text(_isClearValue(v) ? l10n.companionToolBadgeDefault : effortLabel('$v'.trim()), style: metaStyle),
-      );
+      items.add(Text(_isClearValue(v) ? l10n.companionToolBadgeDefault : effortLabel('$v'.trim()), style: metaStyle));
     }
     if (changes.containsKey('cwd')) {
       final v = changes['cwd'];
-      items.add(
-        Text(_isClearValue(v) ? l10n.roomMemberCwdFollowRoom : hiveFolderTail('$v'.trim()), style: metaStyle),
-      );
+      items.add(Text(_isClearValue(v) ? l10n.roomMemberCwdFollowRoom : hiveFolderTail('$v'.trim()), style: metaStyle));
     }
     if (changes.containsKey('mode')) {
       final v = changes['mode'];
@@ -1101,10 +1075,7 @@ class CompanionLiveToolBadge extends StatelessWidget {
                 exclusive: true,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: scheme.onSurface,
-                ),
+                style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w500, color: scheme.onSurface),
               ),
             ),
             SmoothSize(
@@ -1152,11 +1123,7 @@ class _ProcessChevron extends StatelessWidget {
     turns: open ? 0.5 : 0.0,
     duration: AppMotion.of(context, AppMotion.quick),
     curve: AppMotion.collapseCurve,
-    child: Icon(
-      AppIcons.expand,
-      size: CompanionProcessGrid.chevronSize,
-      color: DshColors.of(context).textTertiary,
-    ),
+    child: Icon(AppIcons.expand, size: CompanionProcessGrid.chevronSize, color: DshColors.of(context).textTertiary),
   );
 }
 
@@ -1173,12 +1140,14 @@ class _StatusTrail extends StatelessWidget {
       return Icon(AppIcons.approval, size: 13, color: dsh.warning);
     }
     return switch (entry.status) {
-      CompanionToolStatus.running => AppMotion.fluid(context)
-          ? QuietArc(size: 13, color: scheme.primary)
-          : ThinkingOrb(state: companionToolOrbState(entry), size: OrbSize.px20, displaySize: 14.5),
-      CompanionToolStatus.succeeded => AppMotion.reduced(context)
-          ? Icon(AppIcons.done, size: 13, color: dsh.success)
-          : DrawnCheck(size: 13, color: dsh.success),
+      CompanionToolStatus.running =>
+        AppMotion.fluid(context)
+            ? QuietArc(size: 13, color: scheme.primary)
+            : ThinkingOrb(state: companionToolOrbState(entry), size: OrbSize.px20, displaySize: 14.5),
+      CompanionToolStatus.succeeded =>
+        AppMotion.reduced(context)
+            ? Icon(AppIcons.done, size: 13, color: dsh.success)
+            : DrawnCheck(size: 13, color: dsh.success),
       CompanionToolStatus.failed => Icon(AppIcons.failed, size: 13, color: dsh.danger),
       CompanionToolStatus.denied => Icon(AppIcons.blocked, size: 13, color: dsh.warning),
       CompanionToolStatus.cancelled => Icon(AppIcons.stopped, size: 13, color: dsh.textTertiary),
@@ -1222,7 +1191,18 @@ String? companionToolTargetLabel(CompanionToolEntry entry) {
     return null;
   }
   if (entry.toolView case final view? when view.summary.isNotEmpty) return view.summary;
-  for (final key in const ['title', 'member', 'name', 'query', 'content', 'text', 'address', 'command', 'file_path', 'path']) {
+  for (final key in const [
+    'title',
+    'member',
+    'name',
+    'query',
+    'content',
+    'text',
+    'address',
+    'command',
+    'file_path',
+    'path',
+  ]) {
     if (_str(args, key) case final value?) return headlineOf(value);
   }
   return null;
@@ -1255,11 +1235,8 @@ class _MutedDot extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 5),
     child: Text(
       '·',
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        fontSize: 12,
-        color: DshColors.of(context).textTertiary.withValues(alpha: 0.55),
-        height: 1.2,
-      ),
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(fontSize: 12, color: DshColors.of(context).textTertiary.withValues(alpha: 0.55), height: 1.2),
     ),
   );
 }
@@ -1279,10 +1256,7 @@ class _DotRow extends StatelessWidget {
       runSpacing: 2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) Text('·', style: sepStyle),
-          items[i],
-        ],
+        for (var i = 0; i < items.length; i++) ...[if (i > 0) Text('·', style: sepStyle), items[i]],
       ],
     );
   }
@@ -1386,12 +1360,8 @@ class _InlineTag extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          fontSize: 12,
-          color: color,
-          fontWeight: FontWeight.w500,
-          height: 1.35,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(fontSize: 12, color: color, fontWeight: FontWeight.w500, height: 1.35),
       ),
     ],
   );
@@ -1439,11 +1409,7 @@ class _ExpandedBody extends StatelessWidget {
     final detail = _compactDetailRows(context, entry);
     final rows = detail.rows;
     final fallbackResult =
-        !detail.hasRepresentedResult &&
-            !entry.isRunning &&
-            !entry.isFailed &&
-            !entry.isDenied &&
-            !entry.isNeedsApproval
+        !detail.hasRepresentedResult && !entry.isRunning && !entry.isFailed && !entry.isDenied && !entry.isNeedsApproval
         ? _fallbackResultText(entry)
         : null;
     final linkColor = dark ? Color.lerp(scheme.primary, Colors.white, 0.22)! : scheme.primary;
@@ -1471,10 +1437,7 @@ class _ExpandedBody extends StatelessWidget {
         else if (entry.status == CompanionToolStatus.cancelled)
           _InlineTag(icon: AppIcons.stopped, label: l10n.commonCancelled, color: dsh.textTertiary)
         else if (entry.isRunning && rows.isEmpty)
-          Text(
-            l10n.chatToolRunning,
-            style: theme.textTheme.bodySmall?.copyWith(fontSize: 12, color: dsh.textTertiary),
-          )
+          Text(l10n.chatToolRunning, style: theme.textTheme.bodySmall?.copyWith(fontSize: 12, color: dsh.textTertiary))
         else if (fallbackResult != null)
           Text(
             fallbackResult,
@@ -1554,11 +1517,7 @@ class _KeyValueList extends StatelessWidget {
                   row.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: dsh.textTertiary,
-                    fontSize: 11.5,
-                    height: 1.45,
-                  ),
+                  style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary, fontSize: 11.5, height: 1.45),
                 ),
               ),
               Expanded(
@@ -1644,19 +1603,30 @@ class _KeyValueList extends StatelessWidget {
       final changes = _asMap(res?['changes']) ?? args;
       if (changes.containsKey('model')) {
         final v = changes['model'];
-        add(l10n.companionToolFieldModel, _isClearValue(v) ? l10n.companionToolBadgeDefault : '$v', mono: !_isClearValue(v));
+        add(
+          l10n.companionToolFieldModel,
+          _isClearValue(v) ? l10n.companionToolBadgeDefault : '$v',
+          mono: !_isClearValue(v),
+        );
       } else if (_str(current, 'model') case final model?) {
         add(l10n.companionToolFieldModel, model, mono: true);
       }
       if (changes.containsKey('effort')) {
         final v = changes['effort'];
-        add(l10n.companionToolFieldEffort, _isClearValue(v) ? l10n.companionToolBadgeDefault : effortLabel('$v'.trim()));
+        add(
+          l10n.companionToolFieldEffort,
+          _isClearValue(v) ? l10n.companionToolBadgeDefault : effortLabel('$v'.trim()),
+        );
       } else if (_str(current, 'effort') case final effort?) {
         add(l10n.companionToolFieldEffort, effortLabel(effort));
       }
       if (changes.containsKey('cwd') || args.containsKey('folder')) {
         final v = changes.containsKey('cwd') ? changes['cwd'] : args['folder'];
-        add(l10n.companionToolFieldCwd, _isClearValue(v) ? l10n.roomMemberCwdFollowRoom : '$v', mono: !_isClearValue(v));
+        add(
+          l10n.companionToolFieldCwd,
+          _isClearValue(v) ? l10n.roomMemberCwdFollowRoom : '$v',
+          mono: !_isClearValue(v),
+        );
       }
       if (changes.containsKey('mode')) {
         final v = changes['mode'];
@@ -1812,17 +1782,12 @@ List<({String agent, String name, String seat})> _extractCandidates(Map<String, 
       if (item is Map)
         () {
           final map = item.map((k, v) => MapEntry('$k', v));
-          return (
-            agent: _str(map, 'agent') ?? '',
-            name: _str(map, 'name') ?? '',
-            seat: _str(map, 'seat') ?? '',
-          );
+          return (agent: _str(map, 'agent') ?? '', name: _str(map, 'name') ?? '', seat: _str(map, 'seat') ?? '');
         }(),
   ].where((c) => c.name.isNotEmpty).toList();
 }
 
-Map<String, Object?>? _asMap(Object? value) =>
-    value is Map ? value.map((k, v) => MapEntry('$k', v)) : null;
+Map<String, Object?>? _asMap(Object? value) => value is Map ? value.map((k, v) => MapEntry('$k', v)) : null;
 
 String? _str(Map<String, Object?>? map, String key) {
   final value = map?[key];

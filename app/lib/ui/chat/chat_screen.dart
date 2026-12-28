@@ -74,8 +74,6 @@ import '../common/status_dot.dart';
 import '../features/all_features_page.dart';
 import '../features/session_export_page.dart';
 import '../onboarding/local_install.dart';
-import '../pets/pet_perch.dart';
-import '../pets/pet_stage.dart';
 import '../plugins/native/composer_strip.dart' show ComposerStripSlot;
 import '../../plugins/native/native_state.dart'
     show
@@ -107,6 +105,7 @@ import '../workspace/workspace_switcher.dart' show showWorkspaceSheet;
 import '../workspace/workspaces_page.dart';
 import 'balance_widgets.dart';
 import 'chat_chrome.dart';
+import 'chat_focus_reporter.dart';
 import 'chat_header.dart';
 import 'chat_list.dart';
 import 'composer.dart';
@@ -246,12 +245,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     queryPluginMentions: ({required query, prefix, required scope}) {
       final bridge = ref.read(nativeBridgeProvider);
       if (bridge == null) return Future.value(DshGoMentionResult.empty);
-      return bridge.queryMentions(
-        query: query,
-        prefix: prefix,
-        scope: scope,
-        locale: ref.read(nativeLocaleProvider),
-      );
+      return bridge.queryMentions(query: query, prefix: prefix, scope: scope, locale: ref.read(nativeLocaleProvider));
     },
   );
 
@@ -560,7 +554,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   void _addPluginDrafts(List<DraftAttachment> drafts) {
     if (drafts.isEmpty) return;
     final allowFiles = canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider));
-    final accepted = allowFiles ? drafts : [for (final d in drafts) if (d.isImage) d];
+    final accepted = allowFiles
+        ? drafts
+        : [
+            for (final d in drafts)
+              if (d.isImage) d,
+          ];
     final droppedNonImage = !allowFiles && accepted.length < drafts.length;
     _addDrafts(accepted, problem: droppedNonImage ? appL10n.stateShareImagesOnly : null);
   }
@@ -2208,17 +2207,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final screen = AnnotatedRegion<SystemUiOverlayStyle>(
       value: dshSystemOverlay(Theme.of(context).brightness),
       child: backdrop(
-        Scaffold(
-          backgroundColor: Colors.transparent,
-          resizeToAvoidBottomInset: true,
-          // The pet stands over the page on the capsules above the
-          // composer (they report themselves with PetPerch).
-          body: NativeComposerScope(
-            host: _nativeHost,
-            ref: ref,
-            child: PetStage(
-              sessionId: sessionId,
-              aside: typing,
+        ChatFocusReporter(
+          sessionId: sessionId,
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            resizeToAvoidBottomInset: true,
+            // The capsules above the composer report themselves with their slots.
+            body: NativeComposerScope(
+              host: _nativeHost,
+              ref: ref,
               child: ChatChrome(
                 edges: _edges,
                 veiled: sessionId != null && !idleBlank,
@@ -2404,88 +2401,73 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                 composer: [
                   // Banners are capsules too: the pet stands on
                   // the topmost one (an empty slot is 0 high).
-                  PetPerch(
-                    kind: PerchKind.banner,
-                    child: SmoothSize(
-                      duration: AppMotion.of(context, AppMotion.standard),
-                      curve: AppMotion.std,
-                      alignment: Alignment.bottomCenter,
-                      child: connected && sessionId != null && !(chat?.controlReady ?? true)
-                          ? Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: ErrorBanner(
-                                maxLines: null,
-                                info: !(chat?.streamLost ?? false),
-                                message: chat?.streamLost ?? false
-                                    ? chat?.syncError ?? l10n.stateChatSyncInterrupted
-                                    : l10n.stateChatSynchronizing,
-                                action: chat?.resyncing ?? false
-                                    ? null
-                                    : (
-                                        label: l10n.stateChatSyncRetry,
-                                        onPressed: () {
-                                          unawaited(ref.read(chatProvider(sessionId).notifier).resync());
-                                        },
-                                      ),
-                              ),
-                            )
-                          : error == null && notice == null
-                          ? const SizedBox(width: double.infinity)
-                          : notice != null
-                          ? Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: ErrorBanner(
-                                info: true,
-                                message: notice,
-                                onDismiss: () => ref.read(chatProvider(sessionId!).notifier).dismissNotice(),
-                              ),
-                            )
-                          : Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: ErrorBanner(
-                                message: error!,
-                                details: errorDetail,
-                                onDismiss: () {
-                                  if (sessionId == null) {
-                                    setState(() => _localError = null);
-                                  } else if (modelDefaultWarning) {
-                                    ref.read(chatProvider(sessionId).notifier).dismissDefaultModelSaveWarning();
-                                  } else {
-                                    ref.read(chatProvider(sessionId).notifier).dismissError();
-                                  }
-                                },
-                              ),
+                  SmoothSize(
+                    duration: AppMotion.of(context, AppMotion.standard),
+                    curve: AppMotion.std,
+                    alignment: Alignment.bottomCenter,
+                    child: connected && sessionId != null && !(chat?.controlReady ?? true)
+                        ? Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ErrorBanner(
+                              maxLines: null,
+                              info: !(chat?.streamLost ?? false),
+                              message: chat?.streamLost ?? false
+                                  ? chat?.syncError ?? l10n.stateChatSyncInterrupted
+                                  : l10n.stateChatSynchronizing,
+                              action: chat?.resyncing ?? false
+                                  ? null
+                                  : (
+                                      label: l10n.stateChatSyncRetry,
+                                      onPressed: () {
+                                        unawaited(ref.read(chatProvider(sessionId).notifier).resync());
+                                      },
+                                    ),
                             ),
-                    ),
+                          )
+                        : error == null && notice == null
+                        ? const SizedBox(width: double.infinity)
+                        : notice != null
+                        ? Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ErrorBanner(
+                              info: true,
+                              message: notice,
+                              onDismiss: () => ref.read(chatProvider(sessionId!).notifier).dismissNotice(),
+                            ),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ErrorBanner(
+                              message: error!,
+                              details: errorDetail,
+                              onDismiss: () {
+                                if (sessionId == null) {
+                                  setState(() => _localError = null);
+                                } else if (modelDefaultWarning) {
+                                  ref.read(chatProvider(sessionId).notifier).dismissDefaultModelSaveWarning();
+                                } else {
+                                  ref.read(chatProvider(sessionId).notifier).dismissError();
+                                }
+                              },
+                            ),
+                          ),
                   ),
-                  PetPerch(
-                    kind: PerchKind.banner,
-                    child: SmoothSize(
-                      duration: AppMotion.of(context, AppMotion.standard),
-                      curve: AppMotion.std,
-                      alignment: Alignment.bottomCenter,
-                      child: connected ? const _BalanceBannerSlot() : const SizedBox(width: double.infinity),
-                    ),
+                  SmoothSize(
+                    duration: AppMotion.of(context, AppMotion.standard),
+                    curve: AppMotion.std,
+                    alignment: Alignment.bottomCenter,
+                    child: connected ? const _BalanceBannerSlot() : const SizedBox(width: double.infinity),
                   ),
                   // Safe mode / trial banner; draws nothing otherwise.
-                  const PetPerch(
-                    kind: PerchKind.banner,
-                    child: SafeModeBanner(padding: EdgeInsets.only(bottom: 8)),
-                  ),
-                  const PetPerch(
-                    kind: PerchKind.banner,
-                    child: RootMaintenanceBanner(padding: EdgeInsets.only(bottom: 8)),
-                  ),
-                  PetPerch(
-                    kind: PerchKind.banner,
-                    child: SmoothSize(
-                      duration: AppMotion.of(context, AppMotion.standard),
-                      curve: AppMotion.std,
-                      alignment: Alignment.bottomCenter,
-                      child: connected && sessionId != null
-                          ? UnknownResultsBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8))
-                          : const SizedBox(width: double.infinity),
-                    ),
+                  SafeModeBanner(padding: EdgeInsets.only(bottom: 8)),
+                  RootMaintenanceBanner(padding: EdgeInsets.only(bottom: 8)),
+                  SmoothSize(
+                    duration: AppMotion.of(context, AppMotion.standard),
+                    curve: AppMotion.std,
+                    alignment: Alignment.bottomCenter,
+                    child: connected && sessionId != null
+                        ? UnknownResultsBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8))
+                        : const SizedBox(width: double.infinity),
                   ),
                   SmoothSize(
                     duration: AppMotion.of(context, AppMotion.standard),
@@ -2502,10 +2484,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     child: switch (pillsInCapsules ? null : composerPills) {
                       final pill? => Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: PetPerch(kind: PerchKind.banner, child: pill),
-                        ),
+                        child: Align(alignment: Alignment.centerLeft, child: pill),
                       ),
                       null => const SizedBox(width: double.infinity),
                     },
@@ -2591,110 +2570,104 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                   if (readOnly)
                     const ReadOnlyBar()
                   else
-                    PetCover(
-                      active:
+                    ExpandableToolbar(
+                      expanded:
                           _sendToolbar != null &&
                           connected &&
                           (chat?.running ?? false) &&
                           AppMotion.dynamicToolbar(context),
-                      child: ExpandableToolbar(
-                        expanded:
-                            _sendToolbar != null &&
-                            connected &&
-                            (chat?.running ?? false) &&
-                            AppMotion.dynamicToolbar(context),
-                        expandUpward: true,
-                        gap: 8,
-                        tapGroupId: _composerGroup,
-                        decoratePanel: false,
-                        deferEscapeToFocus: _focus,
-                        onDismiss: _dismissSendToolbar,
-                        panel: SendModeToolbar(onPick: _pickSendToolbarMode, onDictate: _dictateMore),
-                        bar: Composer(
-                          // Same-host reconnects must not detach an active hold or its editor.
-                          key: ValueKey((host, sessionId)),
-                          fullscreen: _fullscreenDraft,
-                          onFullscreenChanged: _setDraftEditor,
-                          hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                          // The send sound plays from _send, once the message has gone.
-                          sendSound: false,
-                          controller: _input,
+                      expandUpward: true,
+                      gap: 8,
+                      tapGroupId: _composerGroup,
+                      decoratePanel: false,
+                      deferEscapeToFocus: _focus,
+                      onDismiss: _dismissSendToolbar,
+                      panel: SendModeToolbar(onPick: _pickSendToolbarMode, onDictate: _dictateMore),
+                      bar: Composer(
+                        // Same-host reconnects must not detach an active hold or its editor.
+                        key: ValueKey((host, sessionId)),
+                        fullscreen: _fullscreenDraft,
+                        onFullscreenChanged: _setDraftEditor,
+                        hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
+                        // The send sound plays from _send, once the message has gone.
+                        sendSound: false,
+                        controller: _input,
+                        groupId: _composerGroup,
+                        // The page's context: Scaffold drops the keyboard inset below.
+                        maxLines: Composer.linesFor(context),
+                        focusNode: _focus,
+                        connected: connected,
+                        running: chat?.running ?? false,
+                        stopping: chat?.stopping ?? false,
+                        sessionReady: chat?.controlReady ?? true,
+                        busy: _creating != null || _syncWait != null,
+                        // The header, the tool row and the strip
+                        // already say an approval waits: the hint
+                        // stays the plain one.
+                        waiting: approval != null || question != null,
+                        modeLabel: question == null
+                            ? null
+                            : answerInComposer
+                            ? l10n.chatAnswerMode
+                            : l10n.chatMessageMode,
+                        waitHint: approval != null
+                            ? null
+                            : answerInComposer
+                            ? l10n.chatAnswerHint
+                            : question != null
+                            ? l10n.commonWaitingAnswer
+                            : null,
+                        placeholder: generate == null
+                            ? null
+                            : _editing && !generate.isVideo
+                            ? l10n.mediaHintEdit
+                            : generate.isVideo
+                            ? l10n.mediaHintVideo
+                            : l10n.mediaHintImage,
+                        onSend: _send,
+                        onSendOptions: chat?.controlReady ?? true ? _sendOptions : null,
+                        voice: _voice,
+                        onKeyEvent: _composerKey,
+                        onContentInserted: connected ? _pasteContent : null,
+                        onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
+                        hasDesktopClipboardAttachment: isDesktop && connected
+                            ? () => ref.read(desktopClipboardProvider).hasAttachment()
+                            : null,
+                        onStop: _stop,
+                        hasAttachments: _drafts.isNotEmpty,
+                        leading: TextFieldTapRegion(
                           groupId: _composerGroup,
-                          // The page's context: Scaffold drops the keyboard inset below.
-                          maxLines: Composer.linesFor(context),
-                          focusNode: _focus,
-                          connected: connected,
-                          running: chat?.running ?? false,
-                          stopping: chat?.stopping ?? false,
-                          sessionReady: chat?.controlReady ?? true,
-                          busy: _creating != null || _syncWait != null,
-                          // The header, the tool row and the strip
-                          // already say an approval waits: the hint
-                          // stays the plain one.
-                          waiting: approval != null || question != null,
-                          modeLabel: question == null
-                              ? null
-                              : answerInComposer
-                              ? l10n.chatAnswerMode
-                              : l10n.chatMessageMode,
-                          waitHint: approval != null
-                              ? null
-                              : answerInComposer
-                              ? l10n.chatAnswerHint
-                              : question != null
-                              ? l10n.commonWaitingAnswer
-                              : null,
-                          placeholder: generate == null
-                              ? null
-                              : _editing && !generate.isVideo
-                              ? l10n.mediaHintEdit
-                              : generate.isVideo
-                              ? l10n.mediaHintVideo
-                              : l10n.mediaHintImage,
-                          onSend: _send,
-                          onSendOptions: chat?.controlReady ?? true ? _sendOptions : null,
-                          voice: _voice,
-                          onKeyEvent: _composerKey,
-                          onContentInserted: connected ? _pasteContent : null,
-                          onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
-                          hasDesktopClipboardAttachment:
-                              isDesktop && connected ? () => ref.read(desktopClipboardProvider).hasAttachment() : null,
-                          onStop: _stop,
-                          hasAttachments: _drafts.isNotEmpty,
-                          leading: TextFieldTapRegion(
-                            groupId: _composerGroup,
-                            child: AttachButton(
-                              onPressed: connected ? _attach : null,
-                              onExpand: _creating == null && _syncWait == null ? () => _setDraftEditor(true) : null,
-                              contextFraction: contextFraction,
+                          child: AttachButton(
+                            onPressed: connected ? _attach : null,
+                            onExpand: _creating == null && _syncWait == null ? () => _setDraftEditor(true) : null,
+                            contextFraction: contextFraction,
+                          ),
+                        ),
+                        keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                        footer: viewport.composerOpens && !isChild
+                            ? ComposerModelPill(
+                                selection: sessionId == null ? pendingModel : chat?.model,
+                                onSelected: _modelTarget(),
+                              )
+                            : null,
+                        tray: ComposerTrayStack.maybe(
+                          quote: switch (quote) {
+                            final quote? => QuoteChip(
+                              quote: quote,
+                              onRemove: () {
+                                _dismissSendToolbar();
+                                ref.read(composerQuoteProvider.notifier).clear(_draftKey);
+                              },
                             ),
-                          ),
-                          keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                          footer: viewport.composerOpens && !isChild
-                              ? ComposerModelPill(
-                                  selection: sessionId == null ? pendingModel : chat?.model,
-                                  onSelected: _modelTarget(),
-                                )
-                              : null,
-                          tray: ComposerTrayStack.maybe(
-                            quote: switch (quote) {
-                              final quote? => QuoteChip(
-                                quote: quote,
-                                onRemove: () {
-                                  _dismissSendToolbar();
-                                  ref.read(composerQuoteProvider.notifier).clear(_draftKey);
-                                },
-                              ),
-                              null => null,
-                            },
-                            attachments: _drafts.isEmpty
-                                ? null
-                                : ComposerTray(
-                                    items: _drafts,
-                                    onRemove: _removeDraft,
-                                    labels: frameLabels(generate, generateModel, _drafts.length),
-                                  ),
-                          ),
+                            null => null,
+                          },
+                          attachments: _drafts.isEmpty
+                              ? null
+                              : ComposerTray(
+                                  items: _drafts,
+                                  onRemove: _removeDraft,
+                                  labels: frameLabels(generate, generateModel, _drafts.length),
+                                ),
                         ),
                       ),
                     ),

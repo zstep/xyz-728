@@ -94,7 +94,7 @@ class _WorkshopInstalledSliverState extends ConsumerState<WorkshopInstalledSlive
       case WorkshopRemovalPhase.succeeded:
         // The files are gone either way. A list that could not be read again
         // keeps its own error (loadError); the removal's refreshError may
-        // also be about the pet on screen, which a pull here does not mend.
+        // also be about another local change, which a pull here does not mend.
         final listOld = ref.read(workshopInstalledProvider).loadError != null;
         showBriefNotice(
           context,

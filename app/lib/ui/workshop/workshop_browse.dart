@@ -67,7 +67,10 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
     final l10n = context.l10n;
     ref.listen(workshopCatalogProvider.select((s) => s.query), (_, next) {
       if (_search.text != next) {
-        _search.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
+        _search.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: next.length),
+        );
       }
     });
     final state = ref.watch(workshopCatalogProvider);
@@ -131,7 +134,6 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
                         children: [
                           for (final (kind, label) in [
                             (WorkshopKindFilter.all, l10n.workshopKindAll),
-                            (WorkshopKindFilter.pet, l10n.workshopKindPet),
                             (WorkshopKindFilter.companion, l10n.workshopKindCompanion),
                             (WorkshopKindFilter.theme, l10n.workshopKindTheme),
                           ])
@@ -200,9 +202,7 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
                         child: _WorkshopTagFilterChip(
                           label: tag,
                           selected: state.tag?.toLowerCase() == tag.toLowerCase(),
-                          onTap: () => controller.setTag(
-                            state.tag?.toLowerCase() == tag.toLowerCase() ? null : tag,
-                          ),
+                          onTap: () => controller.setTag(state.tag?.toLowerCase() == tag.toLowerCase() ? null : tag),
                         ),
                       ),
                   ],
@@ -304,11 +304,7 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
 }
 
 class _WorkshopTagFilterChip extends StatelessWidget {
-  const _WorkshopTagFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  const _WorkshopTagFilterChip({required this.label, required this.selected, required this.onTap});
 
   final String label;
   final bool selected;

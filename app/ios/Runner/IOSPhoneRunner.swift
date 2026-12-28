@@ -291,7 +291,7 @@ final class IOSPhoneRunner {
     progress(.executing)
     if let returnTarget {
       guard live(), consent.isGranted else { return .failure(IOSPhoneSelfRunnerError.cancelled.message) }
-      // PiP can make XCTest's controller state look foreground. Request the
+      // Request the
       // actual scene activation instead of relying only on activate()'s state shortcut.
       _ = IOSPhoneCoreActions.requestForeground(returnTarget)
       #if DSH_PHONE_SELF_RUNNER_DIAGNOSTICS

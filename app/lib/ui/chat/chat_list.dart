@@ -15,7 +15,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../pets/pet_signals.dart' show petHeadroomProvider;
 import '../../plugins/native/native_state.dart' show nativeMessageFencesProvider;
 import '../../plugins/native/native_surface.dart' show nativeTurnNoteProvider;
 import '../../state/agents_state.dart' show hostSessionsProvider, selectConversation;
@@ -42,7 +41,6 @@ import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../common/ui_trace.dart';
 import '../features/feature_format.dart' show formatWhen;
-import '../pets/pet_perch.dart';
 import '../plugins/native/native_message_scope.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -307,7 +305,9 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     super.initState();
     widget.toTop?.onTap = _goToTop;
     final reveal = ref.read(chatRevealProvider);
-    if (reveal != null && reveal.sessionId == widget.sessionId && (reveal.promptSeq != null || reveal.messageId != null)) {
+    if (reveal != null &&
+        reveal.sessionId == widget.sessionId &&
+        (reveal.promptSeq != null || reveal.messageId != null)) {
       if (reveal.host == ref.read(activeHostProvider)) _openingVersion = reveal;
       _afterFrame(() => ref.read(chatRevealProvider.notifier).consumeVersion(reveal));
     }
@@ -974,9 +974,8 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     final divider = themeStyle.components.turnDivider;
     final dividerColor = divider == ThemeTurnDivider.none ? null : Theme.of(context).colorScheme.outlineVariant;
     final fenceKey = ref.watch(
-      nativeMessageFencesProvider('dsh').select(
-        (fences) => fences.map((f) => '${f.package}/${f.id}:${f.languages.join('+')}').join(','),
-      ),
+      nativeMessageFencesProvider('dsh')
+          .select((fences) => fences.map((f) => '${f.package}/${f.id}:${f.languages.join('+')}').join(',')),
     );
     if (motion != _builtMotion ||
         locale != _builtLocale ||
@@ -993,11 +992,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       _forgetBuiltRows();
     }
 
-    // Images in replies read this conversation's workspace.
-    final headroom = ref.watch(petHeadroomProvider);
-    ref.listen(petHeadroomProvider, (_, _) {
-      if (_pinned) _follow();
-    });
     // Back in the app to read a result (a finished phone task): the newest line.
     // A turn picked in this conversation's trajectory: found (loading older
     // pages if it must) on the next build, then landed on.
@@ -1017,9 +1011,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
           if (_lastViewport != null && _lastViewport != viewport && _pinned) {
             _follow();
           }
-          // The chat page's pet stands over the composer: the last line
-          // stops clear of it (0 without a pet).
-          final bottomPad = widget.bottomInset + AppSpace.sm + headroom;
+          final bottomPad = widget.bottomInset + AppSpace.sm;
           final anchor = viewport <= 0 ? 1.0 : ((viewport - bottomPad) / viewport).clamp(0.0, 1.0);
           final anchorPixels = viewport * anchor;
           if (_lastViewport != null && !_pinned && _scroll.hasClients) {
@@ -2204,33 +2196,30 @@ class _JumpToBottom extends StatelessWidget {
       valueListenable: visible,
       builder: (context, show, _) {
         final offsetY = fluid && !show ? _fluidOffset : 0.0;
-        return PetAvoid(
-          active: show,
-          child: IgnorePointer(
-            ignoring: !show,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: offsetY),
+        return IgnorePointer(
+          ignoring: !show,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: offsetY),
+            duration: fluid && show ? popDuration : quick,
+            curve: fluid && show ? AppMotion.popCurve : AppMotion.exit,
+            builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
+            child: AnimatedScale(
+              scale: show ? 1 : (fluid ? 0.6 : 0.8),
               duration: fluid && show ? popDuration : quick,
-              curve: fluid && show ? AppMotion.popCurve : AppMotion.exit,
-              builder: (context, dy, child) => Transform.translate(offset: Offset(0, dy), child: child),
-              child: AnimatedScale(
-                scale: show ? 1 : (fluid ? 0.6 : 0.8),
-                duration: fluid && show ? popDuration : quick,
-                curve: fluid && show ? AppMotion.popCurve : AppMotion.enter,
-                child: AnimatedOpacity(
-                  opacity: show ? 1 : 0,
-                  duration: quick,
-                  child: Semantics(
-                    button: true,
-                    label: waiting > 0 ? l10n.chatWaitingBackToBottom(waiting) : l10n.chatBackToBottom,
-                    excludeSemantics: true,
-                    onTap: onTap,
-                    child: AnimatedSwitcher(
-                      duration: quick,
-                      layoutBuilder: (current, previous) =>
-                          Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
-                      child: waiting > 0 ? pill : circle,
-                    ),
+              curve: fluid && show ? AppMotion.popCurve : AppMotion.enter,
+              child: AnimatedOpacity(
+                opacity: show ? 1 : 0,
+                duration: quick,
+                child: Semantics(
+                  button: true,
+                  label: waiting > 0 ? l10n.chatWaitingBackToBottom(waiting) : l10n.chatBackToBottom,
+                  excludeSemantics: true,
+                  onTap: onTap,
+                  child: AnimatedSwitcher(
+                    duration: quick,
+                    layoutBuilder: (current, previous) =>
+                        Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
+                    child: waiting > 0 ? pill : circle,
                   ),
                 ),
               ),

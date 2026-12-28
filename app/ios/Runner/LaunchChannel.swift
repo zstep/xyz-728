@@ -109,7 +109,7 @@ final class LaunchChannel {
 /// The app's clips on a Flutter texture: a custom launch screen's, played once (the last frame
 /// stays), and a video wallpaper, looping without a seam (AVPlayerLooper). A clip is heard at its volume only while the session is
 /// ambient (the silent switch keeps it quiet, and it mixes with what else plays); when speech or
-/// picture-in-picture has made it `.playback`, which ignores the switch, or at volume 0, it is
+/// another audio session has made it `.playback`, which ignores the switch, or at volume 0, it is
 /// muted. Paused, a clip gives its session membership back (background protection may need it); a
 /// looping one whose membership is taken (dictation) holds still and tries again each second.
 /// AVFoundation doesn't read WebM, so a WebM file is refused at `probe`.
@@ -276,7 +276,7 @@ private final class LaunchClip: NSObject, FlutterTexture {
       self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
   }
 
-  /// The session's category may have changed (speech, picture-in-picture): heard or muted again.
+  /// The session's category may have changed (speech or another shared output): heard or muted again.
   @objc private func routeChanged() {
     onMain { [weak self] in self?.applyVolume() }
   }
@@ -421,7 +421,7 @@ private final class LaunchClip: NSObject, FlutterTexture {
   private func start() {
     guard !started, !over else { return }
     started = true
-    // With no other user this is ambient. When speech/PiP already owns an
+    // With no other user this is ambient. When speech already owns an
     // output group, join without changing its configuration or activation.
     // Recording/exclusive media wins; this muted startup clip may be skipped.
     let joined = takeSession()

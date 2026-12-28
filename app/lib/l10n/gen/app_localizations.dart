@@ -3223,12 +3223,6 @@ abstract class L10n {
   /// **'对话列表底部圆键直达全部功能'**
   String get activityTipAllFeatures;
 
-  /// No description provided for @activityTipPetDrag.
-  ///
-  /// In zh, this message translates to:
-  /// **'宠物能左右拖动，长按可换宠'**
-  String get activityTipPetDrag;
-
   /// No description provided for @activityTipCompanionPat.
   ///
   /// In zh, this message translates to:
@@ -3253,24 +3247,6 @@ abstract class L10n {
   /// **'定时任务能让 AI 按时自动干活'**
   String get activityTipSchedules;
 
-  /// No description provided for @activityTipAndroidFloatPet.
-  ///
-  /// In zh, this message translates to:
-  /// **'开宠物悬浮窗，切出 App 也提醒'**
-  String get activityTipAndroidFloatPet;
-
-  /// No description provided for @activityTipAndroidSnapAsk.
-  ///
-  /// In zh, this message translates to:
-  /// **'长按悬浮宠物，可一键截图提问'**
-  String get activityTipAndroidSnapAsk;
-
-  /// No description provided for @activityTipAndroidPetJump.
-  ///
-  /// In zh, this message translates to:
-  /// **'双击悬浮宠物，直达待处理对话'**
-  String get activityTipAndroidPetJump;
-
   /// No description provided for @activityTipAndroidPhoneControl.
   ///
   /// In zh, this message translates to:
@@ -3282,12 +3258,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'开启实时活动，灵动岛能看进度'**
   String get activityTipIosLiveActivity;
-
-  /// No description provided for @activityTipIosPetPip.
-  ///
-  /// In zh, this message translates to:
-  /// **'开宠物画中画，切后台也能看状态'**
-  String get activityTipIosPetPip;
 
   /// No description provided for @activityTipIosLinux.
   ///
@@ -9766,7 +9736,7 @@ abstract class L10n {
   /// No description provided for @botsPetOverlayCompanionHint.
   ///
   /// In zh, this message translates to:
-  /// **'点一下和她互动，连点两下打开对话。比像素宠物更耗电，熄屏和隐藏时会停下来'**
+  /// **'点一下和她互动，连点两下打开对话；熄屏和隐藏时会停下来'**
   String get botsPetOverlayCompanionHint;
 
   /// No description provided for @botsPetOverlayLoading.
@@ -9778,7 +9748,7 @@ abstract class L10n {
   /// No description provided for @botsPetOverlayFallback.
   ///
   /// In zh, this message translates to:
-  /// **'她没能出来，先由像素宠物顶班'**
+  /// **'她没能出来，可以点重试再试一次'**
   String get botsPetOverlayFallback;
 
   /// No description provided for @botsPetOverlayFraming.
@@ -19696,6 +19666,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'没绑上，稍后再试一次。'**
   String get companionBindSessionFailed;
+
+  /// No description provided for @companionOverlayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'悬浮窗显示她'**
+  String get companionOverlayTitle;
+
+  /// No description provided for @companionOverlayHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点一下和她互动，连点两下打开对话；熄屏或隐藏时会停下'**
+  String get companionOverlayHint;
 
   /// No description provided for @companionHiveLineDecide.
   ///
@@ -31486,138 +31468,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'没有完成（{code}）。'**
   String iosPhoneLinkErrorOther(String code);
-
-  /// No description provided for @iosPetPipTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'宠物画中画'**
-  String get iosPetPipTitle;
-
-  /// No description provided for @iosPetPipHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'可选的宠物小窗，可辅助后台保活。手机操控走系统持续任务，无需提前开画中画或选宠物。'**
-  String get iosPetPipHint;
-
-  /// No description provided for @iosPetPipRequired.
-  ///
-  /// In zh, this message translates to:
-  /// **'可选，默认关闭'**
-  String get iosPetPipRequired;
-
-  /// No description provided for @iosPetPipReady.
-  ///
-  /// In zh, this message translates to:
-  /// **'已就绪，手机任务开始时出现'**
-  String get iosPetPipReady;
-
-  /// No description provided for @iosPetPipKeepingAlive.
-  ///
-  /// In zh, this message translates to:
-  /// **'正在让 App 在后台继续运行'**
-  String get iosPetPipKeepingAlive;
-
-  /// No description provided for @iosPetPipAlways.
-  ///
-  /// In zh, this message translates to:
-  /// **'任务结束后也留着'**
-  String get iosPetPipAlways;
-
-  /// No description provided for @iosPetPipStart.
-  ///
-  /// In zh, this message translates to:
-  /// **'开始画中画'**
-  String get iosPetPipStart;
-
-  /// No description provided for @iosPetPipStartHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'画中画没有自己出现时，点这里打开'**
-  String get iosPetPipStartHint;
-
-  /// No description provided for @iosPetPipPaused.
-  ///
-  /// In zh, this message translates to:
-  /// **'手机任务在画中画里暂停了'**
-  String get iosPetPipPaused;
-
-  /// No description provided for @iosPetPipReview.
-  ///
-  /// In zh, this message translates to:
-  /// **'继续或停止'**
-  String get iosPetPipReview;
-
-  /// No description provided for @iosPetPipResume.
-  ///
-  /// In zh, this message translates to:
-  /// **'恢复'**
-  String get iosPetPipResume;
-
-  /// No description provided for @iosPetPipChoosePet.
-  ///
-  /// In zh, this message translates to:
-  /// **'选宠物'**
-  String get iosPetPipChoosePet;
-
-  /// No description provided for @iosPetPipErrorNoPet.
-  ///
-  /// In zh, this message translates to:
-  /// **'先选一只宠物'**
-  String get iosPetPipErrorNoPet;
-
-  /// No description provided for @iosPetPipErrorUnsupported.
-  ///
-  /// In zh, this message translates to:
-  /// **'这台手机不支持画中画'**
-  String get iosPetPipErrorUnsupported;
-
-  /// No description provided for @iosPetPipErrorLocked.
-  ///
-  /// In zh, this message translates to:
-  /// **'锁屏时画中画停了'**
-  String get iosPetPipErrorLocked;
-
-  /// No description provided for @iosPetPipErrorAudio.
-  ///
-  /// In zh, this message translates to:
-  /// **'录音、通话或别的声音占用时，画中画停了'**
-  String get iosPetPipErrorAudio;
-
-  /// No description provided for @iosPetPipErrorPack.
-  ///
-  /// In zh, this message translates to:
-  /// **'这只宠物的素材有问题，换一只试试'**
-  String get iosPetPipErrorPack;
-
-  /// No description provided for @iosPetPipErrorStart.
-  ///
-  /// In zh, this message translates to:
-  /// **'画中画没能打开'**
-  String get iosPetPipErrorStart;
-
-  /// No description provided for @iosPetPipErrorClosed.
-  ///
-  /// In zh, this message translates to:
-  /// **'画中画被关掉了'**
-  String get iosPetPipErrorClosed;
-
-  /// No description provided for @iosPetPipErrorOther.
-  ///
-  /// In zh, this message translates to:
-  /// **'画中画停了（{code}）'**
-  String iosPetPipErrorOther(String code);
-
-  /// No description provided for @iosPetPipChoosePetHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'在宠物设置里选一只'**
-  String get iosPetPipChoosePetHint;
-
-  /// No description provided for @iosPetPipReopen.
-  ///
-  /// In zh, this message translates to:
-  /// **'重新准备画中画'**
-  String get iosPetPipReopen;
 
   /// No description provided for @launchScreenTitle.
   ///
@@ -48680,7 +48530,7 @@ abstract class L10n {
   /// No description provided for @riskPetOverlayBody.
   ///
   /// In zh, this message translates to:
-  /// **'在系统设置给 鹏宝 AI 开「显示在其他应用上层」，宠物就能跨 App 出现。'**
+  /// **'在系统设置给 鹏宝 AI 开「显示在其他应用上层」，伙伴就能跨 App 出现。'**
   String get riskPetOverlayBody;
 
   /// No description provided for @riskPetOverlayAction.
@@ -49175,12 +49025,6 @@ abstract class L10n {
   /// **'外观,配色,颜色,主题色,强调色,图标'**
   String get searchKwTheme;
 
-  /// No description provided for @searchKwPets.
-  ///
-  /// In zh, this message translates to:
-  /// **'宠物,小鲸,桌宠,悬浮,鲸鱼'**
-  String get searchKwPets;
-
   /// No description provided for @searchKwPerformance.
   ///
   /// In zh, this message translates to:
@@ -49250,7 +49094,7 @@ abstract class L10n {
   /// No description provided for @searchKwSystemAccess.
   ///
   /// In zh, this message translates to:
-  /// **'权限一览,授权,悬浮窗,无障碍,后台弹出界面,麦克风,文件访问,通知权限,受限制的设置,补开权限'**
+  /// **'权限一览,授权,无障碍,后台弹出界面,麦克风,文件访问,通知权限,受限制的设置,补开权限'**
   String get searchKwSystemAccess;
 
   /// No description provided for @searchKwDiagnostics.
@@ -49480,48 +49324,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'启动图标,App 图标,图标'**
   String get searchKwAppIcon;
-
-  /// No description provided for @searchKwPetSize.
-  ///
-  /// In zh, this message translates to:
-  /// **'宠物大小,宠物尺寸'**
-  String get searchKwPetSize;
-
-  /// No description provided for @searchKwPetQuiet.
-  ///
-  /// In zh, this message translates to:
-  /// **'安静,宠物安静'**
-  String get searchKwPetQuiet;
-
-  /// No description provided for @searchKwPetOutside.
-  ///
-  /// In zh, this message translates to:
-  /// **'悬浮窗,桌面宠物,宠物悬浮'**
-  String get searchKwPetOutside;
-
-  /// No description provided for @searchKwPetDisplayWhen.
-  ///
-  /// In zh, this message translates to:
-  /// **'宠物显示,显示时机'**
-  String get searchKwPetDisplayWhen;
-
-  /// No description provided for @searchKwPetFade.
-  ///
-  /// In zh, this message translates to:
-  /// **'变淡,渐隐,透明,一直清晰'**
-  String get searchKwPetFade;
-
-  /// No description provided for @searchKwPetOverlayShows.
-  ///
-  /// In zh, this message translates to:
-  /// **'悬浮伙伴,小屋里的她,像素宠物,Live2D'**
-  String get searchKwPetOverlayShows;
-
-  /// No description provided for @searchKwPetOverlayFraming.
-  ///
-  /// In zh, this message translates to:
-  /// **'取景,全身,半身'**
-  String get searchKwPetOverlayFraming;
 
   /// No description provided for @searchKwWorkshop.
   ///
@@ -49880,7 +49682,7 @@ abstract class L10n {
   /// No description provided for @searchKwSlimMode.
   ///
   /// In zh, this message translates to:
-  /// **'精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,桌宠,宠物,鲸屿,社区,论坛'**
+  /// **'精简,简洁,收起,隐藏,功能太多,臃肿,伙伴,小屋,酒馆,鲸屿,社区,论坛'**
   String get searchKwSlimMode;
 
   /// No description provided for @searchKwAgents.
@@ -53063,12 +52865,6 @@ abstract class L10n {
   /// **'{mode} · 精简'**
   String slimInterfaceValue(String mode);
 
-  /// No description provided for @slimPets.
-  ///
-  /// In zh, this message translates to:
-  /// **'桌宠'**
-  String get slimPets;
-
   /// No description provided for @slimWhaleIsland.
   ///
   /// In zh, this message translates to:
@@ -53086,12 +52882,6 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'导入角色卡，开始一段故事'**
   String get slimTavernDetail;
-
-  /// No description provided for @slimPetsDetail.
-  ///
-  /// In zh, this message translates to:
-  /// **'聊天页里陪你干活的小宠物'**
-  String get slimPetsDetail;
 
   /// No description provided for @slimWhaleIslandDetail.
   ///
@@ -66107,18 +65897,6 @@ abstract class L10n {
   /// **'长按桌面图标，可以直接语音提问或开新对话'**
   String get viewTipLauncher;
 
-  /// No description provided for @viewTipPetBubble.
-  ///
-  /// In zh, this message translates to:
-  /// **'宠物冒泡时点一下，就跳到等你的那个对话'**
-  String get viewTipPetBubble;
-
-  /// No description provided for @viewTipPetPlay.
-  ///
-  /// In zh, this message translates to:
-  /// **'连点宠物三下会挠痒痒，长按可以换宠物'**
-  String get viewTipPetPlay;
-
   /// No description provided for @viewTipActivityStrip.
   ///
   /// In zh, this message translates to:
@@ -71242,7 +71020,7 @@ abstract class L10n {
   /// No description provided for @workshopPublishFromFileHint.
   ///
   /// In zh, this message translates to:
-  /// **'主题、宠物或伙伴的 ZIP，不用先导入'**
+  /// **'主题或伙伴的 ZIP，不用先导入'**
   String get workshopPublishFromFileHint;
 
   /// No description provided for @workshopPublishTitleEnHelper.
@@ -71800,7 +71578,7 @@ abstract class L10n {
   /// No description provided for @workshopPublishErrorPreviewPet.
   ///
   /// In zh, this message translates to:
-  /// **'这只宠物的画面超过 512 像素，做不了预览图。关掉预览图可以照常投稿。'**
+  /// **'图片超过 512 像素，做不了封面。换一张或移除后可以照常投稿。'**
   String get workshopPublishErrorPreviewPet;
 
   /// No description provided for @workshopPublishErrorPreviewConflict.

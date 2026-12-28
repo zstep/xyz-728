@@ -206,10 +206,7 @@ class _AuthorKnockTileState extends ConsumerState<_AuthorKnockTile> {
       final notifier = ref.read(easterEggProvider.notifier);
       await notifier.ready;
       final signals = await notifier.readAmbientSignals();
-      notifier.unlockFromKnocks(
-        hasCompanion: signals.hasCompanion,
-        hasRemoteHost: signals.hasRemoteHost,
-      );
+      notifier.unlockFromKnocks(hasCompanion: signals.hasCompanion, hasRemoteHost: signals.hasRemoteHost);
       if (mounted) {
         await showEasterEggTicketDialog(context, ref);
       }
@@ -255,9 +252,7 @@ class _AuthorKnockTileState extends ConsumerState<_AuthorKnockTile> {
         l10n.easterEggKeepsakePill(egg.unlockedCount, total),
         key: const ValueKey('author-keepsake-pill'),
         style: AppType.tabular(
-          (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(
-            color: colors.textTertiary,
-          ),
+          (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(color: colors.textTertiary),
         ),
       );
     }

@@ -507,8 +507,7 @@ class VisitTranscript extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < lines.length; i++)
-            arriving ? _Arrival(key: ValueKey(i), child: lineAt(i)) : lineAt(i),
+          for (var i = 0; i < lines.length; i++) arriving ? _Arrival(key: ValueKey(i), child: lineAt(i)) : lineAt(i),
         ],
       ),
     );

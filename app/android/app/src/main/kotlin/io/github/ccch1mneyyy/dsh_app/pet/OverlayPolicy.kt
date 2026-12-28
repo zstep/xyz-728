@@ -380,6 +380,8 @@ class OverlayMachine {
 
     /** The pack for the pushed id is loaded. */
     var hasPet = false
+    /** The companion float renderer is configured (the only out-of-app renderer now). */
+    var companionReady = false
     var interactive = true
     var phoneTask = false
     var dshService = false
@@ -491,8 +493,8 @@ class OverlayMachine {
             Decision(Visibility.HIDDEN, false, keepAlive && !dshService, null, wakeAt, why)
 
         if (!enabled) return hidden("off")
-        if (push == null || push.packId == null) return hidden("no pet")
-        if (!hasPet) return hidden("pack not loaded")
+        if (push == null) return hidden("no pet")
+        if (!companionReady && (push.packId == null || !hasPet)) return hidden("no pet")
         if (!canHost) return hidden("no window permission")
         if (appForeground) return hidden("app on screen")
         if (snoozed(now)) return hidden("snoozed", wakeAt = snoozedUntil)

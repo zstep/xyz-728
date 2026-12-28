@@ -24,10 +24,6 @@ enum SlimFeature {
   /// 酒馆: character cards and stories.
   tavern,
 
-  /// The pet in the chat (not the window over other apps, which 手机操控 and
-  /// she share: it has its own switch).
-  pets,
-
   /// 鲸屿's card at the top of 设置 (关于 keeps its own).
   whaleIsland,
 

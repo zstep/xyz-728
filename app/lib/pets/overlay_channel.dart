@@ -121,10 +121,9 @@ class PetOverlayStatus {
   final bool companionFallback;
   final String? companionProblem;
 
-  // iOS: the pet in picture-in-picture, which keeps phone control alive in the background
-  // (tooling/ios/pet-overlay-tests/README.md). Android sends none of these.
+  // Legacy iOS picture-in-picture fields; the native iOS implementation was removed.
 
-  /// The native side is the iOS picture-in-picture one.
+  /// The native side reports an iOS platform (legacy; no iOS implementation remains).
   final bool ios;
 
   /// Switched on, supported, a valid pet chosen, not stopped by an error: phone control may run.
@@ -454,8 +453,9 @@ class PetOverlayController extends Notifier<PetOverlayStatus> {
     _changes = _channel.statusChanges.listen(_set);
     ref.onDispose(() => _changes?.cancel());
     unawaited(_channel.status().then(_set));
-    // Until the native side answers: off, which is also the default there.
-    return const PetOverlayStatus();
+    // Until the native side answers: off and no native side, so nothing
+    // offers switches before the platform confirms it is there.
+    return const PetOverlayStatus.unavailable();
   }
 
   void _set(PetOverlayStatus s, {bool? refused}) {
