@@ -31,6 +31,7 @@ import '../../usage/usage_stats.dart';
 import '../common/usage_privacy_notice.dart';
 import '../onboarding/onboarding_flow.dart';
 import '../onboarding/setup_progress.dart';
+import '../pengbao/pengbao_session.dart';
 import '../remote/remote_screen.dart';
 import '../theme/theme.dart';
 import '../web/mode_home.dart';
@@ -361,6 +362,7 @@ class _RootGateState extends ConsumerState<RootGate> {
 
   @override
   Widget build(BuildContext context) {
+    final pengbao = PengbaoSession.of(context) != null;
     ref.watch(automaticDiagnosticsProvider);
     // Watch only the one-way startup readiness flags so post-launch setting or
     // runtime-field edits do not rebuild the app root.
@@ -379,7 +381,8 @@ class _RootGateState extends ConsumerState<RootGate> {
       // "重置运行环境" sends the user back through setup; 「卸载运行环境」
       // (localDeclined) stays home.
       ref.listen(localRuntimeProvider.select((s) => s.status.phase), (prev, next) {
-        if (_decided &&
+        if (!pengbao &&
+            _decided &&
             _step == null &&
             next == RuntimePhase.notInstalled &&
             prev != RuntimePhase.notInstalled &&
@@ -426,7 +429,7 @@ class _RootGateState extends ConsumerState<RootGate> {
     final OnboardingPrefs? onboardingPrefs = !_decided && loaded ? ref.read(onboardingPrefsProvider) : null;
     final pendingStep = _decided
         ? _step
-        : (loaded && !isDesktop
+        : (loaded && !isDesktop && !pengbao
               ? () {
                   final settings = ref.read(settingsProvider);
                   return initialOnboardingStep(
@@ -450,7 +453,7 @@ class _RootGateState extends ConsumerState<RootGate> {
         _chooseRuntime = !isDesktop && runtimeStepAsks(runtimeStatus!);
         // The choice shows what installing costs: read it before it opens.
         if (_chooseRuntime && _step != null) ref.read(localFootprintProvider);
-        if (!isDesktop) {
+        if (!isDesktop && !pengbao) {
           _resumeBeside(onboardingPrefs!.setupStep, runtimeStatus!);
         }
       }

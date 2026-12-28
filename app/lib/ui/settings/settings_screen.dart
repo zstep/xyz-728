@@ -56,6 +56,7 @@ import '../providers/providers_page.dart';
 import '../remote/agents_page.dart';
 import '../remote/host_status.dart';
 import '../remote/remote_screen.dart';
+import '../pengbao/pengbao_session.dart';
 import '../shell/brand_mark.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
@@ -538,6 +539,10 @@ class _SettingsOverviewState extends ConsumerState<SettingsOverview> {
     // Set when the card shows the remote host: its link state.
     String? hostLink;
     switch (account.phase) {
+      case _ when PengbaoSession.of(context) != null:
+        leading = Image.asset('assets/brand/pengbao.png', width: OverviewCard.avatarSize, height: OverviewCard.avatarSize);
+        title = '鹏宝 AI';
+        subtitle = l10n.commonSignedIn;
       case AccountPhase.signedIn:
         leading = AccountAvatar(profile: account.profile, size: OverviewCard.avatarSize);
         title = account.profile?.displayName ?? l10n.hubSettingsAccount;

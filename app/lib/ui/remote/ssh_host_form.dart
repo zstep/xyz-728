@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/ssh/ssh_link.dart';
@@ -59,7 +60,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   final _attachToken = TextEditingController();
   late final _remotePort = TextEditingController(text: '${widget.existing?.remotePort ?? 3080}');
   late SshDshMode _dshMode = widget.existing?.dshMode ?? widget.initialDshMode ?? SshDshMode.managed;
-  late bool _joinHive = widget.existing?.joinHive ?? (widget.initialDshMode == SshDshMode.none);
+  late bool _joinHive = widget.existing?.joinHive ?? (isDesktop && widget.initialDshMode == SshDshMode.none);
   late bool _compression = widget.existing?.compression ?? true;
 
   late SshAuthMethod _auth = widget.existing?.auth ?? SshAuthMethod.password;
@@ -828,7 +829,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                     ),
                   ],
                 ),
-                SettingsSwitchTile(
+                if (isDesktop) SettingsSwitchTile(
                   key: const ValueKey('ssh-form-join-hive'),
                   title: l10n.remoteSshJoinHive,
                   subtitle: l10n.remoteSshJoinHiveHelp,

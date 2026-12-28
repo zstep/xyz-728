@@ -11582,11 +11582,10 @@ class L10nEn extends L10n {
 
   @override
   String get computerNoDshTitle =>
-      'This computer has no DSH. Its other agents and the hive work as usual; conversations and files need DSH.';
+      'This computer has no DSH. Other agents still work. Conversations and files need DSH.';
 
   @override
-  String get computerDshIdleTitle =>
-      'DSH is not running. Other agents and the hive work as usual; chats and files need it started.';
+  String get computerDshIdleTitle => 'DSH is not running. Other agents still work. Start DSH to use chats and files.';
 
   @override
   String get computerNoChatsYet => 'Chats appear here once DSH runs';
@@ -27575,7 +27574,7 @@ class L10nEn extends L10n {
 
   @override
   String get remoteSshModeAgentHostHelp =>
-      'No DSH needed — requires Node 22+ on the host; manages agents automatically and can join Hive';
+      'No DSH needed — requires Node 22+ on the host; manages agents automatically';
 
   @override
   String get remoteSshAgentHostFooter =>

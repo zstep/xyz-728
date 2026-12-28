@@ -1,4 +1,4 @@
-// Mobile SshHostFormPage agentHost mode + joinHive toggle and RemoteScreen
+// Mobile SshHostFormPage agentHost mode without Hive and RemoteScreen
 // paired computer relay editing (URL validation, token save/clear, relay clear)
 // plus agentHost/Hive SSH row subtitle & zero-login copy clarity.
 
@@ -12,7 +12,6 @@ import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/ui/remote/link_progress.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
 import 'package:dsh_app/ui/remote/ssh_host_form.dart';
-import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:dsh_remote/dsh_remote.dart' show X25519KeyPair, gatewayKeyHash;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +29,7 @@ Future<void> _frames(WidgetTester tester, [int n = 10]) async {
 }
 
 void main() {
-  testWidgets('SshHostFormPage agents-only mode hides DSH fields, toggles joinHive, and saves without port/token', (
+  testWidgets('SshHostFormPage agents-only mode hides DSH fields, hides Hive, and saves without port/token', (
     tester,
   ) async {
     usePhoneSurface(tester);
@@ -69,7 +68,7 @@ void main() {
     expect(find.text('仅 Agent'), findsOneWidget);
     expect(find.text('托管 DSH'), findsOneWidget);
     expect(find.text('已有 DSH'), findsOneWidget);
-    expect(find.text('免装 DSH，只需远端有 Node 22+，自动托管 Agent 并可加入蜂巢'), findsOneWidget);
+    expect(find.text('免装 DSH，只需远端有 Node 22+，自动托管 Agent'), findsOneWidget);
 
     // DSH-only controls & npm install command are hidden in agentHost mode.
     expect(find.text('启动命令'), findsNothing);
@@ -78,9 +77,8 @@ void main() {
     expect(find.text('重启托管 DSH'), findsNothing);
     expect(find.textContaining('npm i -g @deepseek-ai/dsh'), findsNothing);
 
-    // joinHive starts ON for initialDshMode: agentHost.
-    final joinTile = find.byKey(const ValueKey('ssh-form-join-hive'));
-    expect(tester.widget<SettingsSwitchTile>(joinTile).value, isTrue);
+    expect(find.byKey(const ValueKey('ssh-form-join-hive')), findsNothing);
+    expect(find.textContaining('蜂巢'), findsNothing);
 
     // Fill required SSH fields only (no remotePort/attachToken needed).
     await tester.enterText(find.byType(TextField).at(0), 'GPU 节点');
@@ -92,16 +90,6 @@ void main() {
     );
     await tester.ensureVisible(passwordField);
     await tester.enterText(passwordField, 'synthetic-pw');
-
-    // Toggle joinHive off then back on to verify persistence.
-    await tester.ensureVisible(joinTile);
-    await tester.pumpAndSettle();
-    await tester.tap(joinTile);
-    await tester.pumpAndSettle();
-    expect(tester.widget<SettingsSwitchTile>(joinTile).value, isFalse);
-    await tester.tap(joinTile);
-    await tester.pumpAndSettle();
-    expect(tester.widget<SettingsSwitchTile>(joinTile).value, isTrue);
 
     // Trigger Test connection -> connects SSH cleanly without DSH scripts and pins host key.
     await tester.tap(find.widgetWithText(FilledButton, '测试连接'));
@@ -115,7 +103,7 @@ void main() {
     expect(server.last.scripts, isEmpty);
     expect(tester.widget<LinkProgressCard>(find.byType(LinkProgressCard)).status.phase, HostLinkPhase.connected);
 
-    // Save persists SshDshMode.none + joinHive + pinned fingerprint cleanly.
+    // Save persists SshDshMode.none + pinned fingerprint cleanly.
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await _frames(tester);
 
@@ -124,7 +112,7 @@ void main() {
     expect(saved.host, 'gpu.example.com');
     expect(saved.user, 'dev');
     expect(saved.dshMode, SshDshMode.none);
-    expect(saved.joinHive, isTrue);
+    expect(saved.joinHive, isFalse);
     expect(saved.hostKeyFingerprint, server.hostKey.fingerprint);
     expect(tester.takeException(), isNull);
   });
@@ -184,7 +172,7 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -320));
     await _frames(tester, 4);
     expect(sshFooter, findsOneWidget);
-    expect(find.text('dev@gpu.example.com · 仅 Agent · 蜂巢'), findsOneWidget);
+    expect(find.text('dev@gpu.example.com · 仅 Agent'), findsOneWidget);
 
     // Open _editComputer dialog.
     final computerTile = find.byKey(ValueKey('computer-$computerId'));

@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/account_state.dart';
-import '../../state/android_features.dart';
 import '../../state/settings_state.dart';
 import '../chat/balance_widgets.dart' show BalanceSettingsLine;
 import '../common/app_dialog.dart';
@@ -20,7 +19,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'account_widgets.dart';
 import '../common/brief_notice.dart';
-import '../pengbao/pengbao_page.dart';
+import '../pengbao/pengbao_session.dart';
 
 /// 账号: the DeepSeek account of the on-device engine (profile, wallets, top-up,
 /// sign-out; the browser sign-in otherwise) and the API Key, the other way in.
@@ -118,6 +117,37 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final session = PengbaoSession.of(context);
+    if (session != null) {
+      return AppPage.list(
+        title: '鹏宝 AI',
+        children: [
+          const SettingsSection(children: [
+            SettingsTile(icon: AppIcons.voice, title: '语音输入与朗读', subtitle: '鹏宝会话使用网页端语音配置'),
+          ]),
+          const ApiKeySection(),
+          SettingsTile(
+            icon: AppIcons.logout,
+            title: '退出登录',
+            danger: true,
+            onTap: () async {
+              final ok = await showAppDialog<bool>(
+                context: context,
+                builder: (dialog) => AlertDialog(
+                  title: const Text('退出鹏宝 AI？'),
+                  content: const Text('未发送的鹏宝草稿将被舍弃。'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+                    FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l10n.commonSignOut)),
+                  ],
+                ),
+              );
+              if (mounted && ok == true) session.signOut();
+            },
+          ),
+        ],
+      );
+    }
     final state = ref.watch(accountProvider);
     return AppPage.list(
       title: l10n.engineAccountTitle,
@@ -126,16 +156,6 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           GlassIconButton(icon: AppIcons.refresh, tooltip: l10n.engineAccountRefresh, onPressed: _refresh),
       ],
       children: [
-        if (const {'android', 'ios', 'ohos'}.contains(ref.watch(operatingSystemProvider)))
-          Card(
-            child: ListTile(
-              leading: const Icon(AppIcons.askAi),
-              title: const Text('鹏宝 AI'),
-              subtitle: const Text('登录鹏宝账号并使用可用模型'),
-              trailing: const Icon(AppIcons.disclosure),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PengbaoPage())),
-            ),
-          ),
         AnimatedSwitcher(
           duration: AppMotion.of(context, AppMotion.standard),
           switchInCurve: AppMotion.enter,

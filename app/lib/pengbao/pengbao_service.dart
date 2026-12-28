@@ -54,6 +54,10 @@ class PengbaoService {
       _storage = storage ?? const AppSecureStorage();
 
   final Future<WebSocket> Function(String) socket;
+
+  /// Told when a session is gone: 退出登录, a refresh the site refused, an
+  /// account it does not admit. The one sign-in of the app follows it.
+  void Function()? onSessionLost;
   PengbaoRelay? _relay;
   void disconnect() {
     unawaited(_relay?.close());
@@ -141,7 +145,9 @@ class PengbaoService {
     disconnect();
     _session++;
     _rotating = null;
+    final had = _access != null || _refresh != null;
     _refresh = _access = _challenge = _rotationId = null;
+    if (had) onSessionLost?.call();
     return _storage.delete(key: _refreshKey);
   }
 

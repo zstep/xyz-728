@@ -67,7 +67,14 @@ final class VoiceChannel: NSObject, FlutterStreamHandler {
       result(AVAudioSession.sharedInstance().recordPermission == .granted ? "granted" : "denied")
     case "requestPermission": requestPermission(result)
     case "openSettings": openAppSettings(UIApplication.openSettingsURLString, result: result)
-    case "startRecognizer": startRecognizer(args, result: result)
+    case "startRecognizer":
+      if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+        SFSpeechRecognizer.requestAuthorization { _ in
+          onMain { self.startRecognizer(args, result: result) }
+        }
+      } else {
+        startRecognizer(args, result: result)
+      }
     case "startRecorder":
       let seconds = min(max(args["maxSeconds"] as? Int ?? 60, 1), 600)
       begin(args, result: result) { RecorderSession(maxSeconds: seconds, emit: $0) }
@@ -81,30 +88,17 @@ final class VoiceChannel: NSObject, FlutterStreamHandler {
     }
   }
 
-  /// The microphone is what's asked for; the recognizer's own question comes with
-  /// it, so dictating doesn't stop for a second dialog. Refused, the recorder works
-  /// without it and `capabilities` stops offering the recognizer.
+  // Web transcription only records. Ask for Apple Speech on its own path.
   private func requestPermission(_ result: @escaping FlutterResult) {
     let audio = AVAudioSession.sharedInstance()
     switch audio.recordPermission {
-    case .granted: askSpeech { result("granted") }
+    case .granted: result("granted")
     case .denied: result("blocked")
     default:
       audio.requestRecordPermission { granted in
-        onMain {
-          if granted {
-            self.askSpeech { result("granted") }
-          } else {
-            result("denied")
-          }
-        }
+        onMain { result(granted ? "granted" : "denied") }
       }
     }
-  }
-
-  private func askSpeech(then done: @escaping () -> Void) {
-    guard SFSpeechRecognizer.authorizationStatus() == .notDetermined else { return done() }
-    SFSpeechRecognizer.requestAuthorization { _ in onMain(done) }
   }
 
   private func startRecognizer(_ args: [String: Any], result: @escaping FlutterResult) {

@@ -23,6 +23,7 @@ import '../features/feature_kit.dart';
 import '../features/feature_widgets.dart';
 import '../onboarding/api_key_page.dart' show maskApiKey;
 import '../settings/index/spots.dart';
+import '../pengbao/pengbao_session.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -197,7 +198,11 @@ class _OfficialAccounts extends ConsumerWidget {
       row = ListPageRow(
         leading: const Monogram('DeepSeek'),
         title: 'DeepSeek',
-        subtitle: subtitle,
+        subtitle: PengbaoSession.of(context) == null
+            ? subtitle
+            : settings.hasApiKey
+            ? l10n.engineFieldConfigured
+            : 'API Key',
         trailing: ProviderDot(tone),
         chevron: true,
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AccountPage())),

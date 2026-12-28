@@ -503,7 +503,6 @@ class HostAlertTracker {
     this.onReannounce,
     this.onRequestEpochChanged,
     this.onCompanionSignal,
-    this.onRunningEdge,
     this._companionConnection,
     this.isCompanionAttached,
     this.announceDelay = const Duration(milliseconds: 800),
@@ -539,7 +538,6 @@ class HostAlertTracker {
   final void Function(ChatAlert alert)? onReannounce;
   final void Function(HostRef host)? onRequestEpochChanged;
   final void Function(CompanionAlertDelivery delivery)? onCompanionSignal;
-  final void Function(String sessionId)? onRunningEdge;
   Object? _companionConnection;
   Object? get companionConnection => _companionConnection;
   final bool Function()? isCompanionAttached;
@@ -756,10 +754,7 @@ class HostAlertTracker {
         if (!running) _companionRunning.remove(sessionId);
         _running[sessionId] = running;
         final awaiting = !running && _awaitingTurn.remove(sessionId);
-        if (running) {
-          _awaitingTurn.remove(sessionId);
-          onRunningEdge?.call(sessionId);
-        }
+        if (running) _awaitingTurn.remove(sessionId);
         if (running || was != false || awaiting) _statusRevision[sessionId] = ++_revision;
         if (running) _pendingIdle.remove(sessionId);
         if (!running && (was != false || awaiting)) {

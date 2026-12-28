@@ -11054,10 +11054,10 @@ class L10nZh extends L10n {
   }
 
   @override
-  String get computerNoDshTitle => '这台电脑上没有 DSH。其他 Agent 和蜂巢照常可用，对话、文件这些要 DSH。';
+  String get computerNoDshTitle => '这台电脑上没有 DSH。其他 Agent 照常可用，对话、文件这些要 DSH。';
 
   @override
-  String get computerDshIdleTitle => 'DSH 还没启动。其他 Agent 和蜂巢照常可用，对话和文件要先启动它。';
+  String get computerDshIdleTitle => 'DSH 还没启动。其他 Agent 照常可用，对话和文件要先启动它。';
 
   @override
   String get computerNoChatsYet => '启动 DSH 后，对话会列在这里';
@@ -26336,7 +26336,7 @@ class L10nZh extends L10n {
   String get remoteSshConnectionMode => '连接方式';
 
   @override
-  String get remoteSshModeAgentHostHelp => '免装 DSH，只需远端有 Node 22+，自动托管 Agent 并可加入蜂巢';
+  String get remoteSshModeAgentHostHelp => '免装 DSH，只需远端有 Node 22+，自动托管 Agent';
 
   @override
   String get remoteSshAgentHostFooter => '仅需远端已安装 Node 22+，首次连接时自动部署轻量 Agent 主机。';

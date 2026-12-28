@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:dsh_app/pengbao/pengbao_computer.dart';
 import 'package:dsh_app/pengbao/pengbao_relay.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
+import 'package:dsh_app/pengbao/pengbao_voice.dart';
 import 'package:dsh_app/secrets/secure_storage.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:dsh_app/ui/pengbao/pengbao_mobile.dart';
@@ -375,6 +376,7 @@ void main() {
     final computer = PengbaoComputer(cloud);
     await computer.discover(auto: true);
     expect(computer.ready, isFalse);
+    expect(computer.local, isTrue);
     expect(computer.devices.map((device) => device.name), ['Studio', 'Laptop']);
     expect(desk.hellos, isEmpty);
     computer.dispose();
@@ -404,7 +406,7 @@ void main() {
         'tts': {'engine': 'openai', 'voice': 'alloy'},
       },
     );
-    expect(await cloud.transcribe(Uint8List(8)), '你好');
+    expect(await PengbaoRecognizer(cloud).transcribe(Uint8List(8)), '你好');
     final clip = await cloud.speak('hello');
     expect(clip.mime, 'audio/wav');
     expect(clip.bytes, hasLength(8));

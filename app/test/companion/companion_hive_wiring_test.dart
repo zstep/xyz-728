@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/companion/companion_agent.dart';
 import 'package:dsh_app/companion/companion_hive.dart';
 import 'package:dsh_app/companion/companion_keeper.dart';
@@ -208,6 +209,9 @@ http.Response _sseReply({
 
 void main() {
   setUp(() {
+    // The Hive controls now belong to the desktop app.
+    debugDesktop = true;
+    addTearDown(() => debugDesktop = false);
     SharedPreferences.setMockInitialValues({
       'companion_touch_hint_done': true,
       'companion_home_hint_done': true,

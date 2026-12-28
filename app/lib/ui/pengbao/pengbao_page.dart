@@ -2,44 +2,79 @@ import 'dart:async';
 import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart';
 import '../../pengbao/pengbao_service.dart';
 import '../../pengbao/pengbao_voice.dart';
-import '../../state/app_info.dart';
+import '../../state/agent_backend_state.dart';
 import '../../state/attachments.dart';
+import '../../state/hosts_state.dart';
+import '../../state/sessions_state.dart';
+import '../../state/settings_state.dart';
+import '../bots/bots_page.dart';
+import '../chat/chat_chrome.dart';
+import '../chat/chat_header.dart';
+import '../chat/composer.dart';
+import '../chat/empty_actions.dart';
+import '../chat/empty_state.dart';
+import '../chat/model_sheet.dart';
+import '../chat/render/markdown_body.dart';
+import '../chat/secret_mask.dart';
+import '../chat/widgets/message_actions.dart';
+import '../chat/widgets/user_bubble.dart';
+import '../common/list_page_row.dart';
+import '../chat/widgets/attachments.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
-import '../common/discard_guard.dart';
+import '../common/status_dot.dart';
+import '../shell/brand_mark.dart';
+import '../shell/drawer/session_tile.dart';
 import '../theme/app_icons.dart';
+import 'pengbao_session.dart';
 
-part 'pengbao_views.dart';
-part 'pengbao_device_views.dart';
 part 'pengbao_bot_views.dart';
+part 'pengbao_device_views.dart';
+part 'pengbao_drawer.dart';
+part 'pengbao_views.dart';
 
-class PengbaoPage extends StatefulWidget {
-  const PengbaoPage({super.key, this.service, this.picker});
-  final PengbaoService? service;
-  final AttachmentPicker? picker;
+/// A conversation backend inside the native shell. Keep the three drafts
+/// alive when the user opens an engine session or changes devices.
+class PengbaoWorkspace extends ConsumerStatefulWidget {
+  const PengbaoWorkspace({super.key, required this.session, required this.child});
+  final PengbaoSession session;
+  final Widget child;
 
   @override
-  State<PengbaoPage> createState() => _PengbaoPageState();
+  ConsumerState<PengbaoWorkspace> createState() => _PengbaoWorkspaceState();
 }
 
-class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
+class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with WidgetsBindingObserver {
+  final _edges = ChatScrollEdges();
+  bool _engine = false;
+  Future<List<CloudTitle>>? _titles;
+  void _reloadHistory() => setState(() => _titles = null);
+  void _useEngine() => setState(() => _engine = true);
+  final _filter = TextEditingController();
+
   final _remotePrompt = TextEditingController();
   PengbaoComputer? _computer;
   PengbaoVoice? _voice;
-  bool get _remote => !_botMode && _computer?.ready == true;
-  bool get _hasDraft => _draft || _botPrompt.text.isNotEmpty || _remotePrompt.text.isNotEmpty;
-
+  // Auto-connect must not change the destination of a draft or an upload.
+  bool _stayLocal = false;
+  bool _autoConnecting = false;
+  bool get _remote => !_botMode && !_stayLocal && _computer?.ready == true;
   void _rebuild() {
     if (mounted) setState(() {});
   }
 
   void _onDevice() {
     if (!mounted) return;
+    if (_autoConnecting && _computer!.ready) {
+      _autoConnecting = false;
+      _stayLocal = _draft || _turn != null || _busy;
+    }
     if (!_computer!.ready) _remotePrompt.clear();
     _rebuild();
     if (_remote) _bottom();
@@ -48,17 +83,6 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) _voice?.cancel();
-    if (state == AppLifecycleState.resumed && _ready && !_busy) {
-      unawaited(
-        _run(() async {
-          final account = await _service.cloud();
-          if (account.account != _cloud!.account) {
-            await _service.signOut();
-            throw const PengbaoFailure('账号已变更，请重新登录');
-          }
-        }),
-      );
-    }
   }
 
   Widget _microphone(TextEditingController prompt, bool enabled) {
@@ -79,7 +103,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
       onPressed: !enabled
           ? null
           : () => _run(() async {
-              final voice = _voice = PengbaoVoice(_cloud!);
+              final voice = _voice = PengbaoVoice(_cloud);
               final remote = _remote ? _computer?.device : null;
               try {
                 final text = await voice.dictate(_rebuild);
@@ -95,7 +119,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   }
 
   Future<void> _readAloud(String text) => _run(() async {
-    final voice = _voice = PengbaoVoice(_cloud!);
+    final voice = _voice = PengbaoVoice(_cloud);
     _rebuild();
     try {
       await voice.read(text, _rebuild);
@@ -103,14 +127,11 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
       _voice = null;
     }
   });
-  late final _service = widget.service ?? PengbaoService();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  final _code = TextEditingController();
+  PengbaoService get _service => widget.session.service;
+  PengbaoCloud get _cloud => widget.session.cloud;
   final _prompt = TextEditingController();
   final _scroll = ScrollController();
   final _uploads = <PengbaoUpload>[];
-  PengbaoCloud? _cloud;
   BotWorkspace? _workspace;
   BotWorkspace get _bots => _workspace!;
   bool get _botMode => _workspace?.botMode == true;
@@ -119,14 +140,11 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   String? _running;
   String _answer = '';
   String? _action;
-  String? _draftOwner;
   CloudChat? _chat;
   CloudTurn? _turn;
   List<PengbaoModel> _models = const [];
   String? _model;
   String? _error;
-  bool _mfa = false;
-  bool _recovery = false;
   bool _busy = false;
   bool _conflict = false;
   Completer<void>? _cancel;
@@ -135,17 +153,12 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(
-      _run(() async {
-        await _service.restore();
-        if (_service.signedIn) await _connect();
-      }),
-    );
+    unawaited(_run(_connect));
   }
 
   bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty;
-  bool get _ready => _service.signedIn && _cloud != null;
-  bool get _editable => !_busy && (_botMode || _turn == null);
+  bool get _ready => _workspace != null;
+  bool get _editable => !_busy && (_botMode || _remote || _turn == null);
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -160,13 +173,6 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
       if (!mounted) return;
       _error = error is PengbaoFailure ? error.message : '操作未完成，请检查网络或设备存储后重试';
       _conflict = error is PengbaoFailure && error.statusCode == 409;
-      if (!_service.signedIn && _cloud != null) {
-        _cloud = null;
-        _clearBots();
-        _mfa = _recovery = false;
-        _password.clear();
-        _code.clear();
-      }
     } finally {
       if (mounted) {
         setState(() {
@@ -178,15 +184,12 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   }
 
   Future<void> _connect() async {
-    final cloud = await _service.cloud();
+    final cloud = _cloud;
     final models = await _service.models();
     final pending = await cloud.pending();
     final workspace = BotWorkspace(cloud);
     await workspace.restore();
     if (!mounted) return;
-    if (_draftOwner != cloud.account) _reset();
-    _draftOwner = cloud.account;
-    _cloud = cloud;
     _workspace = workspace;
     final computer = _computer = PengbaoComputer(cloud)..addListener(_onDevice);
     _models = models;
@@ -197,10 +200,19 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
     try {
       if (id != null) _chat = await cloud.open(id);
     } finally {
-      if (mounted && _service.signedIn) await computer.discover(auto: true);
+      if (mounted && _service.signedIn) unawaited(_discover(computer));
     }
     if (_turn == null) _selectModel(_chat?.model ?? _model);
     _bottom();
+  }
+
+  Future<void> _discover(PengbaoComputer computer) async {
+    _autoConnecting = true;
+    try {
+      await computer.discover(auto: true);
+    } catch (_) {
+      if (mounted && _autoConnecting) setState(() => _error = '暂时无法获取电脑列表，可继续使用本机');
+    }
   }
 
   void _selectModel(String? model) {
@@ -222,16 +234,6 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
       _model = model;
     }
   });
-
-  void _clearBots() {
-    _computer?.dispose();
-    _computer = null;
-    _remotePrompt.clear();
-    _workspace = null;
-    _botPrompt.clear();
-    _botModel = _running = _action = null;
-    _answer = '';
-  }
 
   void _selectBotModel() {
     final model = _bots.model ?? _model;
@@ -263,7 +265,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
         });
         _bottom();
       }
-      if (mounted) _botPrompt.clear();
+      if (mounted && _botPrompt.text.trim() == prompt) _botPrompt.clear();
     } catch (_) {
       if (cancel.isCompleted) throw const PengbaoFailure('生成已停止');
       rethrow;
@@ -275,40 +277,6 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   });
 
   void _remove(PengbaoUpload item) => setState(() => _uploads.remove(item));
-  void _toggleRecovery() => setState(() => _recovery = !_recovery);
-
-  Future<void> _signIn() => _run(() async {
-    final complete = await _service.signIn(
-      _email.text.trim(),
-      _password.text,
-      code: _mfa ? _code.text.trim() : null,
-      recovery: _recovery,
-    );
-    if (!mounted) return;
-    _mfa = !complete;
-    if (complete) {
-      _code.clear();
-      _password.clear();
-      _cloud = null;
-      await _connect();
-    }
-  });
-
-  Future<void> _signOut() => _run(() async {
-    if (_hasDraft && !await _confirm('退出并舍弃未发送的草稿？')) return;
-    if (!mounted) return;
-    _reset();
-    _clearBots();
-    _cloud = null;
-    _models = const [];
-    _email.clear();
-    _password.clear();
-    _code.clear();
-    _mfa = _recovery = false;
-    setState(() {});
-    await _service.signOut();
-  });
-
   Future<void> _switch([String? id]) async {
     if (_botMode) {
       if (!await _allowBotChange()) return;
@@ -318,7 +286,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
       return;
     }
     if (_draft && !await _confirm('切换会话并舍弃未发送的草稿？')) return;
-    final chat = id == null ? null : await _cloud!.open(id);
+    final chat = id == null ? null : await _cloud.open(id);
     await _bots.rememberCloud(id);
     if (!mounted) return;
     _reset();
@@ -330,7 +298,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   Future<void> _list() async {
     List<CloudTitle>? rows;
     await _run(() async {
-      rows = _botMode ? _bots.history : await _cloud!.list();
+      rows = _botMode ? _bots.history : await _cloud.list();
     });
     if (!mounted || rows == null) return;
     final selected = await showAppSheet<String>(context, builder: (context) => _history(context, rows!));
@@ -338,7 +306,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   }
 
   Future<void> _refresh() => _run(() async {
-    if (!_botMode && _chat != null) _chat = await _cloud!.open(_chat!.id);
+    if (!_botMode && _chat != null) _chat = await _cloud.open(_chat!.id);
     _models = await _service.models();
     _selectModel(_model);
     if (!_models.any((m) => m.id == _botModel)) _selectBotModel();
@@ -346,10 +314,18 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   });
 
   Future<void> _pick() => _run(() async {
-    final selected = await (widget.picker ?? createAttachmentPicker()).pickFiles(
-      limit: maxAttachments - _uploads.length,
-      heldBytes: _uploads.fold(0, (n, item) => n + item.bytes.length),
-    );
+    final source = await showAttachMenu(context);
+    if (!mounted || source == null) return;
+    final picker = widget.session.picker ?? createAttachmentPicker();
+    final limit = maxAttachments - _uploads.length;
+    final selected = switch (source) {
+      AttachSource.gallery => PickedAttachments(await picker.pickImages(limit: limit)),
+      AttachSource.camera => PickedAttachments([?await picker.takePhoto()]),
+      AttachSource.files => await picker.pickFiles(
+        limit: limit,
+        heldBytes: _uploads.fold(0, (n, item) => n + item.bytes.length),
+      ),
+    };
     if (!mounted) return;
     _error = selected.problem;
     for (final item in selected.attachments) {
@@ -367,7 +343,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
       item.error = null;
     });
     try {
-      await _cloud!.upload(
+      await _cloud.upload(
         item,
         abort: cancel.future,
         onProcessing: () {
@@ -393,7 +369,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   }
 
   Future<void> _send() => _run(() async {
-    final cloud = _cloud!;
+    final cloud = _cloud;
     if (_turn == null) {
       final prompt = _prompt.text.trim();
       if (prompt.isEmpty && _uploads.isEmpty) return;
@@ -430,8 +406,9 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
 
   Future<void> _save({bool branch = false}) async {
     final turn = _turn!;
-    _chat = await _cloud!.save(turn, branch: branch);
+    _chat = await _cloud.save(turn, branch: branch);
     _turn = null;
+    _titles = null;
     await _bots.rememberCloud(_chat!.id);
     if (_chat!.tip != turn.assistant['id']) _error = '已保存到原分支，当前显示网页端最新分支';
     _bottom();
@@ -440,7 +417,7 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   Future<void> _edit() => _run(() async {
     final turn = _turn!;
     if (!await _confirm(turn.complete ? '放弃待保存的回复？' : '返回编辑并放弃本次生成的内容？')) return;
-    await _cloud!.remember(null);
+    await _cloud.remember(null);
     if (!mounted) return;
     if (!turn.complete) {
       _prompt.text = turn.user['content'];
@@ -462,10 +439,8 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
     _computer?.dispose();
     _remotePrompt.dispose();
     _stop();
-    _service.close();
-    _email.dispose();
-    _password.dispose();
-    _code.dispose();
+    _filter.dispose();
+    _edges.dispose();
     _prompt.dispose();
     _botPrompt.dispose();
     _scroll.dispose();
@@ -473,72 +448,15 @@ class _PengbaoPageState extends State<PengbaoPage> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => DiscardGuard(
-    listenable: Listenable.merge([_prompt, _botPrompt, _remotePrompt]),
-    isDirty: () => _ready && _hasDraft,
-    child: Scaffold(
-      drawer: _ready ? _sidebar() : null,
-      appBar: AppBar(
-        title: Text(
-          _botMode
-              ? _bots.selected.title
-              : _remote
-              ? '电脑会话'
-              : (_computer?.local == true ? _chat?.title : null) ?? '鹏宝 AI',
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          if (_remote) ...[
-            IconButton(
-              tooltip: '电脑会话',
-              onPressed: _busy || _computer!.loading ? null : _remoteHistory,
-              icon: const Icon(AppIcons.history),
-            ),
-            IconButton(
-              tooltip: '新建电脑会话',
-              onPressed: _busy || _computer!.loading ? null : () => _openRemote(null),
-              icon: const Icon(AppIcons.add),
-            ),
-          ] else if (_ready && (_botMode || _computer!.local)) ...[
-            IconButton(
-              tooltip: _botMode ? 'Bot 历史' : '云端会话',
-              onPressed: _editable ? _list : null,
-              icon: const Icon(AppIcons.history),
-            ),
-            IconButton(
-              tooltip: '新建会话',
-              onPressed: _editable ? () => _run(() => _switch()) : null,
-              icon: const Icon(AppIcons.add),
-            ),
-            IconButton(tooltip: '刷新', onPressed: _editable ? _refresh : null, icon: const Icon(AppIcons.refresh)),
-          ],
-          if (_service.signedIn)
-            IconButton(tooltip: '退出登录', onPressed: _busy ? null : _signOut, icon: const Icon(AppIcons.logout)),
-        ],
-      ),
-      body: _ready
-          ? Column(
-              children: [
-                _connectionBar(),
-                _modeBar(),
-                Expanded(
-                  child: _remote
-                      ? _computerView()
-                      : _botMode || _computer!.local
-                      ? _chatView()
-                      : _deviceGate(),
-                ),
-              ],
-            )
-          : !_service.signedIn
-          ? _busy && !_mfa && _email.text.isEmpty
-                ? const Center(child: _Bird(88))
-                : _loginView()
-          : Center(
-              child: _busy
-                  ? const CircularProgressIndicator()
-                  : TextButton(onPressed: () => _run(_connect), child: Text('${_error ?? ""} · 重试')),
-            ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    ref.watch(settingsProvider.select((s) => (s.chatSuggestions, s.hardwareEnterSends)));
+    final session = ref.watch(currentSessionProvider);
+    final agent = ref.watch(activeAgentBackendProvider);
+    final local = ref.watch(activeHostProvider).isLocal;
+    return PengbaoPane._(
+      state: this,
+      active: !_engine && session == null && agent == null && local,
+      child: widget.child,
+    );
+  }
 }

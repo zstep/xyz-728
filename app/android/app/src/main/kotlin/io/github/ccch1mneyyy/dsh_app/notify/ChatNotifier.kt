@@ -146,9 +146,9 @@ class ChatNotifier(private val app: Context) {
     private val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val keyguard = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
 
-    /** Whether notifications can show at all, per channel. Creates the channels first. */
+    // With targetSdk 28, creating the first channel can bring up Android 13's
+    // notification prompt. A startup status read must not create one.
     fun status(): Map<String, Any> {
-        ensureChannels()
         val groupBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             nm.getNotificationChannelGroup(GROUP_ID)?.isBlocked == true
         fun open(id: String) = !groupBlocked &&

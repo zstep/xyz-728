@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../desktop/platform.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/relay/relay_backend.dart';
 import '../../runtime/local_footprint.dart';
@@ -927,7 +928,7 @@ class _SshRow extends ConsumerWidget {
     final subtitle = [
       config.address,
       if (config.dshMode == SshDshMode.none) l10n.remoteAgentsOnly,
-      if (config.joinHive) l10n.hiveTitle,
+      if (isDesktop && config.joinHive) l10n.hiveTitle,
     ].join(' · ');
     return Semantics(
       selected: active,

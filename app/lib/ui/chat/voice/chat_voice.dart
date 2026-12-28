@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../pengbao/pengbao_voice.dart';
 import '../../../speech/voice_cloud.dart';
 import '../../../state/account_state.dart';
 import '../../../state/android_features.dart';
@@ -20,6 +21,7 @@ import '../../../usage/usage_stats.dart';
 import '../../../voice/live_words.dart';
 import '../../../voice/live_words_model.dart';
 import '../../../voice/streaming_pcm.dart';
+import '../../pengbao/pengbao_session.dart';
 import 'voice_controller.dart';
 
 /// Dictation into [input]: the voice settings' recognizer, live words where a
@@ -28,6 +30,18 @@ import 'voice_controller.dart';
 /// for as long as the page's [ref] lives. Make it in initState, not on first
 /// use: [mounted] is the page's own.
 VoiceInputController chatVoiceInput(WidgetRef ref, TextEditingController input, bool Function() mounted) {
+  final session = ref.context.getInheritedWidgetOfExactType<PengbaoSession>();
+  if (session != null) {
+    return VoiceInputController(
+      input: input,
+      bridge: ref.read(voiceBridgeProvider),
+      client: () => null,
+      inputOwner: () => mounted() ? ref.read(activeHostProvider) : null,
+      mode: () async => VoiceMode.cloud,
+      cloud: (_) async => PengbaoRecognizer(session.cloud),
+      cloudLikely: () => true,
+    );
+  }
   final voice = VoiceInputController(
     input: input,
     bridge: ref.read(voiceBridgeProvider),

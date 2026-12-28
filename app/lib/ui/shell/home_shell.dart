@@ -19,7 +19,6 @@ import '../../pets/pet_overlay_bridge.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/android_features.dart';
 import '../../state/drawer_view_state.dart' show drawerSelectionProvider;
-import '../../state/hive_state.dart' show hiveAcrossBridgeProvider;
 import '../../state/quick_panel_state.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
@@ -37,6 +36,7 @@ import '../notify/background_net_host.dart';
 import '../notify/background_pause_host.dart';
 import '../notify/chat_alert_host.dart';
 import '../notify/voice_model_host.dart';
+import '../pengbao/pengbao_page.dart';
 import '../plugins/plugins_screen.dart';
 import '../pets/pet_settings_page.dart';
 import '../phone/phone_stop_watcher.dart';
@@ -356,6 +356,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     // swapping under the finger that picked it.
     final chat =
         widget.chatBuilder?.call(_onMenu) ??
+        PengbaoPane.of(context)?.chat(context, _onMenu) ??
         KeyedSubtree(
           key: ValueKey(engine ?? ''),
           child: external
@@ -364,8 +365,6 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
         );
     // The floating pet outside the app hears every pet state.
     ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
-    // Keep the phone's cross-device HiveNode mesh link alive while connected to a paired computer.
-    if (!desktop) ref.listen<void>(hiveAcrossBridgeProvider, (_, _) {});
 
     // A computer has its own window frame (no drawer or quick panel to pull):
     // skip mobile-only MediaQuery / adaptive-layout / drawer watches so resizing

@@ -1,38 +1,6 @@
 part of 'pengbao_page.dart';
 
-extension _BotViews on _PengbaoPageState {
-  Widget _modeBar() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    child: Row(
-      children: [
-        SegmentedButton<bool>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: false, label: Text('会话')),
-            ButtonSegment(value: true, label: Text('Bot')),
-          ],
-          selected: {_botMode},
-          onSelectionChanged: _busy
-              ? null
-              : (value) => _run(() async {
-                  await _bots.mode(value.single);
-                  _bottom();
-                }),
-        ),
-        if (_botMode) ...[
-          Expanded(
-            child: TextButton.icon(
-              icon: const Icon(AppIcons.bot),
-              label: const Text('切换', overflow: TextOverflow.ellipsis),
-              onPressed: _busy ? null : _chooseBot,
-            ),
-          ),
-          TextButton(onPressed: _busy ? null : _marketSheet, child: const Text('Bot 市场')),
-        ],
-      ],
-    ),
-  );
-
+extension _BotViews on _PengbaoWorkspaceState {
   Future<bool> _allowBotChange() async => _botPrompt.text.isEmpty || await _confirm('切换并舍弃未发送的 Bot 草稿？');
 
   Future<void> _chooseBot() async {
@@ -84,7 +52,7 @@ extension _BotViews on _PengbaoPageState {
 
   Future<void> _marketSheet() async {
     List<MarketBot>? entries;
-    await _run(() async => entries = await _cloud!.market());
+    await _run(() async => entries = await _cloud.market());
     if (entries == null || !mounted) return;
     final item = await showAppSheet<MarketBot>(
       context,
@@ -94,22 +62,23 @@ extension _BotViews on _PengbaoPageState {
           itemCount: entries!.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
-              return ListTile(
-                title: const Text('Bot 市场'),
-                subtitle: Text(entries!.isEmpty ? '暂无可见 Bot' : '选择 Bot 查看详情和设备要求'),
+              return ListPageRow(
+                icon: AppIcons.allFeatures,
+                title: 'Bot 市场',
+                subtitle: entries!.isEmpty ? '暂无可见 Bot' : '选择 Bot 查看详情和设备要求',
               );
             }
             final bot = entries![index - 1];
-            return ListTile(
-              title: Text(bot.title),
-              subtitle: Text('${bot.source} · ${bot.description}', maxLines: 2, overflow: TextOverflow.ellipsis),
-              trailing: Text(
-                bot.desktopOnly
-                    ? '需桌面端'
-                    : _bots.choices.any((b) => b.id == bot.id && b.version == bot.version)
-                    ? '已选用'
-                    : '详情',
-              ),
+            return ListPageRow(
+              icon: AppIcons.bot,
+              title: bot.title,
+              subtitle: '${bot.source} · ${bot.description}',
+              subtitleMaxLines: 2,
+              meta: bot.desktopOnly
+                  ? '需桌面端'
+                  : _bots.choices.any((b) => b.id == bot.id && b.version == bot.version)
+                  ? '已选用'
+                  : '详情',
               onTap: () => Navigator.pop(context, bot),
             );
           },

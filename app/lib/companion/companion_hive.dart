@@ -168,6 +168,10 @@ class CompanionHive extends Notifier<CompanionHiveState> {
 
   @override
   CompanionHiveState build() {
+    if (!ref.watch(hiveEnabledProvider)) {
+      _loaded = Future.value();
+      return const CompanionHiveState();
+    }
     ref.listen(hiveFrontProvider, (_, _) => _check());
     // Nobody to tell and nothing that shows them: the rooms are read again when she is back.
     var followed = false;
@@ -455,7 +459,7 @@ class CompanionHive extends Notifier<CompanionHiveState> {
   // ── for her tools ──────────────────────────────────────────────────────────
 
   /// Whether the Host in use could have agents.
-  bool get reachable => ref.read(agentBackendsConnectionProvider)?.client.canReachAgentBackends ?? false;
+  bool get reachable => ref.read(hiveEnabledProvider) && (ref.read(agentBackendsConnectionProvider)?.client.canReachAgentBackends ?? false);
 
   /// The hive as it is now, once the devices have said who is there.
   Future<HiveModel> look() async {

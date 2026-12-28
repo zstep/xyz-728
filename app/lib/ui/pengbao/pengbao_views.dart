@@ -1,53 +1,6 @@
 part of 'pengbao_page.dart';
 
-extension _PengbaoViews on _PengbaoPageState {
-  Widget _loginView() => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      const Center(child: _Bird(82)),
-      const SizedBox(height: 24),
-      const Text('使用鹏宝账号登录', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
-      const SizedBox(height: 18),
-      TextField(
-        controller: _email,
-        keyboardType: TextInputType.emailAddress,
-        autofillHints: const [AutofillHints.username],
-        decoration: const InputDecoration(labelText: '邮箱'),
-      ),
-      TextField(
-        controller: _password,
-        obscureText: true,
-        autofillHints: const [AutofillHints.password],
-        decoration: const InputDecoration(labelText: '密码'),
-        onSubmitted: (_) => _signIn(),
-      ),
-      if (_mfa) ...[
-        TextField(
-          controller: _code,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: _recovery ? '恢复码' : 'MFA 验证码'),
-        ),
-        TextButton(onPressed: () => _toggleRecovery(), child: Text(_recovery ? '使用验证器验证码' : '使用恢复码')),
-      ],
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        ),
-      const SizedBox(height: 16),
-      FilledButton(
-        onPressed: _busy ? null : _signIn,
-        child: Text(
-          _busy
-              ? '正在登录…'
-              : _mfa
-              ? '验证并登录'
-              : '登录',
-        ),
-      ),
-    ],
-  );
-
+extension _PengbaoViews on _PengbaoWorkspaceState {
   Future<bool> _confirm(String title) async =>
       await showAppDialog<bool>(
         context: context,
@@ -93,35 +46,26 @@ extension _PengbaoViews on _PengbaoPageState {
     final text = content is List
         ? content.whereType<Map>().map((part) => part['text'] ?? '').join('\n')
         : content as String? ?? '';
-    final user = message['role'] == 'user';
-    final colors = Theme.of(context).colorScheme;
-    return Align(
-      alignment: user ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
-        constraints: const BoxConstraints(maxWidth: 620),
-        decoration: BoxDecoration(
-          color: user ? colors.primaryContainer : colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final file in messageFiles(message))
-              Text('📎 ${file["name"] ?? file["id"] ?? "附件"}', maxLines: 2, overflow: TextOverflow.ellipsis),
-            if (!user) const Padding(padding: EdgeInsets.only(bottom: 6), child: _Bird(22)),
-            if (text.isNotEmpty)
-              SelectableText(text, style: TextStyle(color: user ? colors.onPrimaryContainer : colors.onSurface)),
-            if (!user && text.isNotEmpty)
-              IconButton(
-                tooltip: '朗读',
-                onPressed: _busy || (_remote && _computer!.running) ? null : () => _readAloud(text),
-                icon: const Icon(AppIcons.readAloud, size: 18),
-              ),
+    final files = messageFiles(message);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final file in files)
+            Text('📎 ${file["name"] ?? file["id"] ?? "附件"}', maxLines: 2, overflow: TextOverflow.ellipsis),
+          if (message['role'] == 'user')
+            UserBubble(text: text)
+          else if (text.isNotEmpty) ...[
+            MarkdownBody(text: text, streaming: message['done'] == false, replyTypography: true),
+            ReplyActionRow(
+              text: () => text,
+              onReadAloud: _busy || (_remote && _computer!.running)
+                  ? null
+                  : () => _readAloud(maskSecrets(text, mark: '')),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -165,12 +109,68 @@ extension _PengbaoViews on _PengbaoPageState {
     ),
   );
 
-  Widget _chatView() {
-    final turn = _botMode ? null : _turn;
-    final selected = _botMode ? _botModel : _model;
-    final send = _botMode ? _sendBot : _send;
+  Widget _pending(CloudTurn turn) {
     final branch = _conflict;
-    final messages = _botMode
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (_busy && _cancel != null)
+          TextButton(onPressed: _stop, child: const Text('停止生成'))
+        else if (_busy)
+          Text(turn.complete ? '正在保存…' : '准备生成…')
+        else ...[
+          if (_voice != null) TextButton(onPressed: _voice!.cancel, child: const Text('停止朗读')),
+          Text(turn.complete ? '待同步' : '生成未完成'),
+          TextButton(onPressed: _edit, child: Text(turn.complete ? '放弃' : '返回编辑')),
+          FilledButton(
+            onPressed: turn.complete ? () => _run(() => _save(branch: branch)) : _send,
+            child: Text(turn.complete ? (_conflict ? '保存为分支' : '重试保存') : '重新生成'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _modelsSheet() async {
+    if (!_editable) return;
+    final selected = await showAppSheet<String>(
+      context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('选择模型')),
+            for (final model in _models)
+              ListTile(
+                title: Text(model.name),
+                selected: model.id == (_botMode ? _botModel : _model),
+                onTap: () => Navigator.pop(context, model.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && selected != null) _changeModel(selected);
+  }
+
+  Widget _chatView(BuildContext context, VoidCallback menu) {
+    final desk = _computer;
+    final remote = _remote;
+    final bot = _botMode;
+
+    final turn = bot || remote ? null : _turn;
+    final prompt = bot
+        ? _botPrompt
+        : remote
+        ? _remotePrompt
+        : _prompt;
+    final selected = bot ? _botModel : _model;
+    final messages = remote
+        ? [
+            ...desk!.messages,
+            if (desk.partial.isNotEmpty) {'role': 'assistant', 'content': desk.partial},
+          ]
+        : bot
         ? [
             ..._bots.messages,
             if (_running != null) {'role': 'user', 'content': _running},
@@ -181,131 +181,173 @@ extension _PengbaoViews on _PengbaoPageState {
               if (turn == null || (node['id'] != turn.user['id'] && node['id'] != turn.assistant['id'])) node,
             if (turn != null) ...[turn.user, turn.assistant],
           ];
-    final canSend = _editable && selected != null && (_botMode || _uploads.every((item) => item.file != null));
-    return Column(
-      children: [
-        if (_busy) const LinearProgressIndicator(),
-        if (_models.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-            child: DropdownButtonFormField<String>(
-              key: ValueKey(selected),
-              initialValue: selected,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: '模型', isDense: true),
-              items: [
-                for (final model in _models)
-                  DropdownMenuItem(
-                    value: model.id,
-                    child: Text(model.name, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: _editable ? _changeModel : null,
-            ),
-          )
-        else
-          const Text('当前账号没有可用的文本模型'),
-        Expanded(
-          child: messages.isEmpty
-              ? Center(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+    final typing = ChatChrome.typingOf(context);
+    final header = ChatChrome.headerHeightOf(context, typing: typing);
+    final enabled = remote
+        ? !_busy && !desk!.loading && !desk.running
+        : _editable && selected != null && (bot || _uploads.every((item) => item.file != null));
+    final history = remote ? _remoteHistory : _list;
+    final label = remote
+        ? desk!.device!.name
+        : bot
+        ? 'Bot · 本机历史'
+        : '本机 · 鹏宝云端';
+    final settings = ref.read(settingsProvider);
+    return ChatChrome(
+      edges: _edges,
+      aside: typing,
+      veiled: messages.isNotEmpty,
+      header: ChatHeader(
+        dshSession: false,
+        backend: 'pengbao',
+        title: bot
+            ? _bots.selected.title
+            : remote
+            ? desk!.sessions.where((s) => s.sessionId == desk.active).firstOrNull?.title ?? '电脑会话'
+            : _chat?.title ?? '鹏宝 AI',
+        status: HeaderStatus(_ready ? StatusTone.ok : StatusTone.idle, label),
+        onOpenDrawer: menu,
+        onTitleTap: !_ready || !_editable ? null : history,
+        onNewChat: _editable && messages.isNotEmpty ? () => _open(null) : null,
+        scrolledUnder: _edges.scrolledUnder,
+        trailing: remote || selected == null
+            ? null
+            : ModelChip.custom(
+                label: _models.firstWhere((m) => m.id == selected).name,
+                onTap: _modelsSheet,
+                grouped: true,
+              ),
+      ),
+      palette: const SizedBox.shrink(),
+      body: Padding(
+        padding: EdgeInsets.only(top: header, bottom: ChatLayout.overlap),
+        child: messages.isEmpty
+            ? Align(
+                alignment: const Alignment(0, -0.25),
+                child: SingleChildScrollView(
+                  child: ChatEmptyState(
+                    connected: true,
+                    hero: const BrandMark(size: 60),
+                    subtitle: remote
+                        ? '使用电脑默认模型，工具审批请在电脑上完成'
+                        : bot
+                        ? '对话保存在本机，消息发送给所选模型'
+                        : '会话同步到鹏宝云端，选取文件后立即上传',
+                    options: Wrap(
+                      alignment: WrapAlignment.center,
                       children: [
-                        const _Bird(58),
-                        const SizedBox(height: 16),
-                        Text(
-                          _botMode
-                              ? (_bots.main
-                                    ? '鹏宝 · 主理 Bot\n可以帮你制定计划或查询 Bot 市场\n对话仅保存在本机，消息发送给所选模型'
-                                    : '使用 Bot 的身份说明和只读文本技能\n对话仅保存在本机，消息发送给所选模型')
-                              : '发送后同步到鹏宝云端\n选择文件后将立即上传',
-                          textAlign: TextAlign.center,
-                        ),
+                        if (bot) ...[
+                          QuietChip(label: '我的 Bot', icon: AppIcons.bot, onTap: _busy ? null : _chooseBot),
+                          QuietChip(label: 'Bot 市场', icon: AppIcons.allFeatures, onTap: _busy ? null : _marketSheet),
+                        ] else ...[
+                          QuietChip(
+                            label: remote ? desk!.device!.name : '本机',
+                            icon: remote ? AppIcons.computer : AppIcons.thisPhone,
+                            trailing: AppIcons.expand,
+                            onTap: !_ready || _busy ? null : _devices,
+                          ),
+                          QuietChip(
+                            label: 'Bot',
+                            icon: AppIcons.bot,
+                            onTap: !_ready || _busy ? null : () => _activate(true),
+                          ),
+                        ],
+                        QuietChip(label: '历史会话', icon: AppIcons.history, onTap: !_ready || !_editable ? null : history),
                       ],
                     ),
+                    tips: const ['从侧栏切换会话、Bot 和本机引擎', '语音输入和朗读使用网页端配置'],
+                    suggestions: !settings.chatSuggestions
+                        ? const []
+                        : remote
+                        ? defaultSuggestions
+                        : const [
+                            ChatSuggestion(AppIcons.tip, '整理思路', '帮我梳理下面的想法，提炼关键问题和下一步行动。'),
+                            ChatSuggestion(AppIcons.code, '检查代码', '帮我检查这段代码，解释问题并给出修改建议。', tint: SuggestionTint.violet),
+                            ChatSuggestion(
+                              AppIcons.file,
+                              '总结资料',
+                              '请提炼这份资料的要点，并列出需要进一步确认的细节。',
+                              tint: SuggestionTint.teal,
+                            ),
+                            ChatSuggestion(
+                              AppIcons.bot,
+                              '制定计划',
+                              '请先了解我的目标和时间安排，再帮我制定一份可执行的计划。',
+                              tint: SuggestionTint.amber,
+                            ),
+                          ],
+                    onSuggestion: (suggestion) => prompt.text = suggestion.prompt,
                   ),
-                )
-              : ListView.builder(
+                ),
+              )
+            : NotificationListener<ScrollNotification>(
+                onNotification: (event) {
+                  _edges.reportTop(event.metrics);
+                  _edges.reportBottom(event.metrics);
+                  return false;
+                },
+                child: ListView.builder(
                   controller: _scroll,
                   padding: const EdgeInsets.all(16),
                   itemCount: messages.length,
                   itemBuilder: (context, index) => _bubble(messages[index]),
                 ),
-        ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              _error!,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
+              ),
+      ),
+      composer: [
+        if (_busy || desk?.loading == true) const LinearProgressIndicator(),
+        if ((remote ? desk!.problem ?? _error : _error) case final error?)
+          Text(
+            error,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         if (_action != null) Text(_action!),
-        if (!_botMode && _uploads.isNotEmpty) _tray(),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: turn != null
-                ? Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (_busy && _cancel != null)
-                        TextButton(onPressed: _stop, child: const Text('停止生成'))
-                      else if (_busy)
-                        Text(turn.complete ? '正在保存…' : '准备生成…')
-                      else ...[
-                        if (_voice != null) TextButton(onPressed: _voice!.cancel, child: const Text('停止朗读')),
-                        Text(turn.complete ? '待同步' : '生成未完成'),
-                        TextButton(onPressed: _edit, child: Text(turn.complete ? '放弃' : '返回编辑')),
-                        FilledButton(
-                          onPressed: turn.complete ? () => _run(() => _save(branch: branch)) : _send,
-                          child: Text(turn.complete ? (_conflict ? '保存为分支' : '重试保存') : '重新生成'),
-                        ),
-                      ],
-                    ],
-                  )
-                : Row(
-                    children: [
-                      _microphone(_botMode ? _botPrompt : _prompt, _editable),
-                      if (!_botMode)
-                        IconButton(
-                          tooltip: '选择并上传文件',
-                          onPressed: _editable && _uploads.length < maxAttachments ? _pick : null,
-                          icon: const Icon(AppIcons.files),
-                        ),
-                      Expanded(
-                        child: TextField(
-                          controller: _botMode ? _botPrompt : _prompt,
-                          minLines: 1,
-                          maxLines: 5,
-                          enabled: _editable,
-                          decoration: InputDecoration(
-                            hintText: _botMode ? '给 Bot 发消息' : '给鹏宝发消息',
-                            border: const OutlineInputBorder(),
-                          ),
-                          onSubmitted: canSend ? (_) => send() : null,
-                        ),
-                      ),
-                      if (_cancel != null)
-                        IconButton(
-                          onPressed: _stop,
-                          tooltip: _botMode ? '停止生成' : '停止上传',
-                          icon: const Icon(AppIcons.stopGenerating),
-                        )
-                      else
-                        IconButton.filled(
-                          onPressed: canSend ? send : null,
-                          tooltip: '发送',
-                          icon: const Icon(AppIcons.send),
-                        ),
-                    ],
-                  ),
+        if (!_ready && !_busy) TextButton(onPressed: () => _run(_connect), child: const Text('重试连接')),
+        if (!bot && desk?.pending == true)
+          TextButton(onPressed: _busy ? null : _local, child: Text('等待 ${desk!.device!.name} 确认 · 保持本机')),
+        if (!bot && desk?.pending != true && desk?.notice != null && !desk!.local && !remote && !_stayLocal)
+          TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
+        if (_ready && !remote && selected == null) const Text('当前账号没有可用的文本模型'),
+        if (!remote && !bot && _uploads.isNotEmpty) _tray(),
+        if (turn != null)
+          _pending(turn)
+        else
+          Composer(
+            key: ObjectKey(prompt),
+            controller: prompt,
+            connected: enabled || (remote && desk!.running),
+            running: remote && desk!.running,
+            hardwareEnterSends: settings.hardwareEnterSends,
+            maxLines: Composer.linesFor(context),
+            placeholder: remote
+                ? '发给 ${desk!.device!.name}'
+                : bot
+                ? '给 Bot 发消息'
+                : '给鹏宝发消息',
+            onSend: remote
+                ? () {
+                    if (!enabled) return;
+                    final draft = prompt.text;
+                    unawaited(
+                      desk!.send(draft.trim(), () {
+                        if (mounted && prompt.text == draft) prompt.clear();
+                      }),
+                    );
+                  }
+                : bot
+                ? _sendBot
+                : _send,
+            onStop: remote ? desk!.cancel : _stop,
+            hasAttachments: !remote && !bot && _uploads.isNotEmpty,
+            leading: !bot && !remote
+                ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
+                : null,
+            accessory: _cancel == null
+                ? _microphone(prompt, _editable && (!remote || enabled))
+                : IconButton(onPressed: _stop, tooltip: bot ? '停止生成' : '停止上传', icon: const Icon(AppIcons.stop)),
           ),
-        ),
       ],
     );
   }

@@ -6,14 +6,16 @@ import 'package:archive/archive.dart' show Archive, ArchiveFile, TarEncoder;
 import 'package:crypto/crypto.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/secrets/secure_storage.dart';
-import 'package:dsh_app/ui/pengbao/pengbao_page.dart';
-import 'package:dsh_app/ui/theme/theme.dart';
+import 'package:dsh_app/ui/chat/widgets/attachments.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import 'mobile_harness.dart';
 
 http.Response _json(Object value) => http.Response.bytes(utf8.encode(jsonEncode(value)), 200);
 
@@ -124,8 +126,8 @@ class _Market {
         case '/api/v1/auths/':
           return _json({'id': account, 'role': 'user'});
         case '/api/v1/desktop/devices':
-        return _json({'devices': []});
-      case '/api/v1/models':
+          return _json({'devices': []});
+        case '/api/v1/models':
           return _json({
             'data': [
               {'id': 'm'},
@@ -337,22 +339,17 @@ void main() {
 
   testWidgets('switching preserves cloud drafts, Bot history and independent model requests', (tester) async {
     await connect('android');
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildLightTheme(),
-        home: PengbaoPage(service: service),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpMobile(tester, service);
     Future<void> tap(Finder finder) async {
+      await tester.pump();
       await tester.tap(finder);
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pumpAndSettle();
+      await settle(tester);
     }
 
-    await tester.enterText(find.byType(TextField), 'unsent cloud');
-    await tap(find.text('Bot'));
-    expect(find.byTooltip('选择并上传文件'), findsNothing);
+    await tester.enterText(editor, 'unsent cloud');
+    await chooseBackend(tester, 'Bot');
+    expect(find.byType(AttachButton), findsNothing);
     expect(find.text('unsent cloud'), findsNothing);
     await tap(find.text('Bot 市场'));
     await tap(find.text('Editor'));
@@ -364,19 +361,19 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
     }
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(find.text('Editor'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'local');
-    await tap(find.byTooltip('发送'));
+    await tester.enterText(editor, 'local');
+    await tap(find.byIcon(AppIcons.send));
     expect(find.text('hello world'), findsOneWidget);
-    await tap(find.text('会话'));
+    await chooseBackend(tester, '会话');
     expect(find.text('unsent cloud'), findsOneWidget);
     expect(find.text('hello world'), findsNothing);
-    await tap(find.text('Bot'));
+    await chooseBackend(tester, 'Bot');
     expect(find.text('hello world'), findsOneWidget);
-    await tap(find.byTooltip('新建会话'));
+    await tap(find.byKey(const ValueKey('chat-new-chat')));
     expect(find.text('hello world'), findsNothing);
-    await tap(find.byTooltip('Bot 历史'));
+    await tap(find.text('历史会话'));
     await tap(find.text('local'));
     expect(find.text('hello world'), findsOneWidget);
     expect(jsonEncode(server.requests), isNot(contains('unsent cloud')));

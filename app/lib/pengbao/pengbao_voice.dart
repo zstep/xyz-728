@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../plugins/native/native_platform.dart';
+import '../speech/read_aloud.dart';
+import '../speech/speech_out.dart' show speakable;
+import '../speech/voice_cloud.dart';
 import '../voice/voice_bridge.dart';
 import 'pengbao_service.dart';
 
@@ -102,5 +106,57 @@ class PengbaoVoice {
         await subscription.cancel();
       }
     }
+  }
+}
+
+/// Keep the engine's original press-to-talk and reply controls. Only the
+/// speech service changes while signed in to Pengbao.
+class PengbaoRecognizer implements VoiceCloud {
+  PengbaoRecognizer(this.cloud);
+  final PengbaoCloud cloud;
+
+  @override
+  int get maxSeconds => 60;
+
+  @override
+  Future<String> transcribe(Uint8List wav) => cloud.transcribe(wav);
+}
+
+class PengbaoReadAloud extends ReadAloudController {
+  PengbaoReadAloud(this.cloud);
+  final PengbaoCloud cloud;
+  PengbaoVoice? _voice;
+
+  @override
+  ReadAloudState build() {
+    ref.onDispose(() => _voice?.cancel());
+    return const ReadAloudState();
+  }
+
+  @override
+  Future<void> toggle(String messageId, String markdown, {void Function(Object error)? onError}) async {
+    final same = state.id == messageId;
+    stop();
+    if (same) return;
+    final text = speakable(markdown);
+    if (text.isEmpty) return;
+    final voice = _voice = PengbaoVoice(cloud);
+    state = ReadAloudState(id: messageId, phase: ReadAloudPhase.loading);
+    try {
+      await voice.read(text, () {
+        if (ref.mounted && _voice == voice) state = ReadAloudState(id: messageId, phase: ReadAloudPhase.playing);
+      });
+    } catch (error) {
+      if (ref.mounted && _voice == voice) onError?.call(error);
+    } finally {
+      if (ref.mounted && _voice == voice) stop();
+    }
+  }
+
+  @override
+  void stop() {
+    _voice?.cancel();
+    _voice = null;
+    if (state.id != null) state = const ReadAloudState();
   }
 }

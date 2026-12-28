@@ -15,8 +15,6 @@ import 'dev/frame_probe.dart';
 import 'diagnostics/app_error_log.dart';
 import 'feel/feel.dart';
 import 'launch/launch_state.dart';
-import 'launch/startup_trace.dart';
-import 'ui/pengbao/pengbao_mobile.dart';
 import 'links/page_links.dart' show registerPageLink, tavernPageLink;
 import 'runtime/local_paths.dart';
 import 'state/agent_backend_state.dart' show AgentBackendChoiceController;
@@ -25,6 +23,7 @@ import 'state/locale_state.dart';
 import 'ui/common/third_party_licenses.dart';
 import 'ui/fx/metal/metal_shader.dart';
 import 'ui/fx/waves/distortion_wave.dart';
+import 'ui/pengbao/pengbao_mobile.dart';
 import 'ui/settings/font_licenses.dart';
 import 'ui/tavern/tavern_home_page.dart';
 import 'ui/theme/theme.dart';
@@ -35,16 +34,6 @@ Future<void> _startApp([List<String> args = const []]) async {
   if (!frameProbeEnabled) SteadyFrameBinding();
   WidgetsFlutterBinding.ensureInitialized();
   appErrorCapture.install();
-  if (!isDesktop) {
-    // The mobile navigator owns the login boundary, including cold links and upgrades.
-    registerThirdPartyLicenses();
-    registerFontLicenses();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setSystemUIOverlayStyle(dshSystemOverlay(PlatformDispatcher.instance.platformBrightness));
-    runApp(const PengbaoMobile());
-    WidgetsBinding.instance.addPostFrameCallback((_) => StartupTrace.finished());
-    return;
-  }
   // The first frame is already in the chosen language (设置 → 语言), and is the launch
   // window's own picture (启动画面, lib/launch/launch_state.dart).
   // Preload language, launch frame, local paths, and startup agent so frame 1
@@ -53,7 +42,7 @@ Future<void> _startApp([List<String> args = const []]) async {
     AppLanguageController.load(),
     LaunchController.begin(),
     LocalPaths.load(),
-    AgentBackendChoiceController.preload(defaultHost: HostRef.thisComputer),
+    AgentBackendChoiceController.preload(defaultHost: isDesktop ? HostRef.thisComputer : HostRef.local),
   ]);
   // MIT / OFL notices must ship with the APK, not just the sources.
   // 声音与触感: the stored choices and the launch sound first; the remaining 16 WAVs
@@ -65,15 +54,21 @@ Future<void> _startApp([List<String> args = const []]) async {
   registerPageLink(tavernPageLink, () => const TavernHomePage());
   // Edge-to-edge with transparent system bars; pages refine the icon brightness
   // through AnnotatedRegion(dshSystemOverlay(...)).
-  // No system bars to colour; the window is set up (frameless, remembered place, tray) first.
-  await DesktopWindow.instance.init(startMinimized: args.contains('--minimized'));
-  final container = ProviderContainer(
-    overrides: [...thisComputerOverrides(), windowControlsProvider.overrideWithValue(DesktopWindow.instance)],
-  );
-  DesktopWindow.instance.onBeforeQuit = () => container.exists(thisComputerProvider)
-      ? (container.read(thisComputerProvider.notifier) as LocalComputerController).stopForQuit()
-      : container.read(localHostProvider).stop();
-  runApp(UncontrolledProviderScope(container: container, child: const DshApp()));
+  if (isDesktop) {
+    // No system bars to colour; the window is set up (frameless, remembered place, tray) first.
+    await DesktopWindow.instance.init(startMinimized: args.contains('--minimized'));
+    final container = ProviderContainer(
+      overrides: [...thisComputerOverrides(), windowControlsProvider.overrideWithValue(DesktopWindow.instance)],
+    );
+    DesktopWindow.instance.onBeforeQuit = () => container.exists(thisComputerProvider)
+        ? (container.read(thisComputerProvider.notifier) as LocalComputerController).stopForQuit()
+        : container.read(localHostProvider).stop();
+    runApp(UncontrolledProviderScope(container: container, child: const DshApp()));
+  } else {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(dshSystemOverlay(PlatformDispatcher.instance.platformBrightness));
+    runApp(const PengbaoMobile());
+  }
   _scheduleDeferredWarmup();
 }
 

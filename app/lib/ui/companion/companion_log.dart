@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderSliverMultiBoxAdaptor;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
+import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../chat/widgets/tool_images.dart' show ToolImages;
@@ -888,6 +889,7 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
       case CompanionLogSpeaker.files:
         return CompanionLogFiles(entry: entry!, sessionId: widget.sessionId);
       case CompanionLogSpeaker.room:
+        if (!isDesktop) return const SizedBox.shrink();
         return CompanionHiveCard(
           room: entry!.text,
           onAskCompanion: widget.onAskCompanion == null
@@ -929,7 +931,7 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
         thinkingStreaming: thinking,
         thinkingDuration: thought,
         tools: [...tools.keys],
-        onOpenRoom: _openRoom,
+        onOpenRoom: isDesktop ? _openRoom : null,
         expandedImagesBuilder: (tool) {
           final step = tools[tool];
           if (step == null || step.tool == null || !step.tool!.hasImages) return null;
@@ -1407,7 +1409,7 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
               children: [
                 for (final (filter, label) in [
                   (CompanionLogFilter.all, l10n.companionLogFilterAll),
-                  (CompanionLogFilter.hive, l10n.hiveTitle),
+                  if (isDesktop) (CompanionLogFilter.hive, l10n.hiveTitle),
                   (CompanionLogFilter.media, l10n.companionLogFilterMedia),
                   (CompanionLogFilter.screen, l10n.companionLogFilterScreen),
                 ])

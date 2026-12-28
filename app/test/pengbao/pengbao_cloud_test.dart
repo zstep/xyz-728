@@ -1,16 +1,36 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:dsh_app/app.dart';
+import 'package:dsh_app/companion/companion_hive.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
+import 'package:dsh_app/pengbao/pengbao_voice.dart';
+import 'package:dsh_app/speech/read_aloud.dart';
 import 'package:dsh_app/state/attachments.dart';
-import 'package:dsh_app/ui/pengbao/pengbao_page.dart';
-import 'package:dsh_app/ui/theme/theme.dart';
+import 'package:dsh_app/state/hive_state.dart';
+import 'package:dsh_app/ui/account/account_page.dart';
+import 'package:dsh_app/ui/chat/chat_header.dart';
+import 'package:dsh_app/ui/chat/chat_screen.dart';
+import 'package:dsh_app/ui/chat/empty_state.dart';
+import 'package:dsh_app/ui/chat/model_sheet.dart';
+import 'package:dsh_app/ui/chat/widgets/attachments.dart';
+import 'package:dsh_app/ui/features/feature_catalog.dart';
+import 'package:dsh_app/ui/hive/hive_key.dart';
+import 'package:dsh_app/ui/onboarding/onboarding_flow.dart';
+import 'package:dsh_app/ui/settings/settings_screen.dart';
+import 'package:dsh_app/ui/shell/home_shell.dart';
+import 'package:dsh_app/ui/shell/root_gate.dart';
+import 'package:dsh_app/ui/shell/sessions_drawer.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import 'mobile_harness.dart';
 
 http.Response _json(Object data, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(data)), status);
 
@@ -40,6 +60,7 @@ class _Server {
   final requested = <String>[];
   final gate = Completer<void>();
   bool delayed = false;
+  Completer<void>? deviceDiscovery;
 
   void webHistory() {
     cursor = 'chosen';
@@ -106,6 +127,7 @@ class _Server {
       case '/api/v1/auths/':
         return _json({'id': account, 'role': 'user'});
       case '/api/v1/desktop/devices':
+        await deviceDiscovery?.future;
         return _json({'devices': []});
       case '/api/v1/models':
         return _json({
@@ -329,6 +351,117 @@ void main() {
     expect(server.writes, isEmpty);
   });
 
+  test('two signed-in clients see the same cloud branch without a Hive connection', () async {
+    final second = server.service();
+    addTearDown(second.close);
+    expect(await second.signIn('', ''), isTrue);
+    final other = await second.cloud();
+    expect(other.account, cloud.account);
+    final first = await cloud.save(answered());
+    final synced = await other.open((await other.list()).single.id);
+    expect(synced.tip, first.tip);
+    expect(synced.path.map((node) => node['content']), ['question', 'reply']);
+    final next = other.start(synced, 'm', 'second device', []);
+    next.assistant.addAll({'done': true, 'content': 'second reply'});
+    await other.save(next);
+    expect((await cloud.open(first.id)).path.last['content'], 'second reply');
+  });
+
+  List<String> denyPermissions(WidgetTester tester) {
+    final requests = <String>[];
+    for (final name in ['dsh/voice', 'dsh/notify']) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(name), (call) async {
+        if (call.method == 'requestPermission') {
+          requests.add(name);
+          return name == 'dsh/voice' ? 'denied' : false;
+        }
+        return null;
+      });
+    }
+    return requests;
+  }
+
+  testWidgets('restored login can chat before discovery and after denying the microphone', (tester) async {
+    final discovery = server.deviceDiscovery = Completer<void>();
+    final requests = denyPermissions(tester);
+    service.close();
+    service = server.service();
+    await pumpMobile(tester, service);
+    expect(server.requested, contains('/api/v1/desktop/devices'));
+    expect(find.byType(OnboardingFlow), findsNothing);
+    expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.byType(HeaderHiveKey), findsNothing);
+    final scope = ProviderScope.containerOf(tester.element(find.byType(HomeShell)), listen: false);
+    expect(scope.read(readAloudProvider.notifier), isA<PengbaoReadAloud>());
+    expect(scope.exists(hiveAcrossBridgeProvider), isFalse);
+    expect(scope.read(hiveSourcesProvider), isEmpty);
+    expect(scope.read(companionHiveProvider.notifier).reachable, isFalse);
+    expect(scope.read(featureSectionsProvider).expand((s) => s.items).any((item) => item.id == 'hive'), isFalse);
+    expect(requests, isEmpty);
+    await tapMobile(tester, find.byTooltip('语音输入'));
+    expect(find.text('请允许麦克风权限'), findsOneWidget);
+    await tester.enterText(editor, 'still works');
+    await tapMobile(tester, find.byIcon(AppIcons.send));
+    expect(server.completions.single['messages'].last['content'], 'still works');
+    expect(server.writes, hasLength(1));
+    discovery.complete();
+    await settle(tester);
+    expect(requests, ['dsh/voice']);
+    expect(find.text('reply'), findsOneWidget);
+  });
+
+  testWidgets('sign in enters the native mobile shell, engine, settings and expires over pushed routes', (
+    tester,
+  ) async {
+    await service.signOut();
+    final requests = denyPermissions(tester);
+    await pumpMobile(tester, service);
+    expect(find.byType(DshApp), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'phone@example.com');
+    await tester.enterText(find.byType(TextField).last, 'test');
+    await tapMobile(tester, find.text('登录'));
+    expect(find.byType(DshApp), findsOneWidget);
+    expect(find.byType(RootGate), findsOneWidget);
+    expect(requests, isEmpty);
+    expect(find.byType(OnboardingFlow), findsNothing);
+    expect(find.byKey(const ValueKey('usage-privacy-notice')), findsNothing);
+    expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.byType(ChatHeader), findsOneWidget);
+    expect(find.byType(ChatEmptyState), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is Image && w.image == const AssetImage('assets/brand/pengbao.png')),
+      findsWidgets,
+    );
+    expect(find.byType(ModelChip), findsOneWidget);
+    expect(find.byType(AttachButton), findsOneWidget);
+    expect(find.byTooltip('语音输入'), findsOneWidget);
+    expect(editor, findsOneWidget);
+    await tapMobile(tester, find.text('本机').first);
+    expect(find.text('使用本机'), findsOneWidget);
+    await tapMobile(tester, find.text('使用本机'));
+    expect((await (await service.cloud()).devices()).local, isTrue);
+    await tapMobile(tester, find.byType(ModelChip));
+    expect(find.text('选择模型'), findsOneWidget);
+    await tapMobile(tester, find.text('Model').last);
+    await drawer(tester);
+    expect(find.byType(SessionTile), findsOneWidget);
+    expect(find.byType(IdentityBar), findsOneWidget);
+    await tapMobile(tester, find.text('引擎'));
+    expect(find.byType(DrawerSessionList), findsOneWidget);
+    expect(find.byType(ChatScreen), findsOneWidget);
+    await tapMobile(tester, find.byTooltip('设置'));
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    await tapMobile(tester, find.text('鹏宝 AI').last);
+    expect(find.byType(AccountPage), findsOneWidget);
+    expect(find.text('退出登录'), findsOneWidget);
+    expect(find.textContaining('登录 DeepSeek'), findsNothing);
+    server.expired = server.denyRefresh = true;
+    await expectLater(service.models(), throwsA(isA<PengbaoFailure>()));
+    await settle(tester);
+    expect(find.byType(DshApp), findsNothing);
+    expect(find.text('登录'), findsOneWidget);
+  });
+
   testWidgets('restore both active conversations and keep Bot replies out of cloud history', (tester) async {
     server.webHistory();
     final bots = BotWorkspace(cloud);
@@ -337,17 +470,11 @@ void main() {
     await tester.runAsync(() => bots.run('m', 'local only', Completer<void>()).join());
     service.close();
     service = server.service();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildLightTheme(),
-        home: PengbaoPage(service: service),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpMobile(tester, service);
     expect(find.text('local only'), findsOneWidget);
     expect(find.text('answer'), findsNothing);
-    await tester.tap(find.text('会话'));
-    await tester.pumpAndSettle();
+    await chooseBackend(tester, '会话');
+    await settle(tester);
     expect(find.text('answer'), findsOneWidget);
     expect(find.text('local only'), findsNothing);
     expect(server.creates, 0);
@@ -357,48 +484,45 @@ void main() {
 
   testWidgets('select, retry, send, refresh web history and isolate new draft', (tester) async {
     server.failedProcessing = true;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildLightTheme(),
-        home: PengbaoPage(service: service, picker: _Picker()),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpMobile(tester, service, picker: _Picker());
     expect(server.uploads, 0);
     Future<void> tapStream(String label) async {
       await tester.tap(find.byTooltip(label));
       // Early SSE cancellation completes outside the binding's fake clock.
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pumpAndSettle();
+      await settle(tester);
     }
 
-    await tapStream('选择并上传文件');
+    await tapMobile(tester, find.byType(AttachButton));
+    await tapMobile(tester, find.text('文件'));
     expect(find.text('文件处理失败'), findsOneWidget);
     server.failedProcessing = false;
     await tapStream('重试上传');
     expect(find.text('已上传'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.enterText(editor, 'hello');
     server.offlineAppend = true;
-    await tapStream('发送');
+    await tapMobile(tester, find.byIcon(AppIcons.send));
     server.offlineAppend = false;
     await tester.tap(find.text('重试保存'));
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(server.completions, hasLength(1));
     expect(find.textContaining('demo.txt'), findsOneWidget);
-    await tester.tap(find.byTooltip('新建会话'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chat-new-chat')));
+    await settle(tester);
     expect(find.textContaining('demo.txt'), findsNothing);
-    await tester.tap(find.byTooltip('云端会话'));
-    await tester.pumpAndSettle();
+    await drawer(tester);
+    await settle(tester);
     await tester.tap(find.text('hello'));
-    await tester.pumpAndSettle();
+    await settle(tester);
     expect(find.textContaining('demo.txt'), findsOneWidget);
     server.nodes[server.cursor]['content'] = 'from web';
-    await tester.tap(find.byTooltip('刷新'));
-    await tester.pumpAndSettle();
+    await drawer(tester);
+    await tapMobile(tester, find.byTooltip('刷新'));
+    await tester.tapAt(const Offset(382, 300));
+    await settle(tester);
     expect(find.text('from web'), findsOneWidget);
-    await tester.tap(find.byTooltip('退出登录'));
-    await tester.pumpAndSettle();
+    await service.signOut();
+    await settle(tester);
     expect(find.text('from web'), findsNothing);
     expect(find.text('登录'), findsOneWidget);
   });

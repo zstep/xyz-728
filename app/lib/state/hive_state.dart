@@ -336,7 +336,12 @@ List<GatewayDevice> _gatewayDevices(Ref ref) {
   }
 }
 
+// Pengbao uses its own authenticated computer relay. Historical peer messages
+// must not start a second mesh or reconnect old hosts.
+final hiveEnabledProvider = Provider<bool>((ref) => true);
+
 List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
+  if (!ref.watch(hiveEnabledProvider)) return const [];
   HiveSource source(HostRef host, HostConnection? connection, {required bool phone}) {
     final client = connection?.client, reach = client != null && client.canReachAgentBackends;
     if (reach) ref.watch(_hiveDefaultsProvider((host: host, client: client)));

@@ -47,6 +47,7 @@ import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../onboarding/local_install.dart';
 import '../modes/mode_switch.dart';
+import '../pengbao/pengbao_page.dart';
 import '../plugins/native/native_drawer_seams.dart' show NativeDrawerShortcuts;
 import '../plugins/native/native_taps.dart' show nativeControlKey, nativeWorkOfProvider, runNativeAction;
 import '../remote/host_status.dart';
@@ -129,7 +130,14 @@ class SessionsDrawer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pengbao = PengbaoPane.of(context);
+    final cloud = pengbao?.active == true;
     void newChat() {
+      if (cloud) {
+        pengbao!.newChat();
+        onClose();
+        return;
+      }
       if (ref.read(activeAgentBackendProvider) != null) {
         unawaited(ref.read(agentChatProvider.notifier).newChat());
       } else {
@@ -223,13 +231,17 @@ class SessionsDrawer extends ConsumerWidget {
           onClose();
         },
       ),
-      AccountNoticeCard(padding: const EdgeInsets.fromLTRB(10, 0, 10, 8), onLeave: onClose),
-      SessionSearchBar(
-        onClose: onClose,
-        trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
-      ),
+      if (pengbao == null) AccountNoticeCard(padding: const EdgeInsets.fromLTRB(10, 0, 10, 8), onLeave: onClose),
+      if (pengbao != null) pengbao.controls(onClose),
+      if (cloud)
+        pengbao!.search()
+      else
+        SessionSearchBar(
+          onClose: onClose,
+          trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
+        ),
       // Whose conversations the list below is.
-      AgentEngineBar(onLeave: onClose),
+      if (!cloud) AgentEngineBar(onLeave: onClose),
       // 伙伴小屋 has a fixed place here, whatever list or host is showing.
       if (companion)
         CompanionDrawerRow(
@@ -244,7 +256,7 @@ class SessionsDrawer extends ConsumerWidget {
       // arrived) and the list's options, then the status filters. With no
       // switcher the options sit beside the search bar instead of alone on an
       // empty row.
-      if (switcher)
+      if (!cloud && switcher)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -256,7 +268,7 @@ class SessionsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      if (ref.watch(activeAgentBackendProvider) == null)
+      if (!cloud && ref.watch(activeAgentBackendProvider) == null)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -265,7 +277,7 @@ class SessionsDrawer extends ConsumerWidget {
         ),
     ];
     final list = ScrollEdgeFade(
-      child: DrawerSessionList(onClose: onClose, now: now),
+      child: cloud ? pengbao!.history(onClose) : DrawerSessionList(onClose: onClose, now: now),
     );
 
     const radius = BorderRadius.only(topRight: Radius.circular(AppShape.xl), bottomRight: Radius.circular(AppShape.xl));

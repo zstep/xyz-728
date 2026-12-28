@@ -27,22 +27,23 @@ class PengbaoComputer extends ChangeNotifier {
   DesktopDevice? get device => _relay?.device;
   bool get pending => device != null && !ready;
 
+  int _selection = 0;
+
   Future<void> discover({bool auto = false}) async {
+    final selection = _selection;
     final found = await cloud.devices();
-    if (_disposed) return;
+    if (_disposed || selection != _selection) return;
     devices = found.online;
     notice = devices.isEmpty ? '没有在线电脑' : '选择要连接的电脑';
-    notifyListeners();
-    // With nothing to connect to, this phone talks to Pengbao itself.
-    if (found.local || devices.isEmpty) {
-      local = true;
-    } else if (auto && found.preferred != null) {
-      unawaited(connect(found.preferred!));
+    if (auto) {
+      local = found.local || found.preferred == null;
+      if (!local) unawaited(connect(found.preferred!));
     }
     notifyListeners();
   }
 
   void _reset() {
+    _selection++;
     final relay = _relay;
     _relay = null;
     unawaited(_events?.cancel());

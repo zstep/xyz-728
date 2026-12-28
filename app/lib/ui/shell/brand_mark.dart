@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../state/app_info.dart';
+import '../pengbao/pengbao_session.dart';
 import '../theme/theme.dart';
 import 'brand_glyph.g.dart';
 
@@ -48,6 +49,15 @@ class BrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PengbaoSession.of(context) != null) {
+      return Image.asset(
+        'assets/brand/pengbao.png',
+        width: tile ? size : size * aspect,
+        height: size,
+        semanticLabel: AppInfo.wordmark,
+        filterQuality: FilterQuality.high,
+      );
+    }
     final style = tile
         ? _Style.tile
         : color != null

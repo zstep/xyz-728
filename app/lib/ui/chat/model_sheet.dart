@@ -162,11 +162,19 @@ class ComposerFootPill extends StatelessWidget {
 /// ✦ 和 ⌄。给多宽由顶栏量了再定([ChatHeader]),胶囊自己不猜屏宽:它的
 /// 最小固有宽度是「完整模型名、不带深度」,最大固有宽度是「名字加深度」。
 class ModelChip extends ConsumerWidget {
-  const ModelChip({super.key, required this.selection, required this.onSelected, this.grouped = false});
+  const ModelChip({super.key, required this.selection, required this.onSelected, this.grouped = false})
+    : _custom = null;
+
+  const ModelChip.custom({super.key, required String label, required VoidCallback onTap, this.grouped = false})
+    : selection = null,
+      onSelected = null,
+      _custom = (label: label, onTap: onTap);
+
+  final ({String label, VoidCallback onTap})? _custom;
 
   /// 当前生效的选择;null 时显示目录默认值。
   final ModelSelection? selection;
-  final ValueChanged<ModelSelection> onSelected;
+  final ValueChanged<ModelSelection>? onSelected;
   final bool grouped;
 
   // The chevron's glyph carries ~4 of its own air on the right: 12 + 0 on
@@ -182,15 +190,19 @@ class ModelChip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final catalog = ref.watch(currentModelCatalogProvider);
+    final catalog = _custom == null ? ref.watch(currentModelCatalogProvider) : null;
     final effective = selection ?? catalog?.defaultSelection;
     final effort = effective?.reasoningEffort;
-    final label = modelShortName(effective, catalog);
+    final label = _custom?.label ?? modelShortName(effective, catalog);
     final quick = AppMotion.of(context, AppMotion.quick);
     final scramble = AppMotion.textScramble(context);
     final em = MediaQuery.textScalerOf(context).scale(13);
     final style = theme.textTheme.labelMedium?.copyWith(fontSize: 13);
-    void open() => showModelSheet(context, current: effective, onSelected: onSelected);
+    void open() {
+      if (_custom case final custom?) return custom.onTap();
+      showModelSheet(context, current: effective, onSelected: onSelected!);
+    }
+
     final chipLabel = scramble
         ? _ChipLabel(
             gap: 5,

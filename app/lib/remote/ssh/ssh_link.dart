@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
 
+import '../../desktop/platform.dart';
 import '../../l10n/l10n.dart';
 import '../link_status.dart';
 import 'local_forward.dart';
@@ -306,7 +307,7 @@ class SshHostLink implements HostLink {
         endpoint = await RemoteDshBootstrap(
           transport,
           launchCommand: _config.launchCommand,
-          joinHive: _config.joinHive,
+          joinHive: isDesktop && _config.joinHive,
           workingDirectory: _config.workingDirectory,
           environment: remoteEnvironment,
         ).ensureRunning(

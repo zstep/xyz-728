@@ -16,6 +16,7 @@ import '../../state/engine_control.dart';
 import '../../state/hosts_state.dart';
 import '../../state/onboarding_state.dart';
 import '../../state/settings_state.dart';
+import '../pengbao/pengbao_session.dart';
 import '../remote/remote_screen.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
@@ -66,7 +67,9 @@ class _LocalInstallPageState extends ConsumerState<LocalInstallPage> {
     final navigator = Navigator.of(context);
     unawaited(EngineControl.ensureStarted(container));
     if (widget.useWhenDone) container.read(activeHostProvider.notifier).select(HostRef.local);
-    if (container.read(settingsProvider).hasModelAccess || container.read(onboardingPrefsProvider).keySkipped) {
+    if (PengbaoSession.of(context) != null ||
+        container.read(settingsProvider).hasModelAccess ||
+        container.read(onboardingPrefsProvider).keySkipped) {
       navigator.pop();
       return;
     }

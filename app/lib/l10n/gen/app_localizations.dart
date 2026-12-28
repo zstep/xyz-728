@@ -20348,13 +20348,13 @@ abstract class L10n {
   /// No description provided for @computerNoDshTitle.
   ///
   /// In zh, this message translates to:
-  /// **'这台电脑上没有 DSH。其他 Agent 和蜂巢照常可用，对话、文件这些要 DSH。'**
+  /// **'这台电脑上没有 DSH。其他 Agent 照常可用，对话、文件这些要 DSH。'**
   String get computerNoDshTitle;
 
   /// No description provided for @computerDshIdleTitle.
   ///
   /// In zh, this message translates to:
-  /// **'DSH 还没启动。其他 Agent 和蜂巢照常可用，对话和文件要先启动它。'**
+  /// **'DSH 还没启动。其他 Agent 照常可用，对话和文件要先启动它。'**
   String get computerDshIdleTitle;
 
   /// No description provided for @computerNoChatsYet.
@@ -48116,7 +48116,7 @@ abstract class L10n {
   /// No description provided for @remoteSshModeAgentHostHelp.
   ///
   /// In zh, this message translates to:
-  /// **'免装 DSH，只需远端有 Node 22+，自动托管 Agent 并可加入蜂巢'**
+  /// **'免装 DSH，只需远端有 Node 22+，自动托管 Agent'**
   String get remoteSshModeAgentHostHelp;
 
   /// No description provided for @remoteSshAgentHostFooter.

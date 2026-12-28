@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../desktop/platform.dart';
 import '../../companion/companion_residency.dart';
 import '../../companion/companion_adapt.dart';
 import '../../companion/companion_agent.dart';
@@ -917,6 +918,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
   String? _lastHiveApprovalId;
 
   bool _watchHiveReachable() {
+    if (!isDesktop) return false;
     if (ref.watch(companionHiveProvider.select((s) => s.rooms.isNotEmpty))) return true;
     if (ref.exists(hiveProvider) && ref.watch(hiveProvider.select((m) => m.agents > 0 || m.rooms.isNotEmpty))) {
       return true;
@@ -4225,7 +4227,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
             ),
             (icon: AppIcons.reminder, label: l10n.companionTasksTitle, onTap: () => run(() => unawaited(_openTasks()))),
           ],
-          if (!tiles || hiveReachable)
+          if (isDesktop && (!tiles || hiveReachable))
             (icon: AppIcons.hive, label: l10n.companionHiveHubTitle, onTap: () => run(_openHiveHub)),
           if (_sessionId != null || hasLightEntries)
             (
