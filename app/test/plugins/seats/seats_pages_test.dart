@@ -518,10 +518,10 @@ void main() {
         ],
       );
       expect(find.byType(SeatProbe), findsNothing);
-      for (final hidden in ['自动化任务', 'Cordis', '工作区', '权限', '探针面板', '桌宠面板', 'DS Bot']) {
-        expect(find.text(hidden), findsNothing, reason: '$hidden requires DSH');
+      for (final hidden in ['自动化任务', 'Cordis', '工作区', '权限', '探针面板', '桌宠面板', 'DS Bot', '蜂巢']) {
+        expect(find.text(hidden), findsNothing, reason: '$hidden is hidden here');
       }
-      for (final kept in ['蜂巢', '论坛', '社区', '手机操控', '远程主机']) {
+      for (final kept in ['论坛', '社区', '手机操控', '远程主机']) {
         await _reveal(tester, find.text(kept));
         expect(find.text(kept), findsOneWidget, reason: '$kept works without DSH');
       }
@@ -554,7 +554,8 @@ void main() {
       );
       expect(find.byType(SeatProbe), findsNothing);
       expect(find.text('自动化任务'), findsNothing);
-      expect(find.text('蜂巢'), findsOneWidget);
+      // The phone has no Hive mesh of its own.
+      expect(find.text('蜂巢'), findsNothing);
       await _reveal(tester, find.text('远程主机'));
       expect(find.text('远程主机'), findsOneWidget);
 

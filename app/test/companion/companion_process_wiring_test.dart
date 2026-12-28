@@ -21,6 +21,7 @@ import 'package:dsh_app/companion/companion_memory_worker.dart' show CompanionLi
 import 'package:dsh_app/companion/companion_mind.dart';
 import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/companion/companion_state.dart';
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/companion_agent_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
@@ -418,6 +419,9 @@ void main() {
       'default showProcess=false hides thinking & tools while preserving HiveCard and image-bearing tool output; '
       'tapping top-bar toggle collapses consecutive [thinking, tool1, tool2] into ONE CompanionProcessCard',
       (tester) async {
+        // Hive cards, dock and badge show in the desktop layout only.
+        debugDesktop = true;
+        addTearDown(() => debugDesktop = false);
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -717,6 +721,9 @@ void main() {
       'Her panel SettingsSwitchTile & full-screen log toggle drive stage live pill, Light Mode unified '
       'CompanionProcessCard (thinking + 2 tools), while Hive dock/badge/approval remain always visible',
       (tester) async {
+        // Hive dock, badge and approval show in the desktop layout only.
+        debugDesktop = true;
+        addTearDown(() => debugDesktop = false);
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);

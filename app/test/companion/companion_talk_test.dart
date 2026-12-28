@@ -1,6 +1,7 @@
 // The log set as talk: how a reply falls into bubbles, what stands between them, and changing
 // over from the page and back.
 
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/l10n/gen/app_localizations.dart';
 import 'package:dsh_app/state/companion_appearance_state.dart';
 import 'package:dsh_app/state/hive_state.dart';
@@ -150,6 +151,9 @@ void main() {
   });
 
   testWidgets('what she did, and a room in the hive, are cards between the bubbles', (tester) async {
+    // Hive rooms show in the desktop log only.
+    debugDesktop = true;
+    addTearDown(() => debugDesktop = false);
     final entries = [
       const CompanionLogEntry.you('修一下登录'),
       CompanionLogEntry.did(

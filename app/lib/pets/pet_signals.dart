@@ -256,19 +256,6 @@ final petOnScreenProvider = Provider<bool>(
       !ref.watch(petPrefsProvider.select((p) => p.quiet)),
 );
 
-/// How far the pet reaches above its perch (logical px), for the chat list's
-/// bottom padding: the last line scrolls clear of it. 0 without a pet.
-final petHeadroomProvider = NotifierProvider<PetHeadroomController, double>(PetHeadroomController.new);
-
-class PetHeadroomController extends Notifier<double> {
-  @override
-  double build() => 0;
-
-  void set(double value) {
-    if ((value - state).abs() >= 0.5) state = value;
-  }
-}
-
 // ── The last touch ───────────────────────────────────────────────────────────
 
 class PetInteractionController extends Notifier<DateTime> {
