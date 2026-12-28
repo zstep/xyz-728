@@ -1,6 +1,7 @@
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
+import 'package:dsh_app/ui/common/capsule_chip.dart';
 import 'package:dsh_app/ui/pengbao/pengbao_mobile.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
@@ -56,7 +57,10 @@ Future<void> drawer(WidgetTester tester) async {
 
 Future<void> chooseBackend(WidgetTester tester, String name) async {
   await drawer(tester);
-  await tapMobile(tester, find.descendant(of: find.byType(SessionsDrawer), matching: find.text(name)));
+  await tapMobile(
+    tester,
+    find.descendant(of: find.byType(SessionsDrawer), matching: find.widgetWithText(CapsuleChoiceChip, name)),
+  );
   await tester.tapAt(const Offset(382, 300));
   await settle(tester);
   expect(find.byType(HomeShell), findsOneWidget);

@@ -4,6 +4,7 @@ import 'dart:math' show max;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart';
 import '../../pengbao/pengbao_service.dart';
@@ -20,6 +21,8 @@ import '../chat/composer.dart';
 import '../chat/empty_actions.dart';
 import '../chat/empty_state.dart';
 import '../chat/model_sheet.dart';
+import '../chat/voice/chat_voice.dart';
+import '../chat/voice/voice_controller.dart';
 import '../chat/render/markdown_body.dart';
 import '../chat/secret_mask.dart';
 import '../chat/widgets/message_actions.dart';
@@ -28,10 +31,13 @@ import '../common/list_page_row.dart';
 import '../chat/widgets/attachments.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
+import '../common/capsule_chip.dart';
+import '../common/sheet_title_bar.dart';
 import '../common/status_dot.dart';
 import '../shell/brand_mark.dart';
 import '../shell/drawer/session_tile.dart';
 import '../theme/app_icons.dart';
+import '../theme/theme.dart';
 import 'pengbao_session.dart';
 
 part 'pengbao_bot_views.dart';
@@ -85,39 +91,6 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
     if (state == AppLifecycleState.paused) _voice?.cancel();
   }
 
-  Widget _microphone(TextEditingController prompt, bool enabled) {
-    final voice = _voice;
-    if (voice != null) {
-      return IconButton(
-        tooltip: voice.recording
-            ? '完成录音'
-            : voice.playing
-            ? '停止朗读'
-            : '取消语音',
-        onPressed: voice.recording ? voice.finish : voice.cancel,
-        icon: const Icon(AppIcons.stop),
-      );
-    }
-    return IconButton(
-      tooltip: '语音输入',
-      onPressed: !enabled
-          ? null
-          : () => _run(() async {
-              final voice = _voice = PengbaoVoice(_cloud);
-              final remote = _remote ? _computer?.device : null;
-              try {
-                final text = await voice.dictate(_rebuild);
-                if (mounted && text != null && (remote == null || remote == _computer?.device)) {
-                  prompt.text += text;
-                }
-              } finally {
-                _voice = null;
-              }
-            }),
-      icon: const Icon(AppIcons.voice),
-    );
-  }
-
   Future<void> _readAloud(String text) => _run(() async {
     final voice = _voice = PengbaoVoice(_cloud);
     _rebuild();
@@ -136,6 +109,15 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
   BotWorkspace get _bots => _workspace!;
   bool get _botMode => _workspace?.botMode == true;
   final _botPrompt = TextEditingController();
+  late final VoiceInputController _cloudVoice;
+  late final VoiceInputController _botVoice;
+  late final VoiceInputController _remoteVoice;
+
+  VoiceInputController _voiceFor(TextEditingController prompt) => switch (prompt) {
+    final p when identical(p, _botPrompt) => _botVoice,
+    final p when identical(p, _remotePrompt) => _remoteVoice,
+    _ => _cloudVoice,
+  };
   String? _botModel;
   String? _running;
   String _answer = '';
@@ -153,6 +135,9 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _cloudVoice = chatVoiceInput(ref, _prompt, () => mounted);
+    _botVoice = chatVoiceInput(ref, _botPrompt, () => mounted);
+    _remoteVoice = chatVoiceInput(ref, _remotePrompt, () => mounted);
     unawaited(_run(_connect));
   }
 
@@ -436,6 +421,9 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _voice?.cancel();
+    _cloudVoice.dispose();
+    _botVoice.dispose();
+    _remoteVoice.dispose();
     _computer?.dispose();
     _remotePrompt.dispose();
     _stop();

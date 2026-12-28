@@ -232,7 +232,6 @@ class SessionsDrawer extends ConsumerWidget {
         },
       ),
       if (pengbao == null) AccountNoticeCard(padding: const EdgeInsets.fromLTRB(10, 0, 10, 8), onLeave: onClose),
-      if (pengbao != null) pengbao.controls(onClose),
       if (cloud)
         pengbao!.search()
       else
@@ -240,6 +239,7 @@ class SessionsDrawer extends ConsumerWidget {
           onClose: onClose,
           trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
         ),
+      if (pengbao != null) pengbao.controls(onClose),
       // Whose conversations the list below is.
       if (!cloud) AgentEngineBar(onLeave: onClose),
       // 伙伴小屋 has a fixed place here, whatever list or host is showing.
@@ -547,8 +547,7 @@ class DrawerSessionList extends ConsumerWidget {
         final staleWorkspace =
             prefs.loaded &&
             prefs.selected != null &&
-            (registry.status == WorkspacesStatus.failed ||
-                (registryCurrent && registry.ready && workspace == null));
+            (registry.status == WorkspacesStatus.failed || (registryCurrent && registry.ready && workspace == null));
         if (staleWorkspace) {
           final staleId = prefs.selected;
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -703,7 +702,13 @@ class DrawerSessionList extends ConsumerWidget {
         // drawer closes (maintainState) / desktop sidebar folds; never pass
         // an active chat's composer since the tile may be another session.
         unawaited(
-          runNativeAction(context, ref, action, scope: DshGoScope(sessionId: s.sessionId), onReveal: onClose),
+          runNativeAction(
+            context,
+            ref,
+            action,
+            scope: DshGoScope(sessionId: s.sessionId),
+            onReveal: onClose,
+          ),
         );
       }
       return;
@@ -1091,8 +1096,7 @@ class _RemoteEmptyState extends ConsumerWidget {
       ),
     );
     void retry() => ref.read(remoteConnectionProvider(host).notifier).retry();
-    final effectivePhase =
-        status.phase == HostLinkPhase.idle && liveConnected ? HostLinkPhase.connected : status.phase;
+    final effectivePhase = status.phase == HostLinkPhase.idle && liveConnected ? HostLinkPhase.connected : status.phase;
     final view = switch (effectivePhase) {
       HostLinkPhase.connected => EmptyView(
         compact: true,
@@ -1160,11 +1164,23 @@ class IdentityBar extends ConsumerWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
+    final pengbao = PengbaoPane.of(context);
+    final cloud = pengbao?.active == true;
+    final cloudHost = cloud ? pengbao!.hostInfo : null;
     final host = ref.watch(activeHostProvider);
-    final name = ref.watch(hostNameProvider(host)) ?? (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
-    final view = watchHostStatus(ref, host, showRelayPath: true);
-    final statusLabel = view.label;
-    final tint = hostKindTint(host.kind);
+    final name =
+        cloudHost?.name ??
+        ref.watch(hostNameProvider(host)) ??
+        (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
+    final view = cloudHost == null ? watchHostStatus(ref, host, showRelayPath: true) : null;
+    final statusLabel = cloudHost?.label ?? view!.label;
+    final tone = cloudHost?.tone ?? view!.tone;
+    final remote = cloudHost?.remote ?? !host.isLocal;
+    final tint = cloudHost == null
+        ? hostKindTint(host.kind)
+        : (remote ? hostKindTint(HostKind.computer) : hostKindTint(HostKind.local));
+    final hostIcon = cloudHost == null ? hostKindIcon(host.kind) : (remote ? AppIcons.computer : AppIcons.thisPhone);
+    final openHost = cloud ? pengbao!.openDevices : onHost;
     return Padding(
       // Same 10 / 20 grid as the rows above: the highlight's edge at 10, the
       // avatar on the 20 text line, the last button's edge at 10. The host
@@ -1180,8 +1196,8 @@ class IdentityBar extends ConsumerWidget {
                 const SizedBox(width: 6),
                 IconButton(
                   key: const ValueKey('identity-host-details'),
-                  tooltip: host.isLocal ? l10n.phoneEngineTitle : l10n.remoteNetworkDetails,
-                  onPressed: host.isLocal ? onLocalDetails : () => showRemoteNetworkDetails(context, host),
+                  tooltip: cloud || host.isLocal ? l10n.phoneEngineTitle : l10n.remoteNetworkDetails,
+                  onPressed: cloud || host.isLocal ? onLocalDetails : () => showRemoteNetworkDetails(context, host),
                   padding: const EdgeInsets.all(4),
                   constraints: const BoxConstraints.tightFor(width: keySize, height: keySize),
                   style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
@@ -1189,7 +1205,7 @@ class IdentityBar extends ConsumerWidget {
                     decoration: ShapeDecoration(color: colors.identity[tint], shape: const CircleBorder()),
                     child: SizedBox.square(
                       dimension: 36,
-                      child: Icon(hostKindIcon(host.kind), size: 19, color: colors.onIdentity[tint]),
+                      child: Icon(hostIcon, size: 19, color: colors.onIdentity[tint]),
                     ),
                   ),
                 ),
@@ -1197,11 +1213,11 @@ class IdentityBar extends ConsumerWidget {
                   child: Semantics(
                     button: true,
                     label: l10n.shellCurrentHostLabel(name, statusLabel),
-                    onTap: onHost,
+                    onTap: openHost,
                     excludeSemantics: true,
                     child: InkWell(
                       key: const ValueKey('identity-host-switcher'),
-                      onTap: onHost,
+                      onTap: openHost,
                       customBorder: Squircle.border(AppShape.md),
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: IdentityBar.keySize),
@@ -1223,7 +1239,7 @@ class IdentityBar extends ConsumerWidget {
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        StatusDot(tone: view.tone, size: 6),
+                                        StatusDot(tone: tone, size: 6),
                                         const SizedBox(width: 6),
                                         Flexible(
                                           child: AnimatedSwitcher(

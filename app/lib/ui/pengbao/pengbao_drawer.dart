@@ -17,22 +17,60 @@ class PengbaoPane extends InheritedWidget {
 
   void newChat() => _state._open(null);
 
-  Widget controls(VoidCallback close) => _state._controls(active, close);
+  Widget controls(VoidCallback close) => _state._controls(active);
+
+  ({String name, StatusTone tone, String label, bool remote}) get hostInfo => _state._hostInfo;
+
+  void openDevices() => unawaited(_state._devices());
 
   Widget search() => Padding(
     padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
-    child: TextField(
-      controller: _state._filter,
-      decoration: InputDecoration(
-        prefixIcon: const Icon(AppIcons.search, size: 20),
-        hintText: '搜索会话',
-        isDense: true,
-        suffixIcon: IconButton(
-          tooltip: '刷新',
-          onPressed: _state._busy ? null : _state._reload,
-          icon: const Icon(AppIcons.refresh, size: 18),
-        ),
-      ),
+    child: Builder(
+      builder: (context) {
+        final theme = Theme.of(context);
+        final tertiary = DshColors.of(context).textTertiary;
+        return GlassSurface(
+          tier: GlassTier.pill,
+          stadium: true,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Row(
+              children: [
+                Icon(AppIcons.search, size: 20, color: tertiary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _state._filter,
+                    style: theme.textTheme.bodyMedium,
+                    decoration: InputDecoration(
+                      hintText: appL10n.shellSearchChats,
+                      hintStyle: theme.textTheme.bodyMedium?.copyWith(color: tertiary),
+                      isDense: true,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '刷新',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                  onPressed: _state._busy ? null : _state._reload,
+                  icon: const Icon(AppIcons.refresh, size: 18),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     ),
   );
 
@@ -61,48 +99,46 @@ extension _PengbaoDrawer on _PengbaoWorkspaceState {
     _bottom();
   });
 
-  Widget _controls(bool active, VoidCallback close) {
-    Widget key(String label, IconData icon, VoidCallback? onTap, {bool selected = false}) => Expanded(
-      child: TextButton(
-        style: TextButton.styleFrom(
-          padding: EdgeInsets.zero,
-          backgroundColor: selected ? Theme.of(context).colorScheme.primaryContainer : null,
-        ),
-        onPressed: onTap,
-        child: FittedBox(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16),
-              const SizedBox(width: 4),
-              Text(label, style: Theme.of(context).textTheme.labelMedium),
-            ],
-          ),
-        ),
-      ),
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      child: Row(
-        children: [
-          key('会话', AppIcons.cloud, _ready && !_busy ? () => _activate(false) : null, selected: active && !_botMode),
-          key('Bot', AppIcons.bot, _ready && !_busy ? () => _activate(true) : null, selected: active && _botMode),
-          key('引擎', AppIcons.terminal, _useEngine, selected: !active),
-          IconButton(
-            tooltip: '切换设备',
-            icon: Icon(_remote ? AppIcons.computer : AppIcons.thisPhone, size: 19),
-            onPressed: !_ready || _busy
-                ? null
-                : () async {
-                    close();
-                    await _activate(false);
-                    if (mounted) await _devices();
-                  },
-          ),
-        ],
-      ),
+  ({String name, StatusTone tone, String label, bool remote}) get _hostInfo {
+    final desk = _computer;
+    if (_remote && desk?.device != null) {
+      return (name: desk!.device!.name, tone: StatusTone.ok, label: '已连接', remote: true);
+    }
+    if (desk?.pending == true) {
+      return (name: desk!.device!.name, tone: StatusTone.busy, label: '等待确认', remote: true);
+    }
+    return (
+      name: appL10n.commonThisPhone,
+      tone: _ready ? StatusTone.ok : StatusTone.busy,
+      label: _ready ? '直连鹏宝' : '连接中',
+      remote: false,
     );
   }
+
+  Widget _controls(bool active) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        spacing: 6,
+        children: [
+          CapsuleChoiceChip(
+            label: '会话',
+            icon: AppIcons.cloud,
+            selected: active && !_botMode,
+            onSelected: _ready && !_busy ? () => _activate(false) : () {},
+          ),
+          CapsuleChoiceChip(
+            label: 'Bot',
+            icon: AppIcons.bot,
+            selected: active && _botMode,
+            onSelected: _ready && !_busy ? () => _activate(true) : () {},
+          ),
+          CapsuleChoiceChip(label: '引擎', icon: AppIcons.terminal, selected: !active, onSelected: _useEngine),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _reload() async {
     if (_remote) return _computer!.refresh();
@@ -125,7 +161,7 @@ extension _PengbaoDrawer on _PengbaoWorkspaceState {
             ? desk.active
             : _chat?.id;
         return ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 16),
           children: [
             if (_botMode) ...[
               ListTile(
@@ -158,16 +194,12 @@ extension _PengbaoDrawer on _PengbaoWorkspaceState {
                 },
               ),
             ],
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Text(
-                _botMode
-                    ? 'Bot 历史'
-                    : _remote
-                    ? '电脑会话'
-                    : '云端会话',
-                style: Theme.of(context).textTheme.labelMedium,
-              ),
+            DrawerEyebrow(
+              _botMode
+                  ? 'Bot 历史'
+                  : _remote
+                  ? '电脑会话'
+                  : '云端会话',
             ),
             if (results.isEmpty) const Padding(padding: EdgeInsets.all(10), child: Text('暂无会话')),
             for (final row in results)

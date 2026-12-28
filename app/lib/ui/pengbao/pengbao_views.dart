@@ -133,27 +133,53 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
 
   Future<void> _modelsSheet() async {
     if (!_editable) return;
-    final selected = await showAppSheet<String>(
+    final selected = _botMode ? _botModel : _model;
+    final picked = await showAppSheet<String>(
       context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: Text('选择模型')),
-            for (final model in _models)
-              ListTile(
-                title: Text(model.name),
-                selected: model.id == (_botMode ? _botModel : _model),
-                onTap: () => Navigator.pop(context, model.id),
-              ),
-          ],
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SheetTitleBar('选择模型'),
+              if (_models.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('当前账号没有可用的文本模型', textAlign: TextAlign.center),
+                )
+              else ...[
+                const SheetSectionLabel('鹏宝 AI'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: SheetTitleBar.inset),
+                  child: ModelCardGrid<PengbaoModel>(
+                    entries: [
+                      for (final model in _models)
+                        (
+                          value: model,
+                          key: ValueKey(model.id),
+                          name: shortModelName(model.name.isEmpty ? model.id : model.name),
+                          description: model.id == model.name ? null : model.id,
+                        ),
+                    ],
+                    selected: selected == null ? null : ValueKey(selected),
+                    onPick: (model) => Navigator.pop(sheet, model.id),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
-    if (mounted && selected != null) _changeModel(selected);
+    if (mounted && picked != null) _changeModel(picked);
   }
 
   Widget _chatView(BuildContext context, VoidCallback menu) {
+    final l10n = context.l10n;
     final desk = _computer;
     final remote = _remote;
     final bot = _botMode;
@@ -165,6 +191,7 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
         ? _remotePrompt
         : _prompt;
     final selected = bot ? _botModel : _model;
+    final selectedModel = selected == null ? null : _models.where((m) => m.id == selected).firstOrNull;
     final messages = remote
         ? [
             ...desk!.messages,
@@ -183,16 +210,27 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
           ];
     final typing = ChatChrome.typingOf(context);
     final header = ChatChrome.headerHeightOf(context, typing: typing);
-    final enabled = remote
-        ? !_busy && !desk!.loading && !desk.running
-        : _editable && selected != null && (bot || _uploads.every((item) => item.file != null));
+    final generating = !remote && _cancel != null;
+    final canStop = remote ? desk!.running : generating;
+    final canSend =
+        canStop || (_ready && _editable && selected != null && (bot || _uploads.every((item) => item.file != null)));
     final history = remote ? _remoteHistory : _list;
-    final label = remote
-        ? desk!.device!.name
-        : bot
-        ? 'Bot · 本机历史'
-        : '本机 · 鹏宝云端';
+    final statusLabel = bot
+        ? 'Bot'
+        : remote
+        ? (desk!.device?.name ?? l10n.commonRemoteHost)
+        : l10n.commonThisPhone;
+    final title = bot
+        ? _bots.selected.title
+        : remote
+        ? desk!.sessions.where((s) => s.sessionId == desk.active).firstOrNull?.title ?? '电脑会话'
+        : _chat?.title ?? l10n.commonNewChat;
+    final modelLabel = selectedModel == null
+        ? null
+        : shortModelName(selectedModel.name.isEmpty ? selectedModel.id : selectedModel.name);
     final settings = ref.read(settingsProvider);
+    final viewport = ChatViewport.of(context);
+    final hasAttachments = !remote && !bot && _uploads.isNotEmpty;
     return ChatChrome(
       edges: _edges,
       aside: typing,
@@ -200,23 +238,15 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
       header: ChatHeader(
         dshSession: false,
         backend: 'pengbao',
-        title: bot
-            ? _bots.selected.title
-            : remote
-            ? desk!.sessions.where((s) => s.sessionId == desk.active).firstOrNull?.title ?? '电脑会话'
-            : _chat?.title ?? '鹏宝 AI',
-        status: HeaderStatus(_ready ? StatusTone.ok : StatusTone.idle, label),
+        title: title,
+        status: HeaderStatus(_ready ? StatusTone.ok : StatusTone.idle, statusLabel),
         onOpenDrawer: menu,
         onTitleTap: !_ready || !_editable ? null : history,
         onNewChat: _editable && messages.isNotEmpty ? () => _open(null) : null,
         scrolledUnder: _edges.scrolledUnder,
-        trailing: remote || selected == null
+        trailing: remote || modelLabel == null
             ? null
-            : ModelChip.custom(
-                label: _models.firstWhere((m) => m.id == selected).name,
-                onTap: _modelsSheet,
-                grouped: true,
-              ),
+            : ModelChip.custom(label: modelLabel, onTap: _modelsSheet, grouped: true),
       ),
       palette: const SizedBox.shrink(),
       body: Padding(
@@ -228,30 +258,22 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
                   child: ChatEmptyState(
                     connected: true,
                     hero: const BrandMark(size: 60),
-                    subtitle: remote
-                        ? '使用电脑默认模型，工具审批请在电脑上完成'
-                        : bot
-                        ? '对话保存在本机，消息发送给所选模型'
-                        : '会话同步到鹏宝云端，选取文件后立即上传',
+                    workspace: bot ? null : (remote ? desk!.device!.name : l10n.commonThisPhone),
+                    onWorkspace: bot || !_ready || _busy ? null : _devices,
                     options: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       alignment: WrapAlignment.center,
                       children: [
                         if (bot) ...[
                           QuietChip(label: '我的 Bot', icon: AppIcons.bot, onTap: _busy ? null : _chooseBot),
                           QuietChip(label: 'Bot 市场', icon: AppIcons.allFeatures, onTap: _busy ? null : _marketSheet),
-                        ] else ...[
-                          QuietChip(
-                            label: remote ? desk!.device!.name : '本机',
-                            icon: remote ? AppIcons.computer : AppIcons.thisPhone,
-                            trailing: AppIcons.expand,
-                            onTap: !_ready || _busy ? null : _devices,
-                          ),
+                        ] else
                           QuietChip(
                             label: 'Bot',
                             icon: AppIcons.bot,
                             onTap: !_ready || _busy ? null : () => _activate(true),
                           ),
-                        ],
                         QuietChip(label: '历史会话', icon: AppIcons.history, onTap: !_ready || !_editable ? null : history),
                       ],
                     ),
@@ -310,15 +332,17 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
         if (!bot && desk?.pending != true && desk?.notice != null && !desk!.local && !remote && !_stayLocal)
           TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
         if (_ready && !remote && selected == null) const Text('当前账号没有可用的文本模型'),
-        if (!remote && !bot && _uploads.isNotEmpty) _tray(),
+        if (hasAttachments) _tray(),
         if (turn != null)
           _pending(turn)
         else
           Composer(
             key: ObjectKey(prompt),
             controller: prompt,
-            connected: enabled || (remote && desk!.running),
-            running: remote && desk!.running,
+            connected: canSend,
+            running: canStop,
+            busy: !remote && _busy && !generating,
+            sessionReady: true,
             hardwareEnterSends: settings.hardwareEnterSends,
             maxLines: Composer.linesFor(context),
             placeholder: remote
@@ -328,7 +352,7 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
                 : '给鹏宝发消息',
             onSend: remote
                 ? () {
-                    if (!enabled) return;
+                    if (!canSend) return;
                     final draft = prompt.text;
                     unawaited(
                       desk!.send(draft.trim(), () {
@@ -340,13 +364,21 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
                 ? _sendBot
                 : _send,
             onStop: remote ? desk!.cancel : _stop,
-            hasAttachments: !remote && !bot && _uploads.isNotEmpty,
+            hasAttachments: hasAttachments,
             leading: !bot && !remote
                 ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
                 : null,
-            accessory: _cancel == null
-                ? _microphone(prompt, _editable && (!remote || enabled))
-                : IconButton(onPressed: _stop, tooltip: bot ? '停止生成' : '停止上传', icon: const Icon(AppIcons.stop)),
+            voice: _voiceFor(prompt),
+            footer: viewport.composerOpens && modelLabel != null
+                ? ComposerFootPill(
+                    label: modelLabel,
+                    semanticsLabel: l10n.viewModelLabel(modelLabel),
+                    onTap: _modelsSheet,
+                  )
+                : null,
+            accessory: !remote && _cancel != null && (prompt.text.isNotEmpty || hasAttachments)
+                ? IconButton(onPressed: _stop, tooltip: bot ? '停止生成' : '停止上传', icon: const Icon(AppIcons.stop))
+                : null,
           ),
       ],
     );

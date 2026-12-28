@@ -14,6 +14,7 @@ import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:dsh_app/ui/chat/model_sheet.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart';
+import 'package:dsh_app/ui/common/capsule_chip.dart';
 import 'package:dsh_app/ui/features/feature_catalog.dart';
 import 'package:dsh_app/ui/hive/hive_key.dart';
 import 'package:dsh_app/ui/onboarding/onboarding_flow.dart';
@@ -375,6 +376,7 @@ void main() {
           requests.add(name);
           return name == 'dsh/voice' ? 'denied' : false;
         }
+        if (call.method == 'capabilities') return {'recognizer': true, 'recorder': true};
         return null;
       });
     }
@@ -398,8 +400,11 @@ void main() {
     expect(scope.read(companionHiveProvider.notifier).reachable, isFalse);
     expect(scope.read(featureSectionsProvider).expand((s) => s.items).any((item) => item.id == 'hive'), isFalse);
     expect(requests, isEmpty);
-    await tapMobile(tester, find.byTooltip('语音输入'));
-    expect(find.text('请允许麦克风权限'), findsOneWidget);
+    await tapMobile(tester, find.byIcon(AppIcons.voice));
+    expect(find.text('需要麦克风权限才能语音输入'), findsOneWidget);
+    // The voice message is a SnackBar over the composer; let it leave before sending.
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
     await tester.enterText(editor, 'still works');
     await tapMobile(tester, find.byIcon(AppIcons.send));
     expect(server.completions.single['messages'].last['content'], 'still works');
@@ -427,26 +432,37 @@ void main() {
     expect(find.byKey(const ValueKey('usage-privacy-notice')), findsNothing);
     expect(find.byType(HomeShell), findsOneWidget);
     expect(find.byType(ChatHeader), findsOneWidget);
+    expect(find.text('新对话'), findsOneWidget);
     expect(find.byType(ChatEmptyState), findsOneWidget);
     expect(
       find.byWidgetPredicate((w) => w is Image && w.image == const AssetImage('assets/brand/pengbao.png')),
       findsWidgets,
     );
+    expect(find.textContaining('在「本机」中'), findsOneWidget);
+    expect(find.text('Bot'), findsOneWidget);
+    expect(find.text('历史会话'), findsOneWidget);
     expect(find.byType(ModelChip), findsOneWidget);
     expect(find.byType(AttachButton), findsOneWidget);
-    expect(find.byTooltip('语音输入'), findsOneWidget);
+    expect(find.byIcon(AppIcons.voice), findsOneWidget);
     expect(editor, findsOneWidget);
-    await tapMobile(tester, find.text('本机').first);
+    await tapMobile(tester, find.byKey(const ValueKey('workspace')));
     expect(find.text('使用本机'), findsOneWidget);
     await tapMobile(tester, find.text('使用本机'));
     expect((await (await service.cloud()).devices()).local, isTrue);
     await tapMobile(tester, find.byType(ModelChip));
     expect(find.text('选择模型'), findsOneWidget);
+    expect(find.byType(ModelCardGrid<PengbaoModel>), findsOneWidget);
     await tapMobile(tester, find.text('Model').last);
     await drawer(tester);
+    expect(find.text('搜索对话'), findsOneWidget);
+    expect(find.text('会话'), findsOneWidget);
+    expect(find.text('直连鹏宝'), findsOneWidget);
     expect(find.byType(SessionTile), findsOneWidget);
     expect(find.byType(IdentityBar), findsOneWidget);
-    await tapMobile(tester, find.text('引擎'));
+    await tapMobile(
+      tester,
+      find.descendant(of: find.byType(SessionsDrawer), matching: find.widgetWithText(CapsuleChoiceChip, '引擎')),
+    );
     expect(find.byType(DrawerSessionList), findsOneWidget);
     expect(find.byType(ChatScreen), findsOneWidget);
     await tapMobile(tester, find.byTooltip('设置'));
