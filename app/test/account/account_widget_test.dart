@@ -1,6 +1,7 @@
 // Onboarding choice, signing-in state and account page, driven through the UI
 // with the real controller against an in-memory Host.
 
+import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/state/account_state.dart';
 import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/onboarding_state.dart';
@@ -9,6 +10,7 @@ import 'package:dsh_app/ui/account/account_widgets.dart';
 import 'package:dsh_app/ui/common/app_sheet.dart';
 import 'package:dsh_app/ui/onboarding/api_key_page.dart';
 import 'package:dsh_app/ui/onboarding/connect_page.dart';
+import 'package:dsh_app/ui/pengbao/pengbao_session.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
+
+class _Cloud extends Fake implements PengbaoCloud {}
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
@@ -181,18 +185,37 @@ void main() {
 
   group('account page', () {
     for (final os in ['android', 'ios', 'ohos', 'linux', 'macos', 'windows']) {
-      testWidgets('Pengbao entry on $os', (tester) async {
+      testWidgets('follows the authenticated shell on $os', (tester) async {
+        final mobile = const {'android', 'ios', 'ohos'}.contains(os);
+        final app = accountApp(
+          home: const AccountPage(),
+          overrides: [
+            ...accountOverrides(api: FakeAccountApi()),
+            operatingSystemProvider.overrideWithValue(os),
+          ],
+        );
+        if (!mobile) {
+          await tester.pumpWidget(app);
+          await _settle(tester);
+          expect(find.text('鹏宝 AI'), findsNothing);
+          return;
+        }
+
+        final service = PengbaoService();
+        addTearDown(service.close);
+        var signedOut = false;
         await tester.pumpWidget(
-          accountApp(
-            home: const AccountPage(),
-            overrides: [
-              ...accountOverrides(api: FakeAccountApi()),
-              operatingSystemProvider.overrideWithValue(os),
-            ],
-          ),
+          PengbaoSession(service: service, cloud: _Cloud(), signOut: () => signedOut = true, child: app),
         );
         await _settle(tester);
-        expect(find.text('鹏宝 AI'), const {'android', 'ios', 'ohos'}.contains(os) ? findsOneWidget : findsNothing);
+        expect(find.text('鹏宝 AI'), findsWidgets);
+        expect(find.textContaining('登录 DeepSeek'), findsNothing);
+        await tester.tap(find.text('退出登录'));
+        await _settle(tester);
+        expect(signedOut, isFalse);
+        await tester.tap(find.widgetWithText(FilledButton, '退出登录'));
+        await _settle(tester);
+        expect(signedOut, isTrue);
       });
     }
 
