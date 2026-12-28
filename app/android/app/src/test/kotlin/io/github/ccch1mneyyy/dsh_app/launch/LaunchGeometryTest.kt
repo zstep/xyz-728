@@ -102,7 +102,7 @@ class LaunchGeometryTest {
             assertEquals("@color/launch_background_bottom", gradient.getAttribute("android:endColor"))
             // The window cannot follow the chosen 桌面图标, so it shows the badge they all share.
             val badge = items.last()
-            assertEquals("@mipmap/ic_launcher_foreground", badge.getAttribute("android:drawable"))
+            assertEquals("@drawable/launch_badge", badge.getAttribute("android:drawable"))
             assertEquals("center", badge.getAttribute("android:gravity"))
             assertEquals("124dp", badge.getAttribute("android:width"))
             assertEquals("124dp", badge.getAttribute("android:height"))

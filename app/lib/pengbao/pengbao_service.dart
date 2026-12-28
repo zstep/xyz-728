@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show WebSocket, gzip;
+import 'dart:io' show Platform, WebSocket, gzip;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -8,6 +8,7 @@ import 'package:archive/archive.dart' show TarDecoder;
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/dart.dart' show DartSha256;
+import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
 import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
 import 'package:uuid/uuid.dart';
@@ -21,6 +22,7 @@ part 'pengbao_market.dart';
 part 'pengbao_bots.dart';
 part 'pengbao_bot_run.dart';
 part 'pengbao_cloud.dart';
+part 'pengbao_context.dart';
 part 'pengbao_upload.dart';
 
 const _server = 'https://pengbao.ecombus.net';

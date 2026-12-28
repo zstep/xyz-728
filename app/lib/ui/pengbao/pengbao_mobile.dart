@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../app.dart';
 import '../../l10n/l10n.dart';
@@ -21,9 +22,12 @@ import 'pengbao_session.dart';
 /// Keep the whole navigator behind sign-in. Losing the session also removes
 /// routes pushed over home and disposes the account's drafts and relay.
 class PengbaoMobile extends StatefulWidget {
-  const PengbaoMobile({super.key, this.service, this.picker});
+  const PengbaoMobile({super.key, this.service, this.picker, this.overrides = const []});
   final PengbaoService? service;
   final AttachmentPicker? picker;
+
+  /// Extra provider overrides for widget tests of the authenticated shell.
+  final List<Override> overrides;
 
   @override
   State<PengbaoMobile> createState() => _PengbaoMobileState();
@@ -141,6 +145,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
           overrides: [
             hiveEnabledProvider.overrideWithValue(false),
             readAloudProvider.overrideWith(() => PengbaoReadAloud(cloud)),
+            ...widget.overrides,
           ],
           child: const DshApp(),
         ),

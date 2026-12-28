@@ -147,14 +147,27 @@ extension _PengbaoDrawer on _PengbaoWorkspaceState {
     if (mounted && !_botMode) _reloadHistory();
   }
 
+  String _localTitle(SessionSummary s) {
+    final title = s.title?.trim();
+    return title == null || title.isEmpty ? '新会话' : title;
+  }
+
   Widget _historyList(VoidCallback close) {
     if (!_ready) return const SizedBox.shrink();
     final desk = _computer!;
+    final showLocal = !_botMode && !_remote;
+    if (showLocal) ref.watch(sessionListRefreshProvider(SessionArchiveFilter.active));
+    final localSessions = showLocal
+        ? (ref.watch(drawerScopeProvider)?.sessions ?? ref.watch(sessionsProvider).value ?? const <SessionSummary>[])
+        : const <SessionSummary>[];
     Widget rows(List<CloudTitle> items) => ValueListenableBuilder(
       valueListenable: _filter,
       builder: (context, value, _) {
         final query = value.text.trim().toLowerCase();
         final results = items.where((row) => row.title.toLowerCase().contains(query)).toList();
+        final locals = localSessions
+            .where((s) => !s.isSubagent && _localTitle(s).toLowerCase().contains(query))
+            .toList();
         final current = _botMode
             ? _bots.current
             : _remote
@@ -214,6 +227,22 @@ extension _PengbaoDrawer on _PengbaoWorkspaceState {
                   _open(row.id);
                 },
               ),
+            if (showLocal) ...[
+              const DrawerEyebrow('本地会话'),
+              if (locals.isEmpty) const Padding(padding: EdgeInsets.all(10), child: Text('暂无本地会话')),
+              for (final s in locals)
+                SessionTile(
+                  key: ValueKey('local-${s.sessionId}'),
+                  title: _localTitle(s),
+                  current: false,
+                  running: s.running,
+                  onLongPress: null,
+                  onTap: () {
+                    ref.read(currentSessionProvider.notifier).select(s.sessionId);
+                    close();
+                  },
+                ),
+            ],
           ],
         );
       },

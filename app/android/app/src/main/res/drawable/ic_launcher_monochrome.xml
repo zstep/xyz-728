@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Themed-icon (Android 13+) layer: the brand mark on its own, where the foreground has it.
-     The badge behind it would theme as a blank disc. -->
+     The badge behind it would theme as a blank disc. High-resolution bitmap
+     rasterized from assets/brand/pengbao.png by app/tool/make_app_icons.py. -->
 <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
     android:src="@mipmap/ic_launcher_monochrome" android:gravity="fill" android:tint="#FFFFFFFF" />

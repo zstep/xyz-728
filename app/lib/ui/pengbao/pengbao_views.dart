@@ -231,156 +231,170 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
     final settings = ref.read(settingsProvider);
     final viewport = ChatViewport.of(context);
     final hasAttachments = !remote && !bot && _uploads.isNotEmpty;
-    return ChatChrome(
-      edges: _edges,
-      aside: typing,
-      veiled: messages.isNotEmpty,
-      header: ChatHeader(
-        dshSession: false,
-        backend: 'pengbao',
-        title: title,
-        status: HeaderStatus(_ready ? StatusTone.ok : StatusTone.idle, statusLabel),
-        onOpenDrawer: menu,
-        onTitleTap: !_ready || !_editable ? null : history,
-        onNewChat: _editable && messages.isNotEmpty ? () => _open(null) : null,
-        scrolledUnder: _edges.scrolledUnder,
-        trailing: remote || modelLabel == null
-            ? null
-            : ModelChip.custom(label: modelLabel, onTap: _modelsSheet, grouped: true),
-      ),
-      palette: const SizedBox.shrink(),
-      body: Padding(
-        padding: EdgeInsets.only(top: header, bottom: ChatLayout.overlap),
-        child: messages.isEmpty
-            ? Align(
-                alignment: const Alignment(0, -0.25),
-                child: SingleChildScrollView(
-                  child: ChatEmptyState(
-                    connected: true,
-                    hero: const BrandMark(size: 60),
-                    workspace: bot ? null : (remote ? desk!.device!.name : l10n.commonThisPhone),
-                    onWorkspace: bot || !_ready || _busy ? null : _devices,
-                    options: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        if (bot) ...[
-                          QuietChip(label: '我的 Bot', icon: AppIcons.bot, onTap: _busy ? null : _chooseBot),
-                          QuietChip(label: 'Bot 市场', icon: AppIcons.allFeatures, onTap: _busy ? null : _marketSheet),
-                        ] else
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: true,
+      body: ChatChrome(
+        edges: _edges,
+        aside: typing,
+        veiled: messages.isNotEmpty,
+        header: ChatHeader(
+          dshSession: false,
+          backend: 'pengbao',
+          title: title,
+          status: HeaderStatus(_ready ? StatusTone.ok : StatusTone.idle, statusLabel),
+          onOpenDrawer: menu,
+          onTitleTap: !_ready || !_editable ? null : history,
+          onNewChat: _editable && messages.isNotEmpty ? () => _open(null) : null,
+          scrolledUnder: _edges.scrolledUnder,
+          trailing: remote || modelLabel == null
+              ? null
+              : ModelChip.custom(label: modelLabel, onTap: _modelsSheet, grouped: true),
+        ),
+        palette: const SizedBox.shrink(),
+        body: Padding(
+          padding: EdgeInsets.only(top: header, bottom: ChatLayout.overlap),
+          child: messages.isEmpty
+              ? Align(
+                  alignment: const Alignment(0, -0.25),
+                  child: SingleChildScrollView(
+                    child: ChatEmptyState(
+                      connected: true,
+                      hero: const BrandMark(size: 60),
+                      workspace: bot ? null : (remote ? desk!.device!.name : l10n.commonThisPhone),
+                      onWorkspace: bot || !_ready || _busy ? null : _devices,
+                      options: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          if (bot) ...[
+                            QuietChip(label: '我的 Bot', icon: AppIcons.bot, onTap: _busy ? null : _chooseBot),
+                            QuietChip(label: 'Bot 市场', icon: AppIcons.allFeatures, onTap: _busy ? null : _marketSheet),
+                          ] else
+                            QuietChip(
+                              label: 'Bot',
+                              icon: AppIcons.bot,
+                              onTap: !_ready || _busy ? null : () => _activate(true),
+                            ),
                           QuietChip(
-                            label: 'Bot',
-                            icon: AppIcons.bot,
-                            onTap: !_ready || _busy ? null : () => _activate(true),
+                            label: '历史会话',
+                            icon: AppIcons.history,
+                            onTap: !_ready || !_editable ? null : history,
                           ),
-                        QuietChip(label: '历史会话', icon: AppIcons.history, onTap: !_ready || !_editable ? null : history),
-                      ],
+                        ],
+                      ),
+                      tips: const ['从侧栏切换会话、Bot 和本机引擎', '语音输入和朗读使用网页端配置'],
+                      suggestions: !settings.chatSuggestions
+                          ? const []
+                          : remote
+                          ? defaultSuggestions
+                          : const [
+                              ChatSuggestion(AppIcons.tip, '整理思路', '帮我梳理下面的想法，提炼关键问题和下一步行动。'),
+                              ChatSuggestion(
+                                AppIcons.code,
+                                '检查代码',
+                                '帮我检查这段代码，解释问题并给出修改建议。',
+                                tint: SuggestionTint.violet,
+                              ),
+                              ChatSuggestion(
+                                AppIcons.file,
+                                '总结资料',
+                                '请提炼这份资料的要点，并列出需要进一步确认的细节。',
+                                tint: SuggestionTint.teal,
+                              ),
+                              ChatSuggestion(
+                                AppIcons.bot,
+                                '制定计划',
+                                '请先了解我的目标和时间安排，再帮我制定一份可执行的计划。',
+                                tint: SuggestionTint.amber,
+                              ),
+                            ],
+                      onSuggestion: (suggestion) => prompt.text = suggestion.prompt,
                     ),
-                    tips: const ['从侧栏切换会话、Bot 和本机引擎', '语音输入和朗读使用网页端配置'],
-                    suggestions: !settings.chatSuggestions
-                        ? const []
-                        : remote
-                        ? defaultSuggestions
-                        : const [
-                            ChatSuggestion(AppIcons.tip, '整理思路', '帮我梳理下面的想法，提炼关键问题和下一步行动。'),
-                            ChatSuggestion(AppIcons.code, '检查代码', '帮我检查这段代码，解释问题并给出修改建议。', tint: SuggestionTint.violet),
-                            ChatSuggestion(
-                              AppIcons.file,
-                              '总结资料',
-                              '请提炼这份资料的要点，并列出需要进一步确认的细节。',
-                              tint: SuggestionTint.teal,
-                            ),
-                            ChatSuggestion(
-                              AppIcons.bot,
-                              '制定计划',
-                              '请先了解我的目标和时间安排，再帮我制定一份可执行的计划。',
-                              tint: SuggestionTint.amber,
-                            ),
-                          ],
-                    onSuggestion: (suggestion) => prompt.text = suggestion.prompt,
+                  ),
+                )
+              : NotificationListener<ScrollNotification>(
+                  onNotification: (event) {
+                    _edges.reportTop(event.metrics);
+                    _edges.reportBottom(event.metrics);
+                    return false;
+                  },
+                  child: ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) => _bubble(messages[index]),
                   ),
                 ),
-              )
-            : NotificationListener<ScrollNotification>(
-                onNotification: (event) {
-                  _edges.reportTop(event.metrics);
-                  _edges.reportBottom(event.metrics);
-                  return false;
-                },
-                child: ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.all(16),
-                  itemCount: messages.length,
-                  itemBuilder: (context, index) => _bubble(messages[index]),
-                ),
-              ),
+        ),
+        composer: [
+          if (_busy || desk?.loading == true) const LinearProgressIndicator(),
+          if ((remote ? desk!.problem ?? _error : _error) case final error?)
+            Text(
+              error,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (_action != null) Text(_action!),
+          if (!_ready && !_busy) TextButton(onPressed: () => _run(_connect), child: const Text('重试连接')),
+          if (!bot && desk?.pending == true)
+            TextButton(onPressed: _busy ? null : _local, child: Text('等待 ${desk!.device!.name} 确认 · 保持本机')),
+          if (!bot && desk?.pending != true && desk?.notice != null && !desk!.local && !remote && !_stayLocal)
+            TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
+          if (_ready && !remote && selected == null) const Text('当前账号没有可用的文本模型'),
+          if (hasAttachments) _tray(),
+          if (turn != null)
+            _pending(turn)
+          else
+            Composer(
+              key: ObjectKey(prompt),
+              controller: prompt,
+              connected: canSend,
+              running: canStop,
+              busy: !remote && _busy && !generating,
+              sessionReady: true,
+              hardwareEnterSends: settings.hardwareEnterSends,
+              keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+              maxLines: Composer.linesFor(context),
+              placeholder: remote
+                  ? '发给 ${desk!.device!.name}'
+                  : bot
+                  ? '给 Bot 发消息'
+                  : '给鹏宝发消息',
+              onSend: remote
+                  ? () {
+                      if (!canSend) return;
+                      final draft = prompt.text;
+                      unawaited(
+                        desk!.send(draft.trim(), () {
+                          if (mounted && prompt.text == draft) prompt.clear();
+                        }),
+                      );
+                    }
+                  : bot
+                  ? _sendBot
+                  : _send,
+              onStop: remote ? desk!.cancel : _stop,
+              hasAttachments: hasAttachments,
+              leading: !bot && !remote
+                  ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
+                  : null,
+              voice: _voiceFor(prompt),
+              footer: viewport.composerOpens && modelLabel != null
+                  ? ComposerFootPill(
+                      label: modelLabel,
+                      semanticsLabel: l10n.viewModelLabel(modelLabel),
+                      onTap: _modelsSheet,
+                    )
+                  : null,
+              accessory: !remote && _cancel != null && (prompt.text.isNotEmpty || hasAttachments)
+                  ? IconButton(onPressed: _stop, tooltip: bot ? '停止生成' : '停止上传', icon: const Icon(AppIcons.stop))
+                  : null,
+            ),
+        ],
       ),
-      composer: [
-        if (_busy || desk?.loading == true) const LinearProgressIndicator(),
-        if ((remote ? desk!.problem ?? _error : _error) case final error?)
-          Text(
-            error,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        if (_action != null) Text(_action!),
-        if (!_ready && !_busy) TextButton(onPressed: () => _run(_connect), child: const Text('重试连接')),
-        if (!bot && desk?.pending == true)
-          TextButton(onPressed: _busy ? null : _local, child: Text('等待 ${desk!.device!.name} 确认 · 保持本机')),
-        if (!bot && desk?.pending != true && desk?.notice != null && !desk!.local && !remote && !_stayLocal)
-          TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
-        if (_ready && !remote && selected == null) const Text('当前账号没有可用的文本模型'),
-        if (hasAttachments) _tray(),
-        if (turn != null)
-          _pending(turn)
-        else
-          Composer(
-            key: ObjectKey(prompt),
-            controller: prompt,
-            connected: canSend,
-            running: canStop,
-            busy: !remote && _busy && !generating,
-            sessionReady: true,
-            hardwareEnterSends: settings.hardwareEnterSends,
-            maxLines: Composer.linesFor(context),
-            placeholder: remote
-                ? '发给 ${desk!.device!.name}'
-                : bot
-                ? '给 Bot 发消息'
-                : '给鹏宝发消息',
-            onSend: remote
-                ? () {
-                    if (!canSend) return;
-                    final draft = prompt.text;
-                    unawaited(
-                      desk!.send(draft.trim(), () {
-                        if (mounted && prompt.text == draft) prompt.clear();
-                      }),
-                    );
-                  }
-                : bot
-                ? _sendBot
-                : _send,
-            onStop: remote ? desk!.cancel : _stop,
-            hasAttachments: hasAttachments,
-            leading: !bot && !remote
-                ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
-                : null,
-            voice: _voiceFor(prompt),
-            footer: viewport.composerOpens && modelLabel != null
-                ? ComposerFootPill(
-                    label: modelLabel,
-                    semanticsLabel: l10n.viewModelLabel(modelLabel),
-                    onTap: _modelsSheet,
-                  )
-                : null,
-            accessory: !remote && _cancel != null && (prompt.text.isNotEmpty || hasAttachments)
-                ? IconButton(onPressed: _stop, tooltip: bot ? '停止生成' : '停止上传', icon: const Icon(AppIcons.stop))
-                : null,
-          ),
-      ],
     );
   }
 }

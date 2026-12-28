@@ -9,5 +9,5 @@
                 android:type="linear" />
         </shape>
     </item>
-    <item android:gravity="center" android:width="124dp" android:height="124dp" android:drawable="@mipmap/ic_launcher_foreground" />
+    <item android:gravity="center" android:width="124dp" android:height="124dp" android:drawable="@drawable/launch_badge" />
 </layer-list>

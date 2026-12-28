@@ -7,10 +7,16 @@ import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> pumpMobile(WidgetTester tester, PengbaoService service, {AttachmentPicker? picker}) async {
+Future<void> pumpMobile(
+  WidgetTester tester,
+  PengbaoService service, {
+  AttachmentPicker? picker,
+  List<Override> overrides = const [],
+}) async {
   SharedPreferences.setMockInitialValues({});
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(
@@ -31,7 +37,7 @@ Future<void> pumpMobile(WidgetTester tester, PengbaoService service, {Attachment
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(PengbaoMobile(service: service, picker: picker));
+  await tester.pumpWidget(PengbaoMobile(service: service, picker: picker, overrides: overrides));
   await settle(tester);
 }
 

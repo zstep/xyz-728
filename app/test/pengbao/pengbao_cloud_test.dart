@@ -8,8 +8,10 @@ import 'package:dsh_app/pengbao/pengbao_voice.dart';
 import 'package:dsh_app/speech/read_aloud.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/state/hive_state.dart';
+import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/account/account_page.dart';
 import 'package:dsh_app/ui/chat/chat_header.dart';
+import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:dsh_app/ui/chat/model_sheet.dart';
@@ -23,6 +25,7 @@ import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/root_gate.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
+import 'package:dsh_client/dsh_client.dart' show SessionProjections, SessionSummary;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -204,6 +207,13 @@ class _Picker extends DeviceAttachmentPicker {
   ]);
 }
 
+class _LocalSessions extends SessionsController {
+  _LocalSessions(this.rows);
+  final List<SessionSummary> rows;
+  @override
+  Future<List<SessionSummary>> build() async => rows;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Server server;
@@ -217,6 +227,28 @@ void main() {
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('dsh/diagnostics'), (call) async {
+      if (call.method != 'info') return null;
+      return {
+        'app': {'versionName': '2.3.3', 'versionCode': 1, 'abi': 'arm64-v8a'},
+        'device': {
+          'platform': 'android',
+          'manufacturer': 'vivo',
+          'brand': 'vivo',
+          'model': 'V2405A',
+          'android': '15',
+          'sdkInt': 35,
+        },
+      };
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('dsh/app'), (call) async {
+      return call.method == 'getTimeZoneId' ? 'Asia/Shanghai' : null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(const MethodChannel('dsh/diagnostics'), null);
+      messenger.setMockMethodCallHandler(const MethodChannel('dsh/app'), null);
+    });
     server = _Server();
     service = server.service();
     cloud = await login();
@@ -241,7 +273,9 @@ void main() {
     final text = await cloud.generate(turn, abort.future).join();
     expect(text, 'reply');
     final body = server.completions.single;
-    expect(body['messages'], hasLength(3));
+    expect(body['messages'], hasLength(4));
+    expect(body['messages'].first['role'], 'system');
+    expect(body['messages'].first['content'], contains('Android 15'));
     expect(jsonEncode(body), isNot(contains('other branch')));
     expect(jsonEncode(body), isNot(contains('private')));
     expect(body['messages'].last['content'].last['image_url']['url'], '/api/v1/files/picture/content');
@@ -254,6 +288,21 @@ void main() {
     expect(saved.raw['chat']['params'], base.raw['chat']['params']);
     expect(messageFiles(saved.path[2]).map((f) => f['name']), ['report.txt', 'photo.png']);
     expect(await cloud.pending(), isNull);
+  });
+
+  test('local turns carry the phone clock, time zone and device facts', () async {
+    final turn = cloud.start(null, 'm', '几点了，本机什么型号', []);
+    expect(await cloud.generate(turn, abort.future).join(), 'reply');
+    final system = server.completions.single['messages'].first as CloudJson;
+    expect(system['role'], 'system');
+    final text = system['content'] as String;
+    expect(text, contains(RegExp(r'当前本机时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}')));
+    expect(text, contains('Asia/Shanghai'));
+    expect(text, contains('Android 15'));
+    expect(text, contains('vivo'));
+    expect(text, contains('V2405A'));
+    expect(text, contains('2.3.3'));
+    expect(server.completions.single['messages'].last['content'], '几点了，本机什么型号');
   });
 
   test('same-second edit blocks writes until explicit branch choice', () async {
@@ -496,6 +545,33 @@ void main() {
     expect(server.creates, 0);
     expect(server.writes, isEmpty);
     expect(jsonEncode(server.completions.single), isNot(contains('web-file')));
+  });
+
+  testWidgets('session drawer lists local engine chats beside cloud chats', (tester) async {
+    final rows = [
+      SessionSummary(
+        sessionId: 'local-1',
+        updatedAt: DateTime(2026, 12, 28, 12),
+        running: true,
+        blank: false,
+        agentAvailable: true,
+        projections: const SessionProjections(1, {'title': '本机引擎会话'}),
+      ),
+    ];
+    await pumpMobile(tester, service, overrides: [sessionsProvider.overrideWith(() => _LocalSessions(rows))]);
+    await drawer(tester);
+    expect(find.text('云端会话'), findsOneWidget);
+    expect(find.text('本地会话'), findsOneWidget);
+    expect(find.text('本机引擎会话'), findsOneWidget);
+    expect(find.text('Web'), findsOneWidget);
+  });
+
+  testWidgets('composer stays above the keyboard inset', (tester) async {
+    await pumpMobile(tester, service);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await settle(tester);
+    final composer = tester.getRect(find.byType(Composer));
+    expect(composer.bottom, lessThanOrEqualTo(844 - 300 + 0.5));
   });
 
   testWidgets('select, retry, send, refresh web history and isolate new draft', (tester) async {

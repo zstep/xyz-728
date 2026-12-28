@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
+import 'package:dsh_client/dsh_client.dart' show SessionArchiveFilter, SessionSummary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
@@ -11,7 +12,9 @@ import '../../pengbao/pengbao_service.dart';
 import '../../pengbao/pengbao_voice.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/attachments.dart';
+import '../../state/drawer_view_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/session_list_refresh.dart';
 import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
 import '../bots/bots_page.dart';

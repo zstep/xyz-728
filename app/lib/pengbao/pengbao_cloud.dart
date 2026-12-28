@@ -100,8 +100,16 @@ class PengbaoCloud {
   final int _session;
   final String account;
   String get _key => 'pengbao.pending.$account';
+  Future<Map<String, String>>? _deviceFacts;
+  Future<String>? _timeZone;
 
   void _check() => _service._check(_session);
+
+  Future<Map<String, dynamic>> _localContext() async {
+    final device = await (_deviceFacts ??= readPengbaoDeviceFacts());
+    final zone = await (_timeZone ??= readPengbaoTimeZone());
+    return {'role': 'system', 'content': pengbaoLocalContext(now: DateTime.now(), timeZone: zone, device: device)};
+  }
 
   CloudTurn start(CloudChat? chat, String model, String prompt, List<PengbaoUpload> uploads) {
     _check();
@@ -177,10 +185,11 @@ class PengbaoCloud {
         }
       }
     }
+    final context = await _localContext();
     _check();
     yield* _service.chat(
       turn.model,
-      chain.map(_contextMessage).toList(),
+      [context, ...chain.map(_contextMessage)],
       files: files.values.toList(),
       abortTrigger: abort,
     );
