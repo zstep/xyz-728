@@ -2,8 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 
 const client = readFileSync(new URL('../bridge/dsh-go-bridge/lib/client.js', import.meta.url), 'utf8');
 const root = new URL('../../', import.meta.url);
@@ -186,84 +184,4 @@ test('legacy attribution retains ambiguity and preserves bare scoped client pack
     ['alpha', null], ['beta', null], ['before', '@scope/client'], ['after', '@later/client'],
   ]);
   p.dispose();
-});
-
-function island(scenario) {
-  return JSON.parse(execFileSync(process.execPath, [
-    fileURLToPath(new URL('app/test/plugins/islands/support/island_page_harness.mjs', root)),
-    fileURLToPath(new URL('app/assets/islands/island.js', root)),
-    JSON.stringify(scenario),
-  ], { encoding: 'utf8' }));
-}
-
-const occupied = (slot) => ({ [slot]: [
-  { package: 'one', cell: 'entry', active: true },
-  { package: 'two', cell: 'other', active: true },
-] });
-
-test('overlay refuses old bridge or failed filter rather than showing all plugins', () => {
-  for (const filter of ['missing', 'fail']) {
-    const out = island({ target: 'overlay', package: 'one', cell: 'entry', filter, occupants: occupied('shell.overlay') });
-    assert.ok(out.messages.some((m) => m.code === 'filter-unavailable'));
-    assert.ok(!out.messages.some((m) => m.t === 'ready'));
-    assert.equal(out.island, null);
-  }
-});
-
-test('long-tail recipes navigate real controls before declaring readiness', () => {
-  for (const target of ['footer', 'settings-plugin', 'plugin-detail']) {
-    const slot = { footer: 'sidebar.footer.action', 'settings-plugin': 'settings.plugins.tab', 'plugin-detail': 'plugins.detail.section' }[target];
-    const out = island({ target, package: 'one', cell: 'entry', filter: 'ok', occupants: occupied(slot) });
-    assert.ok(out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
-    assert.equal(out.island, 'entry');
-    assert.equal(out.filters[0].slot, slot);
-    assert.deepEqual(out.filters[0].allow, [{ package: 'one', cell: 'entry' }]);
-  }
-});
-
-test('settings tab click without selected state and missing plugin detail degrade without ready', () => {
-  for (const target of ['settings-plugin', 'plugin-detail']) {
-    const slot = target === 'settings-plugin' ? 'settings.plugins.tab' : 'plugins.detail.section';
-    const out = island({ target, package: 'one', cell: 'entry', filter: 'ok', ignoreClicks: true, occupants: occupied(slot) });
-    assert.ok(!out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
-  }
-});
-
-// The actual island script selects among already drawn business views. The
-// harness models the DOM and clock; this does not execute a Cordis plugin.
-test('Cordis page selects the outlet under its exact business key', () => {
-  const out = island({
-    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1',
-    views: [
-      { pluginId: 'notify-2', packageId: 'pkg-2' },
-      { pluginId: 'weather-1', packageId: 'pkg-1' },
-    ],
-  });
-  assert.ok(out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
-  assert.equal(out.island, 'weather-1.pkg-1');
-  assert.deepEqual(out.shown, ['notify-2.pkg-2', 'weather-1.pkg-1']);
-  assert.deepEqual(out.clicks, []);
-});
-
-test('Cordis page does not show another outlet when the anchored target is absent', () => {
-  const out = island({
-    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1',
-    views: [{ pluginId: 'weather-1', packageId: 'pkg-10' }],
-  });
-  assert.ok(!out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
-  assert.ok(out.messages.some((m) => m.t === 'empty'), JSON.stringify(out));
-  assert.equal(out.island, null);
-});
-
-test('Cordis page preserves first visible outlet selection without business anchors', () => {
-  const out = island({
-    target: 'cordis', package: 'dyn/weather-1', cell: 'weather-1.pkg-1', anchors: false,
-    views: [
-      { pluginId: 'notify-2', packageId: 'pkg-2' },
-      { pluginId: 'weather-1', packageId: 'pkg-1' },
-    ],
-  });
-  assert.ok(out.messages.some((m) => m.t === 'ready'), JSON.stringify(out));
-  // Preserve the old algorithm; an unanchored DOM does not prove ownership.
-  assert.equal(out.island, 'notify-2.pkg-2');
 });

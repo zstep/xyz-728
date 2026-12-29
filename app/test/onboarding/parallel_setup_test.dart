@@ -111,7 +111,7 @@ void main() {
   group('本机: set up while it unpacks', () {
     testWidgets('starts the unpack once, then 外观 with the unpack in a capsule', (tester) async {
       final rig = await pumpGate(tester);
-      expect(find.text('想怎么用 鹏宝 AI？'), findsOneWidget);
+      expect(find.text('DSH 在哪里运行？'), findsOneWidget);
       expect(find.byKey(_capsule), findsNothing);
 
       await chooseThisPhone(tester);
@@ -166,7 +166,6 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('slim-continue')));
       await frames(tester);
 
-      await tester.tap(find.byKey(const ValueKey('slim-feature-community')));
       await tester.tap(find.byKey(const ValueKey('slim-feature-community')));
       await frames(tester, 3);
       await tester.tap(find.byKey(const ValueKey('access-primary')));

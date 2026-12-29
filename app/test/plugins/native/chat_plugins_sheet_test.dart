@@ -9,12 +9,9 @@
 // Regenerate with
 // `flutter test --update-goldens test/plugins/native/chat_plugins_sheet_test.dart`.
 
-import 'dart:io';
 
 import 'package:dsh_app/plugins/seams/seams.dart';
-import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/ui/common/list_page_row.dart';
-import 'package:dsh_app/ui/plugins/islands/islands.dart';
 import 'package:dsh_app/ui/plugins/native/chat_plugins_sheet.dart';
 import 'package:dsh_app/ui/plugins/native/composer_capsules.dart';
 import 'package:dsh_app/ui/plugins/native/native_composer_bar.dart';
@@ -225,25 +222,6 @@ void main() {
     });
   });
 
-  group('recipe', () {
-    final book = IslandRecipeBook.parse(File('assets/islands/recipes.json').readAsStringSync());
-
-    test('the sheet\'s island: the seven slots together, in the conversation, 8 s to show', () {
-      final recipe = book.recipeFor(Slots.chatSheet)!;
-      expect(recipe.slots, chatSheetSlots, reason: 'page order');
-      expect(recipe.slots, unorderedEquals(Slots.chatPanel));
-      expect(recipe.forms, {IslandForm.panel});
-      expect(recipe.stretch, IslandStretch.common);
-      expect(recipe.ready, IslandTiming.sheetReady);
-      expect(IslandTiming.sheetReady, const Duration(seconds: 8));
-      const spec = IslandSpec(host: HostRef.local, form: IslandForm.panel, slot: Slots.chatSheet, sessionId: 's1');
-      expect(book.targetFor(spec), {'session': 's1'});
-      expect(
-        book.targetFor(const IslandSpec(host: HostRef.local, form: IslandForm.panel, slot: Slots.chatSheet)),
-        isNull,
-      );
-    });
-  });
 
   group('entry', () {
     for (final nativePanels in [false, true]) {

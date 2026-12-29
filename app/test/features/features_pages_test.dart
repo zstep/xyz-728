@@ -347,7 +347,6 @@ void main() {
       }
 
       await tapItem('后台任务');
-      await tapItem('终端');
       await pumpFrames(tester);
       expect(find.byType(JobsPage), findsNothing);
       expect(opened, isEmpty);

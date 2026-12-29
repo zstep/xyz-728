@@ -183,7 +183,7 @@ class FakeIslandPlatform extends IslandPlatform {
 /// The real recipes, read synchronously (no real IO inside fake async); the
 /// scripts are stand-ins the tests can recognise.
 class TestIslandAssets extends IslandAssets {
-  TestIslandAssets() : _book = IslandRecipeBook.parse(File('assets/islands/recipes.json').readAsStringSync());
+  TestIslandAssets() : _book = IslandRecipeBook.parse(File('test/plugins/islands/support/recipes.json').readAsStringSync());
 
   final IslandRecipeBook _book;
 

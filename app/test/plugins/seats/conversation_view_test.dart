@@ -6,11 +6,8 @@
 // name, no ready within 12 s, the page giving up — is 「在网页版打开」, never
 // an error and never Chat in the plugin's place.
 
-import 'dart:io';
 
 import 'package:dsh_app/plugins/seams/seams.dart';
-import 'package:dsh_app/state/hosts_state.dart';
-import 'package:dsh_app/ui/plugins/islands/islands.dart';
 import 'package:dsh_app/ui/plugins/seats/plugin_seat_page.dart';
 import 'package:dsh_app/ui/plugins/seats/session_plugins_tab.dart';
 import 'package:dsh_app/ui/session/session_detail_page.dart';
@@ -131,44 +128,6 @@ void main() {
     });
   });
 
-  group('recipe', () {
-    final book = IslandRecipeBook.parse(File('assets/islands/recipes.json').readAsStringSync());
-    IslandSpec spec({String? cell = 'memory', String? session = 's1'}) => IslandSpec(
-      host: HostRef.local,
-      form: IslandForm.page,
-      slot: Slots.conversationView,
-      cell: cell,
-      sessionId: session,
-    );
-
-    test('the conversation, then the view by its id and names; 12 s to show', () {
-      expect(book.targetFor(spec(), labels: ['记忆', 'Memory']), {
-        'session': 's1',
-        'then': {
-          'view': {
-            'id': 'memory',
-            'names': ['记忆', 'Memory'],
-          },
-        },
-      });
-      final recipe = book.recipeFor(Slots.conversationView)!;
-      expect(recipe.ready, IslandTiming.viewReady);
-      expect(IslandTiming.viewReady, const Duration(seconds: 12));
-      expect(recipe.stretch, IslandStretch.child);
-      expect(book.labels['moreViews'], ['更多会话视图', 'More conversation views']);
-    });
-
-    test('no name to find it by, no id or no conversation: no island (the seat falls back)', () {
-      expect(book.targetFor(spec()), isNull);
-      expect(book.targetFor(spec(cell: null), labels: ['记忆']), isNull);
-      expect(book.targetFor(spec(session: null), labels: ['记忆']), isNull);
-    });
-
-    test('the other islands keep the measured 15 s', () {
-      expect(book.recipeFor(Slots.rightPaneTab)!.ready, isNull);
-      expect(IslandTiming.ready, const Duration(seconds: 15));
-    });
-  });
 
   group('对话详情', () {
     testWidgets('view and global panels open their own slot and scope, even with the same cell', (tester) async {

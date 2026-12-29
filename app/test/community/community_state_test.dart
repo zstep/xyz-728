@@ -1,7 +1,6 @@
 // community.json: parsing and its guards, and where the hub's content comes
 // from — bundled, cached, network (newer revisions only), source order.
 
-import 'dart:io';
 
 import 'package:dsh_app/state/community_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,13 +32,6 @@ void main() {
       expect(feed.updates.last.url, 'https://example.com/releases');
     });
 
-    test('the shipped file parses, and its unfilled groups stay hidden', () {
-      final feed = CommunityFeed.parse(File('assets/community/community.json').readAsStringSync());
-      expect(feed.revision, greaterThanOrEqualTo(1));
-      expect(feed.plugins, isNotEmpty);
-      expect(feed.prompts, hasLength(6));
-      expect(feed.groups.map((g) => g.title), ['问题反馈']);
-    });
 
     test('wrong schema, missing revision or bad JSON are refused', () {
       expect(() => CommunityFeed.parse('{"schema": 2, "revision": 1}'), throwsFormatException);

@@ -246,7 +246,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
     }
   }
 
-  /// The page's bar: ‹ back, the title once the hero is gone, the terminal.
+  /// The page's bar: ‹ back and the title once the hero is gone.
   Widget _pageBar(BuildContext context, String title) => SizedBox(
     height: _pageBarHeight,
     child: BackdropGroup(
@@ -280,7 +280,8 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
                 ),
               ),
             ),
-
+            // Mirror the back key and its gap so the title stays centred.
+            const SizedBox(width: 52),
           ],
         ),
       ),

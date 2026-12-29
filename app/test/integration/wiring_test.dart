@@ -40,7 +40,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../agents/support.dart';
 import '../chat/support/harness.dart' show ChatHarness, loadTestFonts, pumpFrames, testApp, usePhoneView;
-import '../chat/support/run_info_fixture.dart';
 import '../chat/support/sample_chat.dart';
 import '../shell/golden_harness.dart'
     show FakeCurrentSession, FakeRuntime, FakeSessions, goldenBoth, runningStatus, sampleSessions;
@@ -238,24 +237,6 @@ void main() {
   });
 
   group('session detail', () {
-    testWidgets('the terminal key mirrors the back key', (tester) async {
-      usePhoneView(tester);
-      final harness = ChatHarness(session: 's1', states: {'s1': runInfoState(finished: true)});
-      await tester.pumpWidget(
-        testApp(
-          const SessionDetailPage(sessionId: 's1'),
-          overrides: [...harness.overrides, sessionPanelsProvider.overrideWith2(_Panels.new)],
-        ),
-      );
-      await pumpFrames(tester, 6);
-      final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
-      final back = tester.getRect(find.byTooltip('返回'));
-      final terminal = tester.getRect(find.byTooltip('终端'));
-      expect(terminal.size, back.size);
-      expect(terminal.top, back.top);
-      expect(width - terminal.right, back.left);
-    });
-
     testWidgets('six tabs: the last one keeps the same inset as the first', (tester) async {
       usePhoneView(tester);
       await tester.pumpWidget(

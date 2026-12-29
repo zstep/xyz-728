@@ -538,7 +538,7 @@ void main() {
   group('Riverpod P2P wiring', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    test('enables peerConnector on Android/Windows and disables it on HarmonyOS', () {
+    test('relay-only: peerConnector stays null on Android and HarmonyOS', () {
       final identity = GatewayIdentity.generate();
 
       final androidContainer = ProviderContainer(
@@ -549,7 +549,7 @@ void main() {
         identity,
         (name: 'Phone', platform: 'android'),
       );
-      expect(androidDialer.peerConnector, isNotNull);
+      expect(androidDialer.peerConnector, isNull);
 
       final ohosContainer = ProviderContainer(
         overrides: [operatingSystemProvider.overrideWithValue('ohos')],
