@@ -133,6 +133,9 @@ class _Market {
               {'id': 'm'},
             ],
           });
+        case '/api/v1/knowledge/':
+        case '/api/v1/webpages/search':
+          return _json({'items': <Object?>[], 'total': 0});
         case '/api/desktop/bots':
           expect(request.url.queryParameters['force'], '1');
           if (status != 200) return http.Response('', status);

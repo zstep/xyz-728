@@ -10,7 +10,9 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart' show DesktopDevice;
+import '../../pengbao/pengbao_service.dart' show LibraryReference;
 import '../../pengbao/pengbao_update.dart';
 import '../../state/app_info.dart';
 import '../../state/locale_state.dart';
@@ -26,7 +28,6 @@ import '../theme/theme.dart';
 import 'pengbao_bots_tab.dart';
 import 'pengbao_discover_tab.dart';
 import 'pengbao_session_tab.dart';
-import 'pengbao_widgets.dart';
 
 class PengbaoHome extends ConsumerStatefulWidget {
   const PengbaoHome({super.key});
@@ -41,8 +42,16 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
   final _botsKey = GlobalKey<PengbaoBotsTabState>();
   final _sessionKey = GlobalKey<PengbaoSessionTabState>();
   final _devices = ValueNotifier<List<DesktopDevice>>(const []);
-  final _approvals = PengbaoApprovals();
+  PengbaoComputer? _computer;
   Timer? _updateCheck;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_computer != null) return;
+    final session = PengbaoSession.of(context);
+    if (session != null) _computer = PengbaoComputer(session.cloud);
+  }
 
   @override
   void initState() {
@@ -64,7 +73,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
     WidgetsBinding.instance.removeObserver(this);
     _updateCheck?.cancel();
     _devices.dispose();
-    _approvals.dispose();
+    _computer?.dispose();
     super.dispose();
   }
 
@@ -89,6 +98,11 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
   void _closeDrawers() {
     _botsKey.currentState?.closeOverlays();
     _sessionKey.currentState?.closeOverlays();
+  }
+
+  void _useReference(LibraryReference reference) {
+    _sessionKey.currentState?.useLibrary(reference);
+    _switchTab(1);
   }
 
   Future<void> _showAllFeatures() async {
@@ -252,7 +266,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                           child: PengbaoBotsTab(
                             key: _botsKey,
                             devices: _devices,
-                            approvals: _approvals,
+                            computer: _computer!,
                             onOpenAllFeatures: _showAllFeatures,
                             onOpenSettings: _showSettings,
                             onSwitchToSessions: () => _switchTab(1),
@@ -267,6 +281,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                           child: PengbaoSessionTab(
                             key: _sessionKey,
                             devices: _devices,
+                            computer: _computer!,
                             onOpenAllFeatures: _showAllFeatures,
                             onOpenSettings: _showSettings,
                             onSwitchToBots: () => _switchTab(0),
@@ -277,7 +292,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                         offstage: _tab != 2,
                         child: TickerMode(
                           enabled: _tab == 2,
-                          child: const PengbaoDiscoverTab(),
+                          child: PengbaoDiscoverTab(onUseReference: _useReference),
                         ),
                       ),
                     ],

@@ -43,6 +43,8 @@ class CloudChat {
 class CloudTurn {
   CloudTurn._new(this._owner, CloudChat? chat, String model, String prompt, List<CloudJson> files)
     : chatId = chat?.id,
+      // A knowledge base or web page reference is stored on the user node's
+      // files list so the next turn and retries re-send the same reference.
       revision = chat?.revision,
       title = chat?.title ?? String.fromCharCodes(prompt.runes.take(36)) {
     final userId = const Uuid().v4();
@@ -115,13 +117,16 @@ class PengbaoCloud {
     return {'role': 'system', 'content': pengbaoLocalContext(now: DateTime.now(), timeZone: zone, device: device)};
   }
 
-  CloudTurn start(CloudChat? chat, String model, String prompt, List<PengbaoUpload> uploads) {
+  CloudTurn start(CloudChat? chat, String model, String prompt, List<PengbaoUpload> uploads, {LibraryReference? reference}) {
     _check();
     if ((chat != null && chat.raw['user_id'] != account) ||
         uploads.any((item) => item._account != account || item.file == null)) {
       throw const PengbaoFailure('请确认账号和附件状态');
     }
-    return CloudTurn._new(account, chat, model, prompt, [for (final item in uploads) item.file!]);
+    return CloudTurn._new(account, chat, model, prompt, [
+      for (final item in uploads) item.file!,
+      ?reference?.toFile(),
+    ]);
   }
 
   void _checkTurn(CloudTurn? turn) {
@@ -192,9 +197,14 @@ class PengbaoCloud {
     if (chat != null && !_unchanged(turn, chat)) throw _conflict;
     final chain = [...?chat?.path, turn.user];
     final files = <String, CloudJson>{};
+    final references = <String, CloudJson>{};
     for (final node in chain) {
       for (final file in messageFiles(node)) {
-        if (file['type'] == 'file' && !_image(file) && file['id'] != null) {
+        if ((file['type'] == 'collection' || file['type'] == 'webpage') && file['id'] != null) {
+          final id = _id(file['id']);
+          final type = file['type'] as String;
+          references['$type:$id'] = {'id': id, 'type': type, 'name': file['name'] ?? ''};
+        } else if (file['type'] == 'file' && !_image(file) && file['id'] != null) {
           final id = _id(file['id']);
           files[id] = {
             'id': id,
@@ -211,7 +221,7 @@ class PengbaoCloud {
     yield* _service.chat(
       turn.model,
       [context, ...chain.map(_contextMessage)],
-      files: files.values.toList(),
+      files: [...files.values, ...references.values],
       abortTrigger: abort,
     );
   }

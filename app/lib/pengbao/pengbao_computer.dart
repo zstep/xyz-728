@@ -12,6 +12,9 @@ class PengbaoComputer extends ChangeNotifier {
   List<DesktopDevice> devices = [];
   PengbaoRelay? _relay;
   DshClient? _client;
+
+  /// The live DSH client of the connected desktop, shared with the Bots tab.
+  DshClient? get client => _client;
   StreamSubscription<DshEvent>? _events;
   DesktopDevice? _viewing;
   List<SessionSummary> sessions = [];

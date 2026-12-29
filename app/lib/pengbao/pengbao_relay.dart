@@ -60,6 +60,9 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
     'session/page',
     'session/projections',
     'models/catalog',
+    // Desktop 0.16.0.19+ tunnels the DS Bot host over the same account relay.
+    'dsBot/call',
+    'dsBot/feed',
   };
   final _pending = <String, Completer<RpcResult>>{};
   final _confirmed = Completer<void>();
@@ -211,7 +214,7 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
 
   @override
   void open(String streamId, String endpoint, Map<String, Object?> payload) {
-    if (endpoint != r'$events' && endpoint != 'session/follow') {
+    if (endpoint != r'$events' && endpoint != 'session/follow' && endpoint != 'dsBot/feed') {
       _frame!({
         'type': 'error',
         'streamId': streamId,

@@ -87,6 +87,9 @@ class _Server {
         await chatGate?.future;
         if (failChat || failChats) return _json({'detail': 'offline'}, 503);
         return _json(_chatRaw(answer));
+      case '/api/v1/knowledge/':
+      case '/api/v1/webpages/search':
+        return _json({'items': <Object?>[], 'total': 0});
       default:
         return _json({'detail': 'not found'}, 404);
     }
@@ -197,7 +200,10 @@ void main() {
     expect(find.text('unsent session draft'), findsNothing);
     await tester.enterText(editor, 'unsent bot draft');
     await switchTab(tester, '发现');
-    expect(find.text('资料库即将上线'), findsOneWidget);
+    expect(find.text('资料库'), findsOneWidget);
+    expect(find.text('最近'), findsOneWidget);
+    expect(find.text('我的资料'), findsOneWidget);
+    expect(find.text('团队空间'), findsOneWidget);
     await switchTab(tester, '会话');
     expect(tester.widget<TextField>(editor).controller!.text, 'unsent session draft');
     await switchTab(tester, 'Bots');
@@ -221,7 +227,7 @@ void main() {
     expect(find.text('暂无任务'), findsOneWidget);
   });
 
-  testWidgets('Bots drawer combines groups and memory and creates them from the plus sheet', (tester) async {
+  testWidgets('Bots drawer combines phone and cached desktop rows and offline creation prompts', (tester) async {
     await pumpMobile(tester, service);
     await switchTab(tester, 'Bots');
     await tapMobile(tester, find.byKey(const ValueKey('bots-create')));
@@ -230,15 +236,15 @@ void main() {
     expect(find.text('从 Bot 市场选用'), findsOneWidget);
     await tapMobile(tester, find.byKey(const ValueKey('create-group')));
     expect(find.byKey(const ValueKey('bots-title')), findsOneWidget);
-    expect(find.text('新群聊 1'), findsOneWidget);
+    expect(find.text('桌面离线，创建群聊需要桌面在线'), findsOneWidget);
     await botsDrawer(tester);
     expect(find.text('Bot 与群聊会话'), findsOneWidget);
-    expect(find.byKey(const ValueKey('group-row-group-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desk-room-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('bots-memory')), findsOneWidget);
     expect(find.byKey(const ValueKey('bots-market')), findsOneWidget);
     await tapMobile(tester, find.byKey(const ValueKey('bots-memory')));
     expect(find.textContaining('记忆'), findsWidgets);
-    expect(find.textContaining('记忆将在后续版本提供'), findsOneWidget);
+    expect(find.textContaining('手机 Bot 的本机记忆'), findsOneWidget);
   });
 
   testWidgets('session opens cached conversation instantly, refreshes silently and keeps cache on failure', (tester) async {

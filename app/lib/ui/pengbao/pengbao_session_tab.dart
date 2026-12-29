@@ -41,12 +41,14 @@ class PengbaoSessionTab extends ConsumerStatefulWidget {
   const PengbaoSessionTab({
     super.key,
     required this.devices,
+    this.computer,
     required this.onOpenAllFeatures,
     required this.onOpenSettings,
     required this.onSwitchToBots,
   });
 
   final ValueNotifier<List<DesktopDevice>> devices;
+  final PengbaoComputer? computer;
   final VoidCallback onOpenAllFeatures;
   final VoidCallback onOpenSettings;
   final VoidCallback onSwitchToBots;
@@ -59,6 +61,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   bool _inited = false;
   late PengbaoSession _session;
   late final PengbaoComputer _computer;
+  bool _ownsComputer = false;
   late final VoiceInputController _cloudVoice;
   late final VoiceInputController _remoteVoice;
   final _prompt = TextEditingController();
@@ -71,6 +74,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   PengbaoVoice? _voice;
   CloudChat? _chat;
   CloudTurn? _turn;
+  LibraryReference? _reference;
   List<PengbaoModel> _models = const [];
   List<CloudTitle> _titles = const [];
   List<CloudChat> _localChats = const [];
@@ -99,7 +103,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   PengbaoChatCache? get _cache => PengbaoChatCache.instance;
   String get _account => _cloud.account;
   bool get _remote => !_stayLocal && (_computer.ready || _computer.offline);
-  bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty;
+  bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty || _reference != null;
   bool get _editable => !_busy && (_remote || _turn == null);
   String get _conversationKey {
     if (_remote) {
@@ -123,7 +127,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (session == null) return;
     _inited = true;
     _session = session;
-    _computer = PengbaoComputer(_cloud)..addListener(_onDevice);
+    _ownsComputer = widget.computer == null;
+    _computer = (widget.computer ?? PengbaoComputer(_cloud))..addListener(_onDevice);
     _cloudVoice = chatVoiceInput(ref, _prompt, () => mounted);
     _remoteVoice = chatVoiceInput(ref, _remotePrompt, () => mounted);
     _prompt.addListener(_draftChanged);
@@ -154,7 +159,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _cloudVoice.dispose();
     _remoteVoice.dispose();
     _computer.removeListener(_onDevice);
-    _computer.dispose();
+    if (_ownsComputer) _computer.dispose();
     _prompt.dispose();
     _remotePrompt.dispose();
     _filter.dispose();
@@ -439,6 +444,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _remotePrompt.clear();
     _restoringDraft = false;
     _uploads.clear();
+    _reference = null;
     _chat = null;
     _turn = null;
     _model = null;
@@ -509,10 +515,17 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     final cloud = _cloud;
     if (_turn == null) {
       final prompt = _prompt.text.trim();
-      if (prompt.isEmpty && _uploads.isEmpty) return;
-      _turn = cloud.start(_chat, _model!, prompt.isEmpty ? '请查看附件' : prompt, _uploads);
+      if (prompt.isEmpty && _uploads.isEmpty && _reference == null) return;
+      _turn = cloud.start(
+        _chat,
+        _model!,
+        prompt.isEmpty ? (_reference != null ? '请先阅读我引用的资料' : '请查看附件') : prompt,
+        _uploads,
+        reference: _reference,
+      );
       _prompt.clear();
       _uploads.clear();
+      _reference = null;
       _saveDraftNow();
       _rebuild();
     }
@@ -564,7 +577,14 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (!mounted) return;
     if (!turn.complete) {
       _prompt.text = turn.user['content'] as String? ?? '';
-      _uploads.addAll(messageFiles(turn.user).map((file) => PengbaoUpload.saved(turn, file)));
+      for (final file in messageFiles(turn.user)) {
+        final type = file['type'];
+        if ((type == 'collection' || type == 'webpage') && file['id'] is String) {
+          _reference = LibraryReference(id: file['id'] as String, type: type as String, name: file['name'] as String? ?? '');
+        } else {
+          _uploads.add(PengbaoUpload.saved(turn, file));
+        }
+      }
     }
     _turn = null;
     _saveDraftNow();
@@ -661,6 +681,23 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   /// Opens the device picker from outside (全部功能).
   void openDevices() {
     if (mounted) unawaited(_devices());
+  }
+
+  /// Starts a fresh cloud conversation that references a knowledge base or a
+  /// shared web page. Stays on the local cloud model without closing the
+  /// desktop relay the Bots tab shares.
+  void useLibrary(LibraryReference reference) {
+    if (!mounted || !_inited) return;
+    _saveDraftNow();
+    _saveScrollNow();
+    _stayLocal = true;
+    _resetDraft();
+    _reference = reference;
+    _selectModel(null);
+    _prompt.clear();
+    _rememberChat(null);
+    _rebuild();
+    _bottom();
   }
 
   Future<void> _local() => _run(() async {
@@ -1056,6 +1093,23 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 if (!remote && !desk.pending && desk.notice != null && !desk.local && !_stayLocal)
                   TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
                 if (_ready && !remote && _model == null) const Text('当前账号没有可用的文本模型'),
+                if (_reference case final reference? when !remote)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: InputChip(
+                      key: const ValueKey('session-library-ref'),
+                      avatar: Icon(
+                        reference.type == 'collection' ? AppIcons.files : AppIcons.article,
+                        size: 16,
+                      ),
+                      label: Text(
+                        '已引用${reference.type == 'collection' ? '知识库' : '网页'}：${reference.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onDeleted: _busy ? null : () => setState(() => _reference = null),
+                    ),
+                  ),
                 if (hasAttachments) _tray(),
                 if (offline)
                   ReadOnlyBar(text: '$deviceName 已离线，仅可查看已缓存的历史会话')

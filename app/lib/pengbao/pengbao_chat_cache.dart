@@ -298,6 +298,38 @@ class PengbaoChatCache {
     _writeRaw(account, 'bot', key, jsonEncode(value));
   }
 
+  // ── Resource library ─────────────────────────────────────────────────────
+
+  CloudJson? library(String account) => _map(_readRaw(account, 'library', 'list'));
+
+  void saveLibrary(String account, CloudJson value) {
+    _writeRaw(account, 'library', 'list', jsonEncode(value));
+  }
+
+  CloudJson? libraryDetail(String account, String id) => _map(_readRaw(account, 'library', 'detail:$id'));
+
+  void saveLibraryDetail(String account, String id, CloudJson value) {
+    _writeRaw(account, 'library', 'detail:$id', jsonEncode(value));
+  }
+
+  // ── Desktop DS Bot Host ──────────────────────────────────────────────────
+
+  CloudJson? desktopBot(String account, String key) => _map(_readRaw(account, 'botHost', key));
+
+  void saveDesktopBot(String account, String key, CloudJson value) {
+    _writeRaw(account, 'botHost', key, jsonEncode(value));
+  }
+
+  CloudJson? _map(String? raw) {
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   // ── Last open conversation ───────────────────────────────────────────────
 
   String? lastChat(String account) => _readRaw(account, 'last', 'chat');
