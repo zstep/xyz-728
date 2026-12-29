@@ -65,9 +65,16 @@ class _KeyboardBottomFollowerState extends State<KeyboardBottomFollower> {
     final position = controller.position;
     if (!position.hasContentDimensions || position.extentAfter > _nearBottom) return;
     // The viewport shrinks by the inset delta, so the content extent grows by
-    // the same amount before the next layout.
+    // the same amount before the next layout. A growing composer can shrink it
+    // further in the same layout; the post-frame pass follows that growth too.
     final next = position.maxScrollExtent + (inset - previous);
     controller.jumpTo(next < 0 ? 0 : next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !controller.hasClients) return;
+      final position = controller.position;
+      final after = position.extentAfter;
+      if (after > 0.5 && after < 160) controller.jumpTo(position.maxScrollExtent);
+    });
   }
 
   @override
