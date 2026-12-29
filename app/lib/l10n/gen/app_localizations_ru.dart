@@ -20962,6 +20962,85 @@ class L10nRu extends L10n {
   String get nearbyChange => 'Изменить';
 
   @override
+  String get pengbaoLoginWelcome => 'С возвращением';
+
+  @override
+  String get pengbaoLoginTitle => 'Вход в аккаунт 鹏宝 AI';
+
+  @override
+  String get pengbaoLoginSubtitle => 'Войдите, чтобы синхронизировать облачные чаты и устройства и продолжить разговор';
+
+  @override
+  String get pengbaoLoginEmailLabel => 'Email';
+
+  @override
+  String get pengbaoLoginEmailHint => 'name@example.com';
+
+  @override
+  String get pengbaoLoginPasswordLabel => 'Пароль';
+
+  @override
+  String get pengbaoLoginPasswordHint => 'Введите пароль';
+
+  @override
+  String get pengbaoLoginShowPassword => 'Показать пароль';
+
+  @override
+  String get pengbaoLoginHidePassword => 'Скрыть пароль';
+
+  @override
+  String get pengbaoLoginMfaBadge => 'Двухфакторная проверка';
+
+  @override
+  String get pengbaoLoginMfaHint => 'Введите код из приложения-аутентификатора';
+
+  @override
+  String get pengbaoLoginRecoveryHint => 'Введите резервный код восстановления';
+
+  @override
+  String get pengbaoLoginMfaLabel => 'Код MFA';
+
+  @override
+  String get pengbaoLoginMfaFieldHint => '6-значный код';
+
+  @override
+  String get pengbaoLoginRecoveryLabel => 'Код восстановления';
+
+  @override
+  String get pengbaoLoginRecoveryFieldHint => 'Код восстановления';
+
+  @override
+  String get pengbaoLoginUseRecovery => 'Использовать код восстановления';
+
+  @override
+  String get pengbaoLoginUseAuthenticator => 'Использовать код аутентификатора';
+
+  @override
+  String get pengbaoLoginBusy => 'Вход…';
+
+  @override
+  String get pengbaoLoginMfaButton => 'Подтвердить и войти';
+
+  @override
+  String get pengbaoLoginErrorTitle => 'Не удалось войти';
+
+  @override
+  String get pengbaoLoginGenericError =>
+      'Не удалось выполнить действие. Проверьте сеть или память устройства и повторите попытку';
+
+  @override
+  String get pengbaoLoginStorageHint => 'Данные для входа хранятся на этом устройстве в зашифрованном виде';
+
+  @override
+  String get pengbaoLoginRestoring => 'Проверка сессии…';
+
+  @override
+  String get pengbaoLoginRetryTitle => 'Не удаётся открыть 鹏宝 AI';
+
+  @override
+  String get pengbaoLoginRetrySubtitle => 'Сеть или сервис могут быть временно недоступны. Повторите попытку позже';
+
+  @override
   String get performanceTitle => 'Производительность';
 
   @override

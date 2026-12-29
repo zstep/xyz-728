@@ -20394,6 +20394,87 @@ class L10nEs extends L10n {
   String get nearbyChange => 'Cambiar';
 
   @override
+  String get pengbaoLoginWelcome => 'Te damos la bienvenida';
+
+  @override
+  String get pengbaoLoginTitle => 'Inicia sesión con tu cuenta de 鹏宝 AI';
+
+  @override
+  String get pengbaoLoginSubtitle =>
+      'Sincroniza tus chats en la nube y tus dispositivos y retoma la conversación donde la dejaste';
+
+  @override
+  String get pengbaoLoginEmailLabel => 'Correo electrónico';
+
+  @override
+  String get pengbaoLoginEmailHint => 'name@example.com';
+
+  @override
+  String get pengbaoLoginPasswordLabel => 'Contraseña';
+
+  @override
+  String get pengbaoLoginPasswordHint => 'Introduce tu contraseña';
+
+  @override
+  String get pengbaoLoginShowPassword => 'Mostrar contraseña';
+
+  @override
+  String get pengbaoLoginHidePassword => 'Ocultar contraseña';
+
+  @override
+  String get pengbaoLoginMfaBadge => 'Verificación en dos pasos';
+
+  @override
+  String get pengbaoLoginMfaHint => 'Introduce el código de tu app de autenticación';
+
+  @override
+  String get pengbaoLoginRecoveryHint => 'Introduce un código de recuperación';
+
+  @override
+  String get pengbaoLoginMfaLabel => 'Código MFA';
+
+  @override
+  String get pengbaoLoginMfaFieldHint => 'Código de 6 dígitos';
+
+  @override
+  String get pengbaoLoginRecoveryLabel => 'Código de recuperación';
+
+  @override
+  String get pengbaoLoginRecoveryFieldHint => 'Código de recuperación';
+
+  @override
+  String get pengbaoLoginUseRecovery => 'Usar código de recuperación';
+
+  @override
+  String get pengbaoLoginUseAuthenticator => 'Usar código de autenticación';
+
+  @override
+  String get pengbaoLoginBusy => 'Iniciando sesión…';
+
+  @override
+  String get pengbaoLoginMfaButton => 'Verificar e iniciar sesión';
+
+  @override
+  String get pengbaoLoginErrorTitle => 'No se pudo iniciar sesión';
+
+  @override
+  String get pengbaoLoginGenericError =>
+      'No se pudo completar la operación. Revisa la red o el almacenamiento del dispositivo e inténtalo de nuevo';
+
+  @override
+  String get pengbaoLoginStorageHint => 'Las credenciales se guardan cifradas en este dispositivo';
+
+  @override
+  String get pengbaoLoginRestoring => 'Comprobando la sesión…';
+
+  @override
+  String get pengbaoLoginRetryTitle => 'No se puede abrir 鹏宝 AI';
+
+  @override
+  String get pengbaoLoginRetrySubtitle =>
+      'Puede que la red o el servicio no estén disponibles temporalmente. Inténtalo de nuevo';
+
+  @override
   String get performanceTitle => 'Rendimiento';
 
   @override

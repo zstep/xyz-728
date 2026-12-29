@@ -19365,6 +19365,84 @@ class L10nKo extends L10n {
   String get nearbyChange => '변경';
 
   @override
+  String get pengbaoLoginWelcome => '다시 오신 것을 환영해요';
+
+  @override
+  String get pengbaoLoginTitle => '鹏宝 계정으로 로그인';
+
+  @override
+  String get pengbaoLoginSubtitle => '로그인하면 클라우드 대화와 기기를 동기화하고 언제든 이어서 대화할 수 있어요';
+
+  @override
+  String get pengbaoLoginEmailLabel => '이메일';
+
+  @override
+  String get pengbaoLoginEmailHint => 'name@example.com';
+
+  @override
+  String get pengbaoLoginPasswordLabel => '비밀번호';
+
+  @override
+  String get pengbaoLoginPasswordHint => '비밀번호 입력';
+
+  @override
+  String get pengbaoLoginShowPassword => '비밀번호 표시';
+
+  @override
+  String get pengbaoLoginHidePassword => '비밀번호 숨기기';
+
+  @override
+  String get pengbaoLoginMfaBadge => '2단계 인증';
+
+  @override
+  String get pengbaoLoginMfaHint => '인증 앱의 코드를 입력하세요';
+
+  @override
+  String get pengbaoLoginRecoveryHint => '백업 복구 코드를 입력하세요';
+
+  @override
+  String get pengbaoLoginMfaLabel => 'MFA 코드';
+
+  @override
+  String get pengbaoLoginMfaFieldHint => '6자리 코드';
+
+  @override
+  String get pengbaoLoginRecoveryLabel => '복구 코드';
+
+  @override
+  String get pengbaoLoginRecoveryFieldHint => '복구 코드';
+
+  @override
+  String get pengbaoLoginUseRecovery => '복구 코드 사용';
+
+  @override
+  String get pengbaoLoginUseAuthenticator => '인증 앱 코드 사용';
+
+  @override
+  String get pengbaoLoginBusy => '로그인 중…';
+
+  @override
+  String get pengbaoLoginMfaButton => '확인 후 로그인';
+
+  @override
+  String get pengbaoLoginErrorTitle => '로그인하지 못했어요';
+
+  @override
+  String get pengbaoLoginGenericError => '작업을 완료하지 못했어요. 네트워크나 기기 저장 공간을 확인한 뒤 다시 시도하세요';
+
+  @override
+  String get pengbaoLoginStorageHint => '인증 정보는 이 기기의 보안 저장소에 암호화되어 저장돼요';
+
+  @override
+  String get pengbaoLoginRestoring => '로그인 상태 확인 중…';
+
+  @override
+  String get pengbaoLoginRetryTitle => '鹏宝 AI에 들어갈 수 없어요';
+
+  @override
+  String get pengbaoLoginRetrySubtitle => '네트워크나 서비스가 일시적으로 불안정할 수 있어요. 잠시 후 다시 시도하세요';
+
+  @override
   String get performanceTitle => '성능';
 
   @override

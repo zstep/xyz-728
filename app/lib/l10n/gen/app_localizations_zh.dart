@@ -19282,6 +19282,84 @@ class L10nZh extends L10n {
   String get nearbyChange => '更换';
 
   @override
+  String get pengbaoLoginWelcome => '欢迎回来';
+
+  @override
+  String get pengbaoLoginTitle => '使用鹏宝账号登录';
+
+  @override
+  String get pengbaoLoginSubtitle => '登录后同步云端会话与设备，随时继续你的对话';
+
+  @override
+  String get pengbaoLoginEmailLabel => '邮箱';
+
+  @override
+  String get pengbaoLoginEmailHint => 'name@example.com';
+
+  @override
+  String get pengbaoLoginPasswordLabel => '密码';
+
+  @override
+  String get pengbaoLoginPasswordHint => '请输入登录密码';
+
+  @override
+  String get pengbaoLoginShowPassword => '显示密码';
+
+  @override
+  String get pengbaoLoginHidePassword => '隐藏密码';
+
+  @override
+  String get pengbaoLoginMfaBadge => '两步验证';
+
+  @override
+  String get pengbaoLoginMfaHint => '请输入验证器中的动态验证码';
+
+  @override
+  String get pengbaoLoginRecoveryHint => '请输入备用恢复码';
+
+  @override
+  String get pengbaoLoginMfaLabel => 'MFA 验证码';
+
+  @override
+  String get pengbaoLoginMfaFieldHint => '6 位验证码';
+
+  @override
+  String get pengbaoLoginRecoveryLabel => '恢复码';
+
+  @override
+  String get pengbaoLoginRecoveryFieldHint => '输入恢复码';
+
+  @override
+  String get pengbaoLoginUseRecovery => '使用恢复码';
+
+  @override
+  String get pengbaoLoginUseAuthenticator => '使用验证器验证码';
+
+  @override
+  String get pengbaoLoginBusy => '正在登录…';
+
+  @override
+  String get pengbaoLoginMfaButton => '验证并登录';
+
+  @override
+  String get pengbaoLoginErrorTitle => '登录未完成';
+
+  @override
+  String get pengbaoLoginGenericError => '操作未完成，请检查网络或设备存储后重试';
+
+  @override
+  String get pengbaoLoginStorageHint => '凭据仅加密保存在本机安全存储';
+
+  @override
+  String get pengbaoLoginRestoring => '正在检查登录状态…';
+
+  @override
+  String get pengbaoLoginRetryTitle => '暂时无法进入鹏宝 AI';
+
+  @override
+  String get pengbaoLoginRetrySubtitle => '网络或服务可能暂时不可用，请稍后重试';
+
+  @override
   String get performanceTitle => '性能';
 
   @override

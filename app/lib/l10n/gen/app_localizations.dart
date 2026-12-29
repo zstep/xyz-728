@@ -35477,6 +35477,162 @@ abstract class L10n {
   /// **'更换'**
   String get nearbyChange;
 
+  /// No description provided for @pengbaoLoginWelcome.
+  ///
+  /// In zh, this message translates to:
+  /// **'欢迎回来'**
+  String get pengbaoLoginWelcome;
+
+  /// No description provided for @pengbaoLoginTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用鹏宝账号登录'**
+  String get pengbaoLoginTitle;
+
+  /// No description provided for @pengbaoLoginSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录后同步云端会话与设备，随时继续你的对话'**
+  String get pengbaoLoginSubtitle;
+
+  /// No description provided for @pengbaoLoginEmailLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'邮箱'**
+  String get pengbaoLoginEmailLabel;
+
+  /// No description provided for @pengbaoLoginEmailHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'name@example.com'**
+  String get pengbaoLoginEmailHint;
+
+  /// No description provided for @pengbaoLoginPasswordLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码'**
+  String get pengbaoLoginPasswordLabel;
+
+  /// No description provided for @pengbaoLoginPasswordHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入登录密码'**
+  String get pengbaoLoginPasswordHint;
+
+  /// No description provided for @pengbaoLoginShowPassword.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示密码'**
+  String get pengbaoLoginShowPassword;
+
+  /// No description provided for @pengbaoLoginHidePassword.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏密码'**
+  String get pengbaoLoginHidePassword;
+
+  /// No description provided for @pengbaoLoginMfaBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'两步验证'**
+  String get pengbaoLoginMfaBadge;
+
+  /// No description provided for @pengbaoLoginMfaHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入验证器中的动态验证码'**
+  String get pengbaoLoginMfaHint;
+
+  /// No description provided for @pengbaoLoginRecoveryHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入备用恢复码'**
+  String get pengbaoLoginRecoveryHint;
+
+  /// No description provided for @pengbaoLoginMfaLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'MFA 验证码'**
+  String get pengbaoLoginMfaLabel;
+
+  /// No description provided for @pengbaoLoginMfaFieldHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'6 位验证码'**
+  String get pengbaoLoginMfaFieldHint;
+
+  /// No description provided for @pengbaoLoginRecoveryLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复码'**
+  String get pengbaoLoginRecoveryLabel;
+
+  /// No description provided for @pengbaoLoginRecoveryFieldHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入恢复码'**
+  String get pengbaoLoginRecoveryFieldHint;
+
+  /// No description provided for @pengbaoLoginUseRecovery.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用恢复码'**
+  String get pengbaoLoginUseRecovery;
+
+  /// No description provided for @pengbaoLoginUseAuthenticator.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用验证器验证码'**
+  String get pengbaoLoginUseAuthenticator;
+
+  /// No description provided for @pengbaoLoginBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在登录…'**
+  String get pengbaoLoginBusy;
+
+  /// No description provided for @pengbaoLoginMfaButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'验证并登录'**
+  String get pengbaoLoginMfaButton;
+
+  /// No description provided for @pengbaoLoginErrorTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录未完成'**
+  String get pengbaoLoginErrorTitle;
+
+  /// No description provided for @pengbaoLoginGenericError.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作未完成，请检查网络或设备存储后重试'**
+  String get pengbaoLoginGenericError;
+
+  /// No description provided for @pengbaoLoginStorageHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'凭据仅加密保存在本机安全存储'**
+  String get pengbaoLoginStorageHint;
+
+  /// No description provided for @pengbaoLoginRestoring.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查登录状态…'**
+  String get pengbaoLoginRestoring;
+
+  /// No description provided for @pengbaoLoginRetryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时无法进入鹏宝 AI'**
+  String get pengbaoLoginRetryTitle;
+
+  /// No description provided for @pengbaoLoginRetrySubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'网络或服务可能暂时不可用，请稍后重试'**
+  String get pengbaoLoginRetrySubtitle;
+
   /// No description provided for @performanceTitle.
   ///
   /// In zh, this message translates to:

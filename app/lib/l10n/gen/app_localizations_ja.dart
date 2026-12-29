@@ -19333,6 +19333,84 @@ class L10nJa extends L10n {
   String get nearbyChange => '変更';
 
   @override
+  String get pengbaoLoginWelcome => 'おかえりなさい';
+
+  @override
+  String get pengbaoLoginTitle => '鵬宝アカウントでログイン';
+
+  @override
+  String get pengbaoLoginSubtitle => 'ログインするとクラウドの会話とデバイスが同期され、いつでも続きから話せます';
+
+  @override
+  String get pengbaoLoginEmailLabel => 'メールアドレス';
+
+  @override
+  String get pengbaoLoginEmailHint => 'name@example.com';
+
+  @override
+  String get pengbaoLoginPasswordLabel => 'パスワード';
+
+  @override
+  String get pengbaoLoginPasswordHint => 'パスワードを入力';
+
+  @override
+  String get pengbaoLoginShowPassword => 'パスワードを表示';
+
+  @override
+  String get pengbaoLoginHidePassword => 'パスワードを隠す';
+
+  @override
+  String get pengbaoLoginMfaBadge => '二段階認証';
+
+  @override
+  String get pengbaoLoginMfaHint => '認証アプリの確認コードを入力してください';
+
+  @override
+  String get pengbaoLoginRecoveryHint => '予備のリカバリーコードを入力してください';
+
+  @override
+  String get pengbaoLoginMfaLabel => 'MFA 確認コード';
+
+  @override
+  String get pengbaoLoginMfaFieldHint => '6桁の確認コード';
+
+  @override
+  String get pengbaoLoginRecoveryLabel => 'リカバリーコード';
+
+  @override
+  String get pengbaoLoginRecoveryFieldHint => 'リカバリーコード';
+
+  @override
+  String get pengbaoLoginUseRecovery => 'リカバリーコードを使う';
+
+  @override
+  String get pengbaoLoginUseAuthenticator => '認証アプリのコードを使う';
+
+  @override
+  String get pengbaoLoginBusy => 'ログイン中…';
+
+  @override
+  String get pengbaoLoginMfaButton => '確認してログイン';
+
+  @override
+  String get pengbaoLoginErrorTitle => 'ログインできませんでした';
+
+  @override
+  String get pengbaoLoginGenericError => '操作を完了できませんでした。ネットワークや端末のストレージを確認して再試行してください';
+
+  @override
+  String get pengbaoLoginStorageHint => '認証情報は端末の安全なストレージに暗号化して保存されます';
+
+  @override
+  String get pengbaoLoginRestoring => 'ログイン状態を確認中…';
+
+  @override
+  String get pengbaoLoginRetryTitle => '鵬宝 AI を開けませんでした';
+
+  @override
+  String get pengbaoLoginRetrySubtitle => 'ネットワークまたはサービスが一時的に利用できない可能性があります。もう一度お試しください';
+
+  @override
   String get performanceTitle => 'パフォーマンス';
 
   @override

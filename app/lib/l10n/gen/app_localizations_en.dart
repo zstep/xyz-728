@@ -20161,6 +20161,84 @@ class L10nEn extends L10n {
   String get nearbyChange => 'Change';
 
   @override
+  String get pengbaoLoginWelcome => 'Welcome back';
+
+  @override
+  String get pengbaoLoginTitle => 'Sign in with your Pengbao account';
+
+  @override
+  String get pengbaoLoginSubtitle => 'Sync your cloud chats and devices and pick up right where you left off.';
+
+  @override
+  String get pengbaoLoginEmailLabel => 'Email';
+
+  @override
+  String get pengbaoLoginEmailHint => 'name@example.com';
+
+  @override
+  String get pengbaoLoginPasswordLabel => 'Password';
+
+  @override
+  String get pengbaoLoginPasswordHint => 'Enter your password';
+
+  @override
+  String get pengbaoLoginShowPassword => 'Show password';
+
+  @override
+  String get pengbaoLoginHidePassword => 'Hide password';
+
+  @override
+  String get pengbaoLoginMfaBadge => 'Two-step verification';
+
+  @override
+  String get pengbaoLoginMfaHint => 'Enter the code from your authenticator app';
+
+  @override
+  String get pengbaoLoginRecoveryHint => 'Enter one of your backup recovery codes';
+
+  @override
+  String get pengbaoLoginMfaLabel => 'MFA code';
+
+  @override
+  String get pengbaoLoginMfaFieldHint => '6-digit code';
+
+  @override
+  String get pengbaoLoginRecoveryLabel => 'Recovery code';
+
+  @override
+  String get pengbaoLoginRecoveryFieldHint => 'Recovery code';
+
+  @override
+  String get pengbaoLoginUseRecovery => 'Use a recovery code';
+
+  @override
+  String get pengbaoLoginUseAuthenticator => 'Use authenticator code';
+
+  @override
+  String get pengbaoLoginBusy => 'Signing in…';
+
+  @override
+  String get pengbaoLoginMfaButton => 'Verify and sign in';
+
+  @override
+  String get pengbaoLoginErrorTitle => 'Couldn\'t sign in';
+
+  @override
+  String get pengbaoLoginGenericError => 'Something went wrong. Check your network or device storage and try again.';
+
+  @override
+  String get pengbaoLoginStorageHint => 'Credentials stay encrypted on this device';
+
+  @override
+  String get pengbaoLoginRestoring => 'Checking your session…';
+
+  @override
+  String get pengbaoLoginRetryTitle => 'Can\'t open 鹏宝 AI right now';
+
+  @override
+  String get pengbaoLoginRetrySubtitle => 'The network or service may be temporarily unavailable. Please try again.';
+
+  @override
   String get performanceTitle => 'Performance';
 
   @override
