@@ -92,8 +92,8 @@ jobs:
         run: |
           mkdir -p runtime/.cache/termux
           cd runtime/.cache/termux
-          for repo in packages.termux.dev mirrors.tuna.tsinghua.edu.cn/termux mirrors.ustc.edu.cn/termux; do
-            if curl -fsSL --connect-timeout 20 "https://$repo/apt/termux-main/pool/main/p/proot/$NAME" -o "$NAME"; then
+          for repo in packages.termux.dev/apt/termux-main mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main mirrors.ustc.edu.cn/termux/apt/termux-main; do
+            if curl -fsSL --connect-timeout 20 "https://$repo/pool/main/p/proot/$NAME" -o "$NAME"; then
               break
             fi
           done

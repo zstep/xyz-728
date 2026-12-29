@@ -341,16 +341,23 @@ os.replace(sys.argv[1], sys.argv[2])
                 self.assertEqual(Path(result.stdout).read_text(), self.payload)
                 self.assertEqual(self.calls()[before:], [primary] + ([backup] if backup else []) + [cas])
 
-    def test_pinned_termux_inputs_do_not_require_live_package_index(self):
-        for pkg, version, pool in (("proot", "5.1.107.105", "p"),
+    def test_pinned_termux_inputs_try_mirrors_then_require_sha256(self):
+        repos = (
+            "https://packages.termux.dev/apt/termux-main",
+            "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main",
+            "https://mirrors.ustc.edu.cn/termux/apt/termux-main",
+        )
+        for pkg, version, pool in (("proot", "5.1.107.106", "p"),
                                    ("libtalloc", "2.6.0", "libt"),
                                    ("libandroid-shmem", "0.7", "liba")):
             for arch in ("aarch64", "x86_64"):
                 with self.subTest(pkg=pkg, arch=arch):
                     name = f"{pkg}_{version}_{arch}.deb"
-                    primary = f"https://packages.termux.dev/apt/termux-main/pool/main/{pool}/{pkg}/{name}"
+                    path = f"pool/main/{pool}/{pkg}/{name}"
+                    urls = [f"{repo}/{path}" for repo in repos]
                     cas = f"{self.store}/sha256-{self.sha}"
-                    self.routes = {primary: [22, "404"], cas: [0, self.payload]}
+                    self.routes = {url: [22, "404"] for url in urls}
+                    self.routes[cas] = [0, self.payload]
                     before = len(self.calls())
                     entry = ('PIN["$TEST_NAME"]="$EXPECTED"\n'
                              f'value="$(termux_deb {pkg} {version} {arch})"\nprintf "%s" "$value"')
@@ -358,7 +365,20 @@ os.replace(sys.argv[1], sys.argv[2])
                                                        RUNTIME_INPUT_STORE_URL=self.store))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(Path(result.stdout).read_text(), self.payload)
-                    self.assertEqual(self.calls()[before:], [primary, cas])
+                    self.assertEqual(self.calls()[before:], urls + [cas])
+
+    def test_pinned_termux_input_accepts_a_same_hash_mirror(self):
+        name = "proot_5.1.107.106_aarch64.deb"
+        path = f"pool/main/p/proot/{name}"
+        primary = f"https://packages.termux.dev/apt/termux-main/{path}"
+        mirror = f"https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/{path}"
+        self.routes = {primary: [22, "404"], mirror: [0, self.payload]}
+        entry = ('PIN["$TEST_NAME"]="$EXPECTED"\n'
+                 f'value="$(termux_deb proot 5.1.107.106 aarch64)"\nprintf "%s" "$value"')
+        result = self.run_shell(entry, dict(TEST_NAME=name, EXPECTED=self.sha))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(Path(result.stdout).read_text(), self.payload)
+        self.assertEqual(self.calls(), [primary, mirror])
 
     def test_unknown_overrides_still_resolve_original_metadata(self):
         mirror = "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release"
