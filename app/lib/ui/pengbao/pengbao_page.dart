@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 import 'package:dsh_client/dsh_client.dart' show SessionArchiveFilter, SessionSummary;
@@ -29,12 +28,14 @@ import '../chat/voice/voice_controller.dart';
 import '../chat/render/markdown_body.dart';
 import '../chat/secret_mask.dart';
 import '../chat/widgets/message_actions.dart';
+import '../chat/widgets/read_only_bar.dart';
 import '../chat/widgets/user_bubble.dart';
 import '../common/list_page_row.dart';
 import '../chat/widgets/attachments.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/capsule_chip.dart';
+import '../common/keyboard_inset.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_dot.dart';
 import '../shell/brand_mark.dart';
@@ -73,7 +74,7 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
   // Auto-connect must not change the destination of a draft or an upload.
   bool _stayLocal = false;
   bool _autoConnecting = false;
-  bool get _remote => !_botMode && !_stayLocal && _computer?.ready == true;
+  bool get _remote => !_botMode && !_stayLocal && (_computer?.ready == true || _computer?.offline == true);
   void _rebuild() {
     if (mounted) setState(() {});
   }
@@ -92,6 +93,10 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) _voice?.cancel();
+    if (state == AppLifecycleState.resumed) {
+      final computer = _computer;
+      if (computer != null && _service.signedIn) unawaited(computer.discover());
+    }
   }
 
   Future<void> _readAloud(String text) => _run(() async {

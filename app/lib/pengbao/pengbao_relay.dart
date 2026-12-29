@@ -25,7 +25,28 @@ Future<WebSocket> openPengbaoSocket(String url) async {
   }
 }
 
-typedef DesktopDevice = ({String id, String name});
+class DesktopDevice {
+  const DesktopDevice({required this.id, required this.name, this.online = true});
+
+  final String id;
+  final String name;
+  final bool online;
+
+  String get suffix => id.length <= 6 ? id : id.substring(id.length - 6);
+
+  DesktopDevice copyWith({String? name, bool? online}) =>
+      DesktopDevice(id: id, name: name ?? this.name, online: online ?? this.online);
+
+  @override
+  bool operator ==(Object other) =>
+      other is DesktopDevice && other.id == id && other.name == name && other.online == online;
+
+  @override
+  int get hashCode => Object.hash(id, name, online);
+
+  @override
+  String toString() => 'DesktopDevice($id, $name, online: $online)';
+}
 
 class PengbaoRelay extends DshCarrier implements DshMuxLink {
   PengbaoRelay(this.device);

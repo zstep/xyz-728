@@ -10,12 +10,14 @@ import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/state/hive_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/account/account_page.dart';
+import 'package:dsh_app/ui/chat/chat_chrome.dart';
 import 'package:dsh_app/ui/chat/chat_header.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
 import 'package:dsh_app/ui/chat/model_sheet.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart';
+import 'package:dsh_app/ui/chat/widgets/read_only_bar.dart';
 import 'package:dsh_app/ui/common/capsule_chip.dart';
 import 'package:dsh_app/ui/features/feature_catalog.dart';
 import 'package:dsh_app/ui/hive/hive_key.dart';
@@ -65,6 +67,7 @@ class _Server {
   final gate = Completer<void>();
   bool delayed = false;
   Completer<void>? deviceDiscovery;
+  List<CloudJson> devices = [];
 
   void webHistory() {
     cursor = 'chosen';
@@ -132,7 +135,7 @@ class _Server {
         return _json({'id': account, 'role': 'user'});
       case '/api/v1/desktop/devices':
         await deviceDiscovery?.future;
-        return _json({'devices': []});
+        return _json({'devices': devices});
       case '/api/v1/models':
         return _json({
           'data': [
@@ -566,12 +569,106 @@ void main() {
     expect(find.text('Web'), findsOneWidget);
   });
 
-  testWidgets('composer stays above the keyboard inset', (tester) async {
+  testWidgets('keyboard inset moves the composer without rebuilding the chat page', (tester) async {
     await pumpMobile(tester, service);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    final chrome = tester.widget<ChatChrome>(find.byType(ChatChrome));
+    for (final inset in [80.0, 160.0, 300.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump();
+      expect(identical(tester.widget<ChatChrome>(find.byType(ChatChrome)), chrome), isTrue);
+      final composer = tester.getRect(find.byType(Composer));
+      expect(composer.bottom, lessThanOrEqualTo(844 - inset + 0.5));
+    }
     await settle(tester);
     final composer = tester.getRect(find.byType(Composer));
     expect(composer.bottom, lessThanOrEqualTo(844 - 300 + 0.5));
+  });
+
+  testWidgets('device picker lists offline devices and opens cached history read-only', (tester) async {
+    await const FlutterSecureStorage().write(key: 'pengbao.device.pengbao.ecombus.net.first', value: 'this-phone');
+    server.devices = [
+      {'id': 'studio', 'name': 'Studio', 'online': true},
+      {'id': 'laptop', 'name': 'Laptop', 'online': false},
+    ];
+    await cloud.cacheSessions('laptop', [
+      SessionSummary.fromJson({
+        'sessionId': 'cached-1',
+        'updatedAt': 1,
+        'running': false,
+        'blank': false,
+        'agentAvailable': true,
+        'projections': {
+          'asOfSeq': 1,
+          'values': {'title': 'Cached task'},
+        },
+      }),
+    ]);
+    await cloud.cacheMessages('laptop', 'cached-1', [
+      {'role': 'user', 'content': 'old question'},
+      {'role': 'assistant', 'content': 'old answer'},
+    ]);
+    await pumpMobile(tester, service);
+    await tapMobile(tester, find.byKey(const ValueKey('workspace')));
+    expect(find.text('Studio'), findsOneWidget);
+    expect(find.text('Laptop'), findsOneWidget);
+    expect(find.textContaining('在线'), findsWidgets);
+    expect(find.textContaining('离线'), findsWidgets);
+    await tapMobile(tester, find.text('Laptop'));
+    await settle(tester);
+    expect(find.byType(ReadOnlyBar), findsOneWidget);
+    expect(find.textContaining('Laptop 已离线'), findsOneWidget);
+    expect(find.byType(Composer), findsNothing);
+    await drawer(tester);
+    expect(find.text('Cached task'), findsOneWidget);
+    await tapMobile(tester, find.text('Cached task'));
+    await settle(tester);
+    expect(find.text('old question'), findsOneWidget);
+    expect(find.text('old answer'), findsOneWidget);
+  });
+
+  test('device session caches are isolated per account and cleared on switch or sign-out', () async {
+    final session = SessionSummary.fromJson({
+      'sessionId': 's1',
+      'updatedAt': 1,
+      'running': false,
+      'blank': false,
+      'agentAvailable': true,
+      'projections': {
+        'asOfSeq': 1,
+        'values': {'title': 'Cached task'},
+      },
+    });
+    server.devices = [
+      {'id': 'd1', 'name': 'Studio', 'online': false},
+    ];
+    await cloud.devices();
+    await cloud.rememberDevice('d1');
+    await cloud.cacheSessions('d1', [session]);
+    await cloud.cacheMessages('d1', 's1', [
+      {'role': 'user', 'content': 'cached'},
+    ]);
+    expect((await cloud.cachedSessions('d1')).single.title, 'Cached task');
+    expect(await cloud.cachedMessages('d1', 's1'), [
+      {'role': 'user', 'content': 'cached'},
+    ]);
+
+    final store = const FlutterSecureStorage();
+    server.account = 'second';
+    final next = await service.cloud();
+    expect(await store.read(key: 'pengbao.desktop.first.known'), isNull);
+    expect(await store.read(key: 'pengbao.desktop.first.device.d1.sessions'), isNull);
+    expect(await store.read(key: 'pengbao.desktop.first.device.d1.message.s1'), isNull);
+    expect(await next.cachedSessions('d1'), isEmpty);
+
+    await next.cacheSessions('d2', [session]);
+    await next.cacheMessages('d2', 's2', [
+      {'role': 'user', 'content': 'second'},
+    ]);
+    await next.rememberDevice('d2');
+    await service.signOut();
+    expect(await store.read(key: 'pengbao.desktop.second.device.d2.sessions'), isNull);
+    expect(await store.read(key: 'pengbao.desktop.second.device.d2.message.s2'), isNull);
+    expect(await store.read(key: 'pengbao.device.pengbao.ecombus.net.second'), isNull);
   });
 
   testWidgets('select, retry, send, refresh web history and isolate new draft', (tester) async {

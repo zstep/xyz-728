@@ -40,6 +40,7 @@ import '../../ui_config/ui_config_model.dart';
 import '../../ui_config/ui_config_state.dart';
 import '../agents/header_agents.dart' show HeaderBack;
 import '../common/brief_notice.dart';
+import '../common/keyboard_inset.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
@@ -1089,288 +1090,291 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final hasModeEntry = agentShowsMode(modes);
     final modeBesideStrip = activity != null && !typing && hasModeEntry;
 
-    final scaffold = Scaffold(
-      backgroundColor: Colors.transparent,
-      resizeToAvoidBottomInset: true,
-      // The pet stands over the page on the capsules above the composer
-      // It follows no conversation
-      // here: what it reads from one is DSH's.
-      body: NativeComposerScope(
-        host: _nativeHost,
-        ref: ref,
-        child: ChatChrome(
-          edges: _edges,
-          veiled: !empty,
-          aside: typing,
-          body: awaited
-              ? _ConversationLoading(top: headerHeight, loading: view.loading)
-              : empty
-              ? Padding(
-                  padding: EdgeInsets.only(top: headerHeight, bottom: ChatLayout.overlap),
-                  child: AgentEmptyState(
-                    backendId: view.backendId,
-                    label: label,
-                    opening: view.opening,
-                    sessionId: extSessionId,
-                    onSuggestion: _suggest,
-                  ),
-                )
-              : ChatTextScale(
-                  // Keyed by conversation: opening another one fades it in.
-                  child: FluidFadeIn(
-                    key: ValueKey(_conversation),
-                    child: NotificationListener<ScrollMetricsNotification>(
-                      onNotification: (n) => _onListScroll(n.depth, n.metrics),
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: (n) => _onListScroll(n.depth, n.metrics),
-                        child: AgentChatList(
-                          items: view.items,
-                          turns: view.turns,
-                          running: view.running,
-                          transcript: view.transcript,
-                          approvals: view.approvals,
-                          questions: view.questions,
-                          pending: view.pending,
-                          sessionId: extSessionId,
-                          backend: view.backendId,
-                          onRespond: controller.respond,
-                          onAllowAlways: controller.allowAlways,
-                          onAllowForSession: controller.allowForSession,
-                          onAnswer: controller.answer,
-                          onDismissQuestion: controller.dismissQuestion,
-                          onOpenSubagent: _openLane,
-                          onQuote: _quote,
-                          onSecondLook: ref.watch(secondLookProvider(view.backendId)).isEmpty
-                              ? null
-                              : () => unawaited(_secondLook(view.backendId)),
-                          onOpenTurn: _openProgress,
-                          toTop: _toTop,
-                          // Under the header and the composer, as DSH's list.
-                          topPadding: headerHeight,
-                          bottomPadding: ChatLayout.overlap,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-          header: ChatHeader(
-            scrolledUnder: empty ? null : _edges.scrolledUnder,
-            title: view.title?.isNotEmpty == true ? view.title! : l10n.commonNewChat,
-            status: status,
-            detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
-            onOpenDrawer: widget.onOpenDrawer,
-            back: widget.back,
-            onNewChat: started
-                ? () {
-                    Feel.tick();
-                    unawaited(controller.newChat());
-                  }
-                : null,
-            // The title opens the conversation's details, as DSH's does
-            // (on a wide window it folds and unfolds the panel beside us).
-            onTitleTap: () => openAgentDetail(context, toggle: true),
-            // As DSH: on a phone a started conversation's title needs the
-            // room, and the model moves to the composer's foot. A new chat's
-            // title is only 「新对话」: the model it will start on sits here,
-            // once there is a Host to send to.
-            trailing: narrow && (started || !connected) ? null : const AgentModelChip(),
-            dshSession: false,
-            sessionId: extSessionId,
-            backend: view.backendId,
-          ),
-          palette: ListenableBuilder(
-            listenable: _mentions,
-            builder: (context, _) {
-              final mention = connected && !_fullscreenDraft && hasPluginMentions && _mentions.isOpen;
-              final activePalette = mention ? null : palette;
-              return PopScope<Object?>(
-                canPop: !_fullscreenDraft && !mention && activePalette == null && !toolbarOpen,
-                onPopInvokedWithResult: (didPop, _) {
-                  if (didPop) return;
-                  if (_fullscreenDraft) {
-                    _setDraftEditor(false);
-                  } else if (toolbarOpen) {
-                    _dismissSendToolbar();
-                  } else if (mention) {
-                    _mentions.dismiss();
-                  } else {
-                    _dismissPalette();
-                  }
-                },
-                child: PaletteSwitcher(
-                  active: mention || activePalette != null,
-                  child: mention
-                      ? MentionPicker(key: const ValueKey('mention'), controller: _mentions)
-                      : activePalette == null
-                      ? const SizedBox(key: ValueKey('none'), width: double.infinity)
-                      : TextFieldTapRegion(
-                          key: ValueKey(activePalette is PaletteHint),
-                          groupId: _composerGroup,
-                          onTapOutside: (_) => _dismissPalette(),
-                          child: SlashPalette(content: activePalette, onPick: _pick, iconOf: _slashIconOf),
-                        ),
-                ),
-              );
-            },
-          ),
-          composer: [
-            // Banners are capsules too: the pet stands on the topmost one
-            // (an empty slot is 0 high).
-            SmoothSize(
-              duration: AppMotion.of(context, AppMotion.standard),
-              curve: AppMotion.std,
-              alignment: Alignment.bottomCenter,
-              child: view.error == null
-                  ? const SizedBox(width: double.infinity)
-                  : Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ErrorBanner(
-                        message: view.error!,
-                        onDismiss: controller.dismissError,
-                        action: view.retryable
-                            ? (label: l10n.commonRetry, onPressed: () => unawaited(controller.retry()))
-                            : null,
-                      ),
-                    ),
-            ),
-            // Always show the compact permission entry above the composer when idle
-            // (calm on default, highlighted with quick-reset on bypass).
-            SmoothSize(
-              duration: AppMotion.of(context, AppMotion.standard),
-              curve: AppMotion.std,
-              alignment: Alignment.bottomLeft,
-              child: activity == null && !typing && !awaited && hasModeEntry
-                  ? Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: AgentModeCapsule(view: modes),
-                      ),
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-            // The messages waiting for the turn, then the bars as DSH's
-            // deck: the todo list, the goal, tasks, compaction, limits and
-            // the run strip. They fold away while a phone on its side types.
-            DockAside(
-              aside: typing,
-              child: BackdropGroup(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    AgentQueuedSlot(view: view),
-                    AgentDocks(
-                      view: view,
-                      strip: ActivityStripRise(
-                        activity: activity,
-                        // As DSH's: the slowest beat while it waits on you, else an even one.
-                        speedLevel: activity == null || activity.waiting || activity.kind == ActivityKind.stopping
-                            ? 0
-                            : 1,
-                        onTap: _openProgress,
-                        // The todo bar shows it, unless it is folded behind the strip.
-                        todoProgress: ref.watch(dockFoldedProvider),
-                        operatingSystem: ref.watch(operatingSystemProvider),
-                      ),
-                      // The mode stays a tap away beside the strip, as DSH's 「完全权限」 does.
-                      accessory: modeBesideStrip ? AgentModeStripChip(view: modes) : null,
-                    ),
-                    _AgentNativeComposerBar(
+    final scaffold = KeyboardInsetScope(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: true,
+        // The pet stands over the page on the capsules above the composer
+        // It follows no conversation
+        // here: what it reads from one is DSH's.
+        body: NativeComposerScope(
+          host: _nativeHost,
+          ref: ref,
+          child: ChatChrome(
+            edges: _edges,
+            veiled: !empty,
+            aside: typing,
+            body: awaited
+                ? _ConversationLoading(top: headerHeight, loading: view.loading)
+                : empty
+                ? Padding(
+                    padding: EdgeInsets.only(top: headerHeight, bottom: ChatLayout.overlap),
+                    child: AgentEmptyState(
+                      backendId: view.backendId,
+                      label: label,
+                      opening: view.opening,
                       sessionId: extSessionId,
-                      backend: view.backendId,
-                      visible: !view.running && !awaited,
+                      onSuggestion: _suggest,
                     ),
-                  ],
-                ),
-              ),
+                  )
+                : ChatTextScale(
+                    // Keyed by conversation: opening another one fades it in.
+                    child: FluidFadeIn(
+                      key: ValueKey(_conversation),
+                      child: NotificationListener<ScrollMetricsNotification>(
+                        onNotification: (n) => _onListScroll(n.depth, n.metrics),
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (n) => _onListScroll(n.depth, n.metrics),
+                          child: AgentChatList(
+                            items: view.items,
+                            turns: view.turns,
+                            running: view.running,
+                            transcript: view.transcript,
+                            approvals: view.approvals,
+                            questions: view.questions,
+                            pending: view.pending,
+                            sessionId: extSessionId,
+                            backend: view.backendId,
+                            onRespond: controller.respond,
+                            onAllowAlways: controller.allowAlways,
+                            onAllowForSession: controller.allowForSession,
+                            onAnswer: controller.answer,
+                            onDismissQuestion: controller.dismissQuestion,
+                            onOpenSubagent: _openLane,
+                            onQuote: _quote,
+                            onSecondLook: ref.watch(secondLookProvider(view.backendId)).isEmpty
+                                ? null
+                                : () => unawaited(_secondLook(view.backendId)),
+                            onOpenTurn: _openProgress,
+                            toTop: _toTop,
+                            // Under the header and the composer, as DSH's list.
+                            topPadding: headerHeight,
+                            bottomPadding: ChatLayout.overlap,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+            header: ChatHeader(
+              scrolledUnder: empty ? null : _edges.scrolledUnder,
+              title: view.title?.isNotEmpty == true ? view.title! : l10n.commonNewChat,
+              status: status,
+              detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
+              onOpenDrawer: widget.onOpenDrawer,
+              back: widget.back,
+              onNewChat: started
+                  ? () {
+                      Feel.tick();
+                      unawaited(controller.newChat());
+                    }
+                  : null,
+              // The title opens the conversation's details, as DSH's does
+              // (on a wide window it folds and unfolds the panel beside us).
+              onTitleTap: () => openAgentDetail(context, toggle: true),
+              // As DSH: on a phone a started conversation's title needs the
+              // room, and the model moves to the composer's foot. A new chat's
+              // title is only 「新对话」: the model it will start on sits here,
+              // once there is a Host to send to.
+              trailing: narrow && (started || !connected) ? null : const AgentModelChip(),
+              dshSession: false,
+              sessionId: extSessionId,
+              backend: view.backendId,
             ),
-            ExpandableToolbar(
-              expanded: toolbarOpen,
-              expandUpward: true,
-              gap: 8,
-              tapGroupId: _composerGroup,
-              decoratePanel: false,
-              deferEscapeToFocus: _focus,
-              onDismiss: _dismissSendToolbar,
-              panel: SendModeToolbar(onPick: _pickSendToolbarMode, modes: _sendModes(view), onDictate: _dictateMore),
-              bar: Composer(
-                key: ValueKey(_draftKey),
-                fullscreen: _fullscreenDraft,
-                onFullscreenChanged: _setDraftEditor,
-                controller: _input,
-                focusNode: _focus,
-                groupId: _composerGroup,
-                hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                // The send sound plays from _send, once the message has gone.
-                sendSound: false,
-                connected: connected,
-                running: view.running,
-                stopping: view.stopping,
-                busy: view.opening || view.pending != null,
-                // The tool row and the strip already say an approval waits:
-                // the hint stays the plain one.
-                waiting: approval != null || question != null,
-                modeLabel: question == null
-                    ? null
-                    : answerInComposer
-                    ? l10n.chatAnswerMode
-                    : view.queuesWhileRunning
-                    ? l10n.chatMessageMode
-                    : null,
-                waitHint: approval != null
-                    ? null
-                    : answerInComposer
-                    ? l10n.chatAnswerHint
-                    : question != null
-                    ? l10n.commonWaitingAnswer
-                    : null,
-                runningHint: switch (_busyMode(view)) {
-                  SendMode.steer => null,
-                  SendMode.interrupt => l10n.agentRunningHintInterrupt,
-                  _ when view.queuesWhileRunning => l10n.agentRunningHintQueue,
-                  _ => isDesktop ? l10n.desktopAgentRunningHintBusy : l10n.agentRunningHintBusy,
-                },
-                placeholder: l10n.agentBackendPlaceholder(label),
-                // The page's context: Scaffold drops the keyboard inset below.
-                maxLines: Composer.linesFor(context),
-                onSend: () => unawaited(_send()),
-                onSendOptions: _sendOptions,
-                onStop: () => unawaited(controller.stop()),
-                voice: _voice,
-                onKeyEvent: _composerKey,
-                onContentInserted: connected ? _pasteContent : null,
-                onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
-                hasDesktopClipboardAttachment: isDesktop && connected
-                    ? () => ref.read(desktopClipboardProvider).hasAttachment()
-                    : null,
-                hasAttachments: _drafts.isNotEmpty,
-                leading: TextFieldTapRegion(
-                  groupId: _composerGroup,
-                  child: AttachButton(
-                    onPressed: connected ? _attach : null,
-                    onExpand: view.opening ? null : () => _setDraftEditor(true),
-                    contextFraction: fraction,
+            palette: ListenableBuilder(
+              listenable: _mentions,
+              builder: (context, _) {
+                final mention = connected && !_fullscreenDraft && hasPluginMentions && _mentions.isOpen;
+                final activePalette = mention ? null : palette;
+                return PopScope<Object?>(
+                  canPop: !_fullscreenDraft && !mention && activePalette == null && !toolbarOpen,
+                  onPopInvokedWithResult: (didPop, _) {
+                    if (didPop) return;
+                    if (_fullscreenDraft) {
+                      _setDraftEditor(false);
+                    } else if (toolbarOpen) {
+                      _dismissSendToolbar();
+                    } else if (mention) {
+                      _mentions.dismiss();
+                    } else {
+                      _dismissPalette();
+                    }
+                  },
+                  child: PaletteSwitcher(
+                    active: mention || activePalette != null,
+                    child: mention
+                        ? MentionPicker(key: const ValueKey('mention'), controller: _mentions)
+                        : activePalette == null
+                        ? const SizedBox(key: ValueKey('none'), width: double.infinity)
+                        : TextFieldTapRegion(
+                            key: ValueKey(activePalette is PaletteHint),
+                            groupId: _composerGroup,
+                            onTapOutside: (_) => _dismissPalette(),
+                            child: SlashPalette(content: activePalette, onPick: _pick, iconOf: _slashIconOf),
+                          ),
+                  ),
+                );
+              },
+            ),
+            composer: [
+              // Banners are capsules too: the pet stands on the topmost one
+              // (an empty slot is 0 high).
+              SmoothSize(
+                duration: AppMotion.of(context, AppMotion.standard),
+                curve: AppMotion.std,
+                alignment: Alignment.bottomCenter,
+                child: view.error == null
+                    ? const SizedBox(width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: ErrorBanner(
+                          message: view.error!,
+                          onDismiss: controller.dismissError,
+                          action: view.retryable
+                              ? (label: l10n.commonRetry, onPressed: () => unawaited(controller.retry()))
+                              : null,
+                        ),
+                      ),
+              ),
+              // Always show the compact permission entry above the composer when idle
+              // (calm on default, highlighted with quick-reset on bypass).
+              SmoothSize(
+                duration: AppMotion.of(context, AppMotion.standard),
+                curve: AppMotion.std,
+                alignment: Alignment.bottomLeft,
+                child: activity == null && !typing && !awaited && hasModeEntry
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: AgentModeCapsule(view: modes),
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+              // The messages waiting for the turn, then the bars as DSH's
+              // deck: the todo list, the goal, tasks, compaction, limits and
+              // the run strip. They fold away while a phone on its side types.
+              DockAside(
+                aside: typing,
+                child: BackdropGroup(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AgentQueuedSlot(view: view),
+                      AgentDocks(
+                        view: view,
+                        strip: ActivityStripRise(
+                          activity: activity,
+                          // As DSH's: the slowest beat while it waits on you, else an even one.
+                          speedLevel: activity == null || activity.waiting || activity.kind == ActivityKind.stopping
+                              ? 0
+                              : 1,
+                          onTap: _openProgress,
+                          // The todo bar shows it, unless it is folded behind the strip.
+                          todoProgress: ref.watch(dockFoldedProvider),
+                          operatingSystem: ref.watch(operatingSystemProvider),
+                        ),
+                        // The mode stays a tap away beside the strip, as DSH's 「完全权限」 does.
+                        accessory: modeBesideStrip ? AgentModeStripChip(view: modes) : null,
+                      ),
+                      _AgentNativeComposerBar(
+                        sessionId: extSessionId,
+                        backend: view.backendId,
+                        visible: !view.running && !awaited,
+                      ),
+                    ],
                   ),
                 ),
-                keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                footer: composerOpens ? const AgentComposerModelPill() : null,
-                tray: ComposerTrayStack.maybe(
-                  quote: switch (quote) {
-                    final quote? => QuoteChip(
-                      quote: quote,
-                      onRemove: () {
-                        _dismissSendToolbar();
-                        ref.read(composerQuoteProvider.notifier).clear(_draftKey);
-                      },
+              ),
+              ExpandableToolbar(
+                expanded: toolbarOpen,
+                expandUpward: true,
+                gap: 8,
+                tapGroupId: _composerGroup,
+                decoratePanel: false,
+                deferEscapeToFocus: _focus,
+                onDismiss: _dismissSendToolbar,
+                panel: SendModeToolbar(onPick: _pickSendToolbarMode, modes: _sendModes(view), onDictate: _dictateMore),
+                bar: ComposerSlot(
+                  builder: (context, keyboardInset, maxLines) => Composer(
+                    key: ValueKey(_draftKey),
+                    fullscreen: _fullscreenDraft,
+                    onFullscreenChanged: _setDraftEditor,
+                    controller: _input,
+                    focusNode: _focus,
+                    groupId: _composerGroup,
+                    hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
+                    // The send sound plays from _send, once the message has gone.
+                    sendSound: false,
+                    connected: connected,
+                    running: view.running,
+                    stopping: view.stopping,
+                    busy: view.opening || view.pending != null,
+                    // The tool row and the strip already say an approval waits:
+                    // the hint stays the plain one.
+                    waiting: approval != null || question != null,
+                    modeLabel: question == null
+                        ? null
+                        : answerInComposer
+                        ? l10n.chatAnswerMode
+                        : view.queuesWhileRunning
+                        ? l10n.chatMessageMode
+                        : null,
+                    waitHint: approval != null
+                        ? null
+                        : answerInComposer
+                        ? l10n.chatAnswerHint
+                        : question != null
+                        ? l10n.commonWaitingAnswer
+                        : null,
+                    runningHint: switch (_busyMode(view)) {
+                      SendMode.steer => null,
+                      SendMode.interrupt => l10n.agentRunningHintInterrupt,
+                      _ when view.queuesWhileRunning => l10n.agentRunningHintQueue,
+                      _ => isDesktop ? l10n.desktopAgentRunningHintBusy : l10n.agentRunningHintBusy,
+                    },
+                    placeholder: l10n.agentBackendPlaceholder(label),
+                    maxLines: maxLines,
+                    onSend: () => unawaited(_send()),
+                    onSendOptions: _sendOptions,
+                    onStop: () => unawaited(controller.stop()),
+                    voice: _voice,
+                    onKeyEvent: _composerKey,
+                    onContentInserted: connected ? _pasteContent : null,
+                    onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
+                    hasDesktopClipboardAttachment: isDesktop && connected
+                        ? () => ref.read(desktopClipboardProvider).hasAttachment()
+                        : null,
+                    hasAttachments: _drafts.isNotEmpty,
+                    leading: TextFieldTapRegion(
+                      groupId: _composerGroup,
+                      child: AttachButton(
+                        onPressed: connected ? _attach : null,
+                        onExpand: view.opening ? null : () => _setDraftEditor(true),
+                        contextFraction: fraction,
+                      ),
                     ),
-                    null => null,
-                  },
-                  attachments: _drafts.isEmpty ? null : ComposerTray(items: _drafts, onRemove: _removeDraft),
+                    keyboardInset: keyboardInset,
+                    footer: composerOpens ? const AgentComposerModelPill() : null,
+                    tray: ComposerTrayStack.maybe(
+                      quote: switch (quote) {
+                        final quote? => QuoteChip(
+                          quote: quote,
+                          onRemove: () {
+                            _dismissSendToolbar();
+                            ref.read(composerQuoteProvider.notifier).clear(_draftKey);
+                          },
+                        ),
+                        null => null,
+                      },
+                      attachments: _drafts.isEmpty ? null : ComposerTray(items: _drafts, onRemove: _removeDraft),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -102,10 +102,13 @@ extension _PengbaoDrawer on _PengbaoWorkspaceState {
   ({String name, StatusTone tone, String label, bool remote}) get _hostInfo {
     final desk = _computer;
     if (_remote && desk?.device != null) {
-      return (name: desk!.device!.name, tone: StatusTone.ok, label: '已连接', remote: true);
+      if (desk!.offline) {
+        return (name: desk.device!.name, tone: StatusTone.idle, label: '离线', remote: true);
+      }
+      return (name: desk.device!.name, tone: StatusTone.ok, label: '已连接', remote: true);
     }
-    if (desk?.pending == true) {
-      return (name: desk!.device!.name, tone: StatusTone.busy, label: '等待确认', remote: true);
+    if (desk?.pending == true && desk?.device != null) {
+      return (name: desk!.device!.name, tone: StatusTone.busy, label: '连接中', remote: true);
     }
     return (
       name: appL10n.commonThisPhone,
@@ -141,7 +144,10 @@ extension _PengbaoDrawer on _PengbaoWorkspaceState {
   );
 
   Future<void> _reload() async {
-    if (_remote) return _computer!.refresh();
+    if (_remote) {
+      if (_computer!.offline) return _computer!.discover();
+      return _computer!.refresh();
+    }
     if (!_ready) return _run(_connect);
     await _refresh();
     if (mounted && !_botMode) _reloadHistory();

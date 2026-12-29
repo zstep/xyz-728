@@ -32,7 +32,7 @@ class _Desk {
   final methods = <String>[];
   final opened = <String>[];
   final prompts = <CloudJson>[];
-  List<DesktopDevice> online = [(id: _uuid, name: 'Studio')];
+  List<DesktopDevice> known = [const DesktopDevice(id: _uuid, name: 'Studio')];
   bool approve = true;
   bool offline = false;
   HttpServer? _server;
@@ -135,7 +135,7 @@ class _Desk {
         }
       }
     } finally {
-      _socket = null;
+      if (identical(_socket, socket)) _socket = null;
     }
   }
 
@@ -186,6 +186,12 @@ class _Desk {
     }
   }
 
+  Future<void> drop() async {
+    final socket = _socket;
+    _socket = null;
+    await socket?.close(4404, 'offline');
+  }
+
   Future<void> close() async {
     _socket?.close();
     await _server?.close(force: true);
@@ -228,7 +234,7 @@ void main() {
           case '/api/v1/desktop/devices':
             return _json({
               'devices': [
-                for (final device in desk.online) {'id': device.id, 'name': device.name},
+                for (final device in desk.known) {'id': device.id, 'name': device.name, 'online': device.online},
               ],
             });
           case '/api/config':
@@ -258,6 +264,9 @@ void main() {
         case 'write':
           vault[key] = call.arguments['value'] as String;
           return null;
+        case 'delete':
+          vault.remove(key);
+          return null;
         default:
           fail('Unexpected method');
       }
@@ -273,7 +282,7 @@ void main() {
 
   test('the relay forwards only phone calls and pairs with one desktop', () async {
     await connect('android');
-    final relay = PengbaoRelay((id: _uuid, name: 'Studio'));
+    final relay = PengbaoRelay(const DesktopDevice(id: _uuid, name: 'Studio'));
     await cloud.connect(relay);
     expect(relay.connected, isTrue);
     expect(desk.hellos.single, {'type': 'hello', 'role': 'mobile', 'device_id': _uuid, 'token': 'access'});
@@ -299,13 +308,13 @@ void main() {
 
   test('desktop rejection, offline desktop and invalid frames end the link', () async {
     await connect('ios');
-    final rejected = PengbaoRelay((id: _uuid, name: 'Studio'));
+    final rejected = PengbaoRelay(const DesktopDevice(id: _uuid, name: 'Studio'));
     desk.approve = false;
     await expectLater(cloud.connect(rejected), throwsA(isA<DshCarrierLostException>()));
     expect(await rejected.disconnected, '电脑拒绝了连接');
 
     desk.offline = true;
-    final offline = PengbaoRelay((id: _uuid, name: 'Studio'));
+    final offline = PengbaoRelay(const DesktopDevice(id: _uuid, name: 'Studio'));
     await expectLater(cloud.connect(offline), throwsA(isA<DshCarrierLostException>()));
     expect(await offline.disconnected, '电脑已离线');
   });
@@ -324,7 +333,7 @@ void main() {
         isTrue,
         reason: '${computer.notice} ${desk.hellos} ${desk.methods} ${desk.opened} ${desk.sockets}',
       );
-      expect(computer.device, (id: _uuid, name: 'Studio'));
+      expect(computer.device, const DesktopDevice(id: _uuid, name: 'Studio'));
       expect(computer.sessions.single.title, 'Phone task');
 
       var accepted = false;
@@ -351,8 +360,8 @@ void main() {
       expect(computer.messages, isEmpty);
       await _until(() => desk.sockets == 0);
 
-      final second = (id: '0f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f', name: 'Laptop');
-      desk.online = [second, (id: _uuid, name: 'Studio')];
+      const second = DesktopDevice(id: '0f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f', name: 'Laptop');
+      desk.known = [second, const DesktopDevice(id: _uuid, name: 'Studio')];
       desk.approve = true;
       // A later launch stays on this phone until the user picks a computer again.
       final again = PengbaoComputer(cloud);
@@ -372,7 +381,10 @@ void main() {
 
   test('an ambiguous account chooses a computer only after the user picks one', () async {
     await connect('ohos');
-    desk.online = [(id: _uuid, name: 'Studio'), (id: '0f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f', name: 'Laptop')];
+    desk.known = [
+      const DesktopDevice(id: _uuid, name: 'Studio'),
+      const DesktopDevice(id: '0f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f', name: 'Laptop'),
+    ];
     final computer = PengbaoComputer(cloud);
     await computer.discover(auto: true);
     expect(computer.ready, isFalse);
@@ -384,12 +396,79 @@ void main() {
 
   test('without a computer online the phone talks to Pengbao itself', () async {
     await connect('ios');
-    desk.online = [];
+    desk.known = [];
     final computer = PengbaoComputer(cloud);
     await computer.discover(auto: true);
     expect(computer.local, isTrue);
     expect(desk.hellos, isEmpty);
     computer.dispose();
+  });
+
+  test('discovery keeps known devices offline and honors explicit online flags', () async {
+    await connect('ios');
+    const studio = DesktopDevice(id: _uuid, name: 'Studio');
+    const laptop = DesktopDevice(id: '0f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f', name: 'Laptop');
+    final computer = PengbaoComputer(cloud);
+    desk.known = [studio, laptop];
+    await computer.discover();
+    expect(computer.devices.map((device) => device.name), ['Studio', 'Laptop']);
+    expect(computer.devices.every((device) => device.online), isTrue);
+
+    desk.known = [studio];
+    await computer.discover();
+    expect(computer.devices.firstWhere((device) => device.id == laptop.id).online, isFalse);
+    expect(computer.devices.firstWhere((device) => device.id == studio.id).online, isTrue);
+
+    desk.known = [studio, laptop.copyWith(online: false)];
+    await computer.discover();
+    expect(computer.devices.firstWhere((device) => device.id == laptop.id).online, isFalse);
+    computer.dispose();
+  });
+
+  test('offline devices keep cached history read-only and reconnect when they return', () async {
+    await connect('android');
+    const studio = DesktopDevice(id: _uuid, name: 'Studio');
+    desk.known = [studio];
+    final computer = PengbaoComputer(cloud);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    expect(computer.sessions.single.title, 'Phone task');
+    await computer.send('hi', () {});
+    await _until(() => !computer.running && computer.messages.length == 2);
+
+    await desk.drop();
+    await _until(() => computer.offline);
+    expect(computer.ready, isFalse);
+    expect(computer.sessions.single.title, 'Phone task');
+    expect(computer.messages, hasLength(2));
+    expect(computer.device?.online, isFalse);
+    var accepted = false;
+    await computer.send('offline', () => accepted = true);
+    expect(accepted, isFalse);
+    expect(desk.prompts, hasLength(1));
+
+    desk.known = [studio.copyWith(online: false)];
+    final offline = PengbaoComputer(cloud);
+    await offline.discover();
+    expect(offline.devices.single.online, isFalse);
+    await offline.openOffline(offline.devices.single);
+    expect(offline.offline, isTrue);
+    expect(offline.sessions.single.title, 'Phone task');
+    offline.open(_session);
+    await _until(() => offline.messages.length == 2);
+    expect(offline.messages, computer.messages);
+    var rejected = false;
+    await offline.send('again', () => rejected = true);
+    expect(rejected, isFalse);
+    expect(desk.prompts, hasLength(1));
+
+    desk.known = [studio];
+    await offline.discover();
+    await _until(() => offline.ready && offline.active == _session && offline.messages.length == 2);
+    expect(offline.offline, isFalse);
+    expect(offline.device?.online, isTrue);
+    computer.dispose();
+    offline.dispose();
   });
 
   test('voice uses the web configuration and reports what the site has not set up', () async {

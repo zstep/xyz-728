@@ -8,6 +8,7 @@ import 'package:archive/archive.dart' show TarDecoder;
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/dart.dart' show DartSha256;
+import 'package:dsh_client/dsh_client.dart' show SessionSummary;
 import 'package:flutter/services.dart' show MethodChannel, MissingPluginException, PlatformException;
 import 'package:http/http.dart' as http;
 import 'package:mime/mime.dart';
@@ -143,14 +144,15 @@ class PengbaoService {
     _client.close();
   }
 
-  Future<void> _clear() {
+  Future<void> _clear() async {
     disconnect();
     _session++;
     _rotating = null;
     final had = _access != null || _refresh != null;
     _refresh = _access = _challenge = _rotationId = null;
     if (had) onSessionLost?.call();
-    return _storage.delete(key: _refreshKey);
+    await clearDeviceCache();
+    await _storage.delete(key: _refreshKey);
   }
 
   Future<void> signOut() async {
@@ -351,7 +353,10 @@ class PengbaoService {
       await _clear();
       throw const PengbaoFailure('鹏宝账号尚未获准使用', statusCode: 403);
     }
-    return PengbaoCloud._(this, session, _id(account['id']));
+    final cloud = PengbaoCloud._(this, session, _id(account['id']));
+    await rememberDeviceAccount(cloud.account);
+    _check(session);
+    return cloud;
   }
 
   static PengbaoFailure _failure(int status, String body) {

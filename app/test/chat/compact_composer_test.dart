@@ -1,6 +1,7 @@
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
+import 'package:dsh_app/ui/chat/chat_chrome.dart';
 import 'package:dsh_app/ui/chat/chat_list.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
@@ -8,6 +9,7 @@ import 'package:dsh_app/ui/chat/fullscreen_draft.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart';
 import 'package:dsh_app/ui/chat/widgets/plus_panel.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
+import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -257,6 +259,32 @@ void main() {
       expect(tester.takeException(), isNull);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
+
+  testWidgets('keyboard animation frames move the composer without rebuilding the page', (tester) async {
+    await _open(tester, size: const Size(390, 844));
+    final chrome = tester.widget<ChatChrome>(find.byType(ChatChrome));
+    final list = tester.widget<ChatList>(find.byType(ChatList));
+    GlassSurface glass() => tester.widget<GlassSurface>(
+      find.ancestor(of: find.byType(TextField), matching: find.byType(GlassSurface)).first,
+    );
+    for (final inset in [80.0, 160.0, 300.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump();
+      expect(identical(tester.widget<ChatChrome>(find.byType(ChatChrome)), chrome), isTrue);
+      expect(identical(tester.widget<ChatList>(find.byType(ChatList)), list), isTrue);
+      expect(tester.getRect(find.byType(Composer)).bottom, lessThanOrEqualTo(844 - inset + 0.5));
+      expect(glass().settled, 0, reason: 'blur sampling pauses while the keyboard moves');
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(glass().settled, isNull);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    expect(identical(tester.widget<ChatChrome>(find.byType(ChatChrome)), chrome), isTrue);
+    await pumpFrames(tester);
+    expect(tester.getRect(find.byType(Composer)).bottom, lessThanOrEqualTo(844 + 0.5));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('window changes do not focus an idle composer', (tester) async {
     final input = await _open(tester, size: const Size(390, 844));

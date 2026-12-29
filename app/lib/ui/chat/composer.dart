@@ -20,6 +20,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../common/expand_reveal.dart';
 import '../common/fluid_bits.dart';
+import '../common/keyboard_inset.dart';
 import '../common/smooth_size.dart';
 import '../fx/voice_glow/voice_beam.dart';
 import '../settings/voice_settings_page.dart';
@@ -195,9 +196,16 @@ class Composer extends StatefulWidget {
   /// and the field's own scrolling). A phone on its side with the keyboard
   /// up, or very large text, would otherwise push the chat to nothing; an
   /// upright phone under a tall keyboard keeps six up to about 1.2× text.
-  static int linesFor(BuildContext pageContext) {
-    final available = MediaQuery.sizeOf(pageContext).height - MediaQuery.viewInsetsOf(pageContext).bottom;
-    final line = MediaQuery.textScalerOf(pageContext).scale(_fontSize) * _lineHeight;
+  static int linesFor(BuildContext pageContext) => linesForAvailable(
+    MediaQuery.sizeOf(pageContext).height,
+    MediaQuery.viewInsetsOf(pageContext).bottom,
+    MediaQuery.textScalerOf(pageContext),
+  );
+
+  /// The same calculation from values already read above the page's Scaffold.
+  static int linesForAvailable(double height, double inset, TextScaler scaler) {
+    final available = height - inset;
+    final line = scaler.scale(_fontSize) * _lineHeight;
     if (line <= 0 || available <= 0) return 2;
     return (available * 0.4 / line).floor().clamp(2, 6);
   }
@@ -212,6 +220,25 @@ class Composer extends StatefulWidget {
   State<Composer> createState() => _ComposerState();
 }
 
+/// Reads the keyboard inset in its own build scope so the chat page above
+/// does not subscribe to [MediaQuery.viewInsets] and rebuild its whole tree on
+/// every frame of the keyboard animation.
+class ComposerSlot extends StatelessWidget {
+  const ComposerSlot({super.key, required this.builder});
+
+  final Widget Function(BuildContext context, double keyboardInset, int maxLines) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = KeyboardInsetScope.maybeOf(context);
+    if (data == null) {
+      final inset = MediaQuery.viewInsetsOf(context).bottom;
+      return builder(context, inset, Composer.linesFor(context));
+    }
+    return builder(context, data.inset, Composer.linesForAvailable(data.size.height, data.inset, data.scaler));
+  }
+}
+
 const double _keySize = 36;
 const double _keyGap = 6;
 
@@ -222,7 +249,7 @@ const double _rowsMinHeight = 150;
 /// The composer's own text, a step under body text.
 const double _fontSize = 15.0;
 
-class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin {
+class _ComposerState extends State<Composer> with TickerProviderStateMixin {
   Duration? _lastEscape;
   bool _pasting = false;
   // Keep the editor and its input connection when the footer changes the layout.
@@ -244,6 +271,15 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     reverseCurve: const Interval(0.0, 0.55, curve: Curves.easeIn),
   );
   String? _lastModeLabel;
+
+  // A moving keyboard moves the composer's glass every frame: sampling the
+  // backdrop behind it again per frame stalls the animation on phones, so the
+  // glass falls back to its opaque fill until the inset stops changing.
+  late final AnimationController _keyboardSettle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 140),
+  );
+  bool _keyboardMoving = false;
 
   /// The keyboard went down with the field still focused.
   bool _keyboardDown = false;
@@ -354,6 +390,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   void _keyboardMoved(double before) {
     final inset = widget.keyboardInset;
     if (inset == before || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _keyboardMoving = true;
+    _keyboardSettle.forward(from: 0);
     if (inset > before) {
       _keyboardDown = false;
       if (inset > _keyboardPeak) _keyboardPeak = inset;
@@ -455,6 +493,11 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     widget.controller.addListener(_draftChanged);
     widget.voice?.onMessage = _voiceMessage;
     widget.focusNode?.addListener(_focusChanged);
+    _keyboardSettle.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && _keyboardMoving) {
+        setState(() => _keyboardMoving = false);
+      }
+    });
   }
 
   @override
@@ -509,6 +552,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     _footerFade.dispose();
     _open.dispose();
     _openController.dispose();
+    _keyboardSettle.dispose();
     if (widget.voice?.onMessage == _voiceMessage) {
       widget.voice?.onMessage = null;
     }
@@ -564,6 +608,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     // stage this is a plain pass-through).
     return _ComposerGlass(
       open: _open,
+      keyboardMoving: _keyboardMoving,
       child: ListenableBuilder(
         // The editor listens to text, selection and composing changes itself.
         // Its surrounding controls only need the draft's empty/nonempty edge.
@@ -860,9 +905,10 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 /// The composer's glass. With [open], its corners tighten as the composer opens, from
 /// the capsule into a rounded rectangle.
 class _ComposerGlass extends StatelessWidget {
-  const _ComposerGlass({required this.open, required this.child});
+  const _ComposerGlass({required this.open, required this.keyboardMoving, required this.child});
 
   final Animation<double> open;
+  final bool keyboardMoving;
   final Widget child;
 
   static const _opened = BorderRadius.all(Radius.circular(AppShape.lg));
@@ -909,6 +955,7 @@ class _ComposerGlass extends StatelessWidget {
         tier: GlassTier.chrome,
         style: overrideStyle,
         borderRadius: BorderRadius.lerp(closedRadius, openedRadius, open.value),
+        settled: keyboardMoving ? 0 : null,
         child: child,
       ),
       child: child,

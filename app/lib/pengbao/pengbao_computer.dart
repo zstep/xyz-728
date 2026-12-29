@@ -13,6 +13,7 @@ class PengbaoComputer extends ChangeNotifier {
   PengbaoRelay? _relay;
   DshClient? _client;
   StreamSubscription<DshEvent>? _events;
+  DesktopDevice? _viewing;
   List<SessionSummary> sessions = [];
   String? active;
   final messages = <CloudJson>[];
@@ -23,59 +24,174 @@ class PengbaoComputer extends ChangeNotifier {
   bool running = false;
   bool loading = false;
   bool _disposed = false;
-  bool get ready => _client != null && _relay?.connected == true;
-  DesktopDevice? get device => _relay?.device;
-  bool get pending => device != null && !ready;
+  bool _connecting = false;
+  bool _offline = false;
+  bool _reconnect = false;
+  Timer? _watch;
+  bool _discovering = false;
 
   int _selection = 0;
 
-  Future<void> discover({bool auto = false}) async {
-    final selection = _selection;
-    final found = await cloud.devices();
-    if (_disposed || selection != _selection) return;
-    devices = found.online;
-    notice = devices.isEmpty ? '没有在线电脑' : '选择要连接的电脑';
-    if (auto) {
-      local = found.local || found.preferred == null;
-      if (!local) unawaited(connect(found.preferred!));
-    }
-    notifyListeners();
+  bool get ready => _client != null && _relay?.connected == true;
+  DesktopDevice? get device {
+    if (local) return null;
+    final viewing = _viewing;
+    if (viewing == null) return _relay?.device;
+    return devices.where((d) => d.id == viewing.id).firstOrNull ?? viewing;
   }
 
-  void _reset() {
+  bool get remote => device != null && (ready || offline);
+  bool get offline => _offline && _viewing != null;
+  bool get pending => _connecting && _viewing != null && !ready;
+
+  Future<void> discover({bool auto = false}) async {
+    if (_discovering) return;
+    _discovering = true;
+    if (auto) {
+      _watch ??= Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!_disposed && !_discovering) unawaited(_refreshQuietly());
+      });
+    }
+    final selection = _selection;
+    try {
+      final found = await cloud.devices();
+      if (_disposed || selection != _selection) return;
+      devices = found.devices;
+      if (ready && _viewing != null) {
+        final id = _viewing!.id;
+        devices = [
+          for (final device in devices)
+            if (device.id == id && !device.online) device.copyWith(online: true) else device,
+        ];
+      }
+      notice = devices.isEmpty ? '暂无同账号电脑' : '选择要连接的电脑';
+      if (auto) {
+        if (_viewing != null && !ready && _offline) {
+          _resumeOffline();
+        } else {
+          local = found.local || found.preferred == null;
+          if (!local) unawaited(connect(found.preferred!));
+        }
+      } else if (_reconnect && !local && _offline) {
+        _resumeOffline();
+      }
+      notifyListeners();
+    } finally {
+      _discovering = false;
+    }
+  }
+
+  Future<void> _refreshQuietly() async {
+    try {
+      await discover();
+    } catch (_) {
+      // Keep the last known device list; opening the picker retries discovery.
+    }
+  }
+
+  void _resumeOffline() {
+    final id = _viewing?.id;
+    if (id == null) return;
+    final online = devices.where((d) => d.id == id && d.online).firstOrNull;
+    if (online != null) unawaited(connect(online, resume: active));
+  }
+
+  void _detach({required bool clearView}) {
+    final keepCache = ready || offline;
     _selection++;
     final relay = _relay;
     _relay = null;
     unawaited(_events?.cancel());
     _events = null;
     unawaited(_client?.close());
-    unawaited(relay?.close());
     _client = null;
+    unawaited(relay?.close());
+    _connecting = false;
+    loading = false;
+    if (!clearView) return;
+    if (keepCache) unawaited(_cacheActive());
+    _viewing = null;
+    _offline = false;
+    _reconnect = false;
     sessions = [];
+    active = null;
     messages.clear();
     partial = '';
-    problem = active = null;
-    running = loading = false;
+    problem = null;
+    running = false;
   }
 
   Future<void> switchToLocal() async {
-    _reset();
+    _detach(clearView: true);
     local = true;
+    notice = null;
     notifyListeners();
     await cloud.rememberDevice(null);
   }
 
-  Future<void> connect(DesktopDevice target) async {
-    _reset();
+  Future<void> select(DesktopDevice target) => target.online ? connect(target) : openOffline(target);
+
+  Future<void> openOffline(DesktopDevice target) async {
+    _detach(clearView: true);
     local = false;
+    _viewing = target;
+    _offline = true;
+    _reconnect = true;
+    _connecting = false;
+    notice = '${target.name} 已离线';
+    notifyListeners();
+    await _loadCachedSessions(target.id);
+  }
+
+  Future<void> _loadCachedSessions(String deviceId) async {
+    try {
+      final rows = await cloud.cachedSessions(deviceId);
+      if (_disposed || ready || _viewing?.id != deviceId) return;
+      sessions = rows;
+      notifyListeners();
+    } on PengbaoFailure {
+      // The account changed while the cache was read.
+    }
+  }
+
+  Future<void> _loadCachedMessages(String deviceId, String sessionId) async {
+    try {
+      final rows = await cloud.cachedMessages(deviceId, sessionId);
+      if (_disposed || ready || active != sessionId || _viewing?.id != deviceId) return;
+      messages
+        ..clear()
+        ..addAll(rows);
+      notifyListeners();
+    } on PengbaoFailure {
+      // The account changed while the cache was read.
+    }
+  }
+
+  Future<void> _cacheActive() async {
+    final id = active;
+    final target = _viewing;
+    if (id == null || target == null) return;
+    final snapshot = [for (final message in messages) Map<String, dynamic>.from(message)];
+    try {
+      await cloud.cacheMessages(target.id, id, snapshot);
+    } on PengbaoFailure {
+      // The account changed mid-write; the stale cache is dropped.
+    }
+  }
+
+  Future<void> connect(DesktopDevice target, {String? resume}) async {
+    _detach(clearView: true);
+    local = false;
+    _viewing = target;
+    _offline = false;
+    _reconnect = false;
+    _connecting = true;
     final relay = _relay = PengbaoRelay(target);
     notifyListeners();
     unawaited(
       relay.disconnected.then((reason) {
         if (_relay != relay) return;
-        _reset();
-        notice = reason;
-        notifyListeners();
+        unawaited(_markOffline(relay, reason, wasReady: _client != null));
       }),
     );
     try {
@@ -87,13 +203,37 @@ class PengbaoComputer extends ChangeNotifier {
         return;
       }
       _client = client;
+      _connecting = false;
       await refresh();
+      if (resume != null && ready && sessions.any((s) => s.sessionId == resume)) open(resume);
     } catch (_) {
       if (_relay != relay) return;
-      _reset();
-      notice = '连接失败，请检查桌面授权后重试';
-      notifyListeners();
+      await _markOffline(relay, '连接失败，请检查桌面授权后重试', wasReady: false);
     }
+  }
+
+  Future<void> _markOffline(PengbaoRelay relay, String reason, {required bool wasReady}) async {
+    if (_relay != relay) return;
+    final target = _viewing ?? relay.device;
+    if (partial.isNotEmpty) {
+      messages.add({'role': 'assistant', 'content': partial});
+      partial = '';
+    }
+    running = false;
+    _detach(clearView: false);
+    _viewing = target;
+    _offline = true;
+    _connecting = false;
+    _reconnect = wasReady;
+    notice = reason;
+    problem = null;
+    devices = [
+      for (final device in devices)
+        if (device.id == relay.device.id && device.online) device.copyWith(online: false) else device,
+    ];
+    await _cacheActive();
+    if (_disposed) return;
+    notifyListeners();
   }
 
   Future<void> _request(Future<void> Function(DshClient client) action) async {
@@ -115,21 +255,40 @@ class PengbaoComputer extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh() => _request((client) async {
-    final rows = await client.listSessions();
-    if (_client != client) return;
-    sessions = rows;
-    if (active != null) open(active);
-  });
+  Future<void> refresh() async {
+    if (!ready) {
+      final target = _viewing;
+      if (offline && target != null) await _loadCachedSessions(target.id);
+      return;
+    }
+    await _request((client) async {
+      final rows = await client.listSessions();
+      if (_client != client) return;
+      sessions = rows;
+      final target = _viewing;
+      if (target != null) {
+        try {
+          await cloud.cacheSessions(target.id, rows);
+        } on PengbaoFailure {
+          return;
+        }
+        if (_client != client) return;
+      }
+      if (active != null) open(active);
+    });
+  }
 
   void open(String? id) {
+    if (ready && active != null) unawaited(_cacheActive());
     unawaited(_events?.cancel());
+    _events = null;
     active = id;
     messages.clear();
     partial = '';
     problem = null;
-    running = id != null && sessions.any((s) => s.sessionId == id && s.running);
-    if (id != null) {
+    running = false;
+    if (ready && id != null) {
+      running = sessions.any((s) => s.sessionId == id && s.running);
       _events = _client!
           .watch(id)
           .listen(
@@ -140,6 +299,8 @@ class PengbaoComputer extends ChangeNotifier {
               notifyListeners();
             },
           );
+    } else if (offline && id != null && _viewing != null) {
+      unawaited(_loadCachedMessages(_viewing!.id, id));
     }
     notifyListeners();
   }
@@ -173,6 +334,12 @@ class PengbaoComputer extends ChangeNotifier {
     } else {
       _apply(event);
     }
+    if (event is SessionSnapshotEvent ||
+        event is UserMessageEvent ||
+        event is AssistantMessageEvent ||
+        event is TurnEndedEvent) {
+      unawaited(_cacheActive());
+    }
     notifyListeners();
   }
 
@@ -199,7 +366,9 @@ class PengbaoComputer extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _reset();
+    _watch?.cancel();
+    _watch = null;
+    _detach(clearView: true);
     super.dispose();
   }
 }

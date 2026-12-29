@@ -95,7 +95,7 @@ class ChatChrome extends StatelessWidget {
   /// header and the dock step aside until the keyboard goes, so the latest
   /// messages stay in sight above the composer.
   static bool typingOf(BuildContext context) =>
-      MediaQuery.viewInsetsOf(context).bottom > 0 && MediaQuery.sizeOf(context).height < WindowClass.compactHeight;
+      MediaQuery.sizeOf(context).height < WindowClass.compactHeight && MediaQuery.viewInsetsOf(context).bottom > 0;
 
   /// Where the list's content starts: below the header, or only below the
   /// status bar while the header is aside ([typing]). On desktop [ChatLayout]
