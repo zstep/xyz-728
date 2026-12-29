@@ -52,7 +52,6 @@
   "searchKwUpdateAuto": "자동 업데이트,업데이트 확인,auto update",
   "searchKwHelp": "도움말,가이드,AI에게 묻기,사용법,설명서,help",
   "searchKwCommunity": "커뮤니티,그룹,포럼,피드백,community",
-  "searchKwStar": "GitHub,별표,스타,응원,star",
   "searchKwLicenses": "라이선스,오픈소스,License,licenses",
   "searchKwDarkMode": "다크,라이트,어두운 모드,야간,다크 모드,시스템 설정,화면 스타일,dark mode",
   "searchKwAccent": "색상,테마 색,강조 색,배경화면,색상 추출,accent",

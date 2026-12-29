@@ -85,5 +85,7 @@
   "voiceCloudSection": "Cloud recognition service",
   "voiceCloudFooter": "Recordings are sent to this service. The key stays on this phone.",
   "voiceCloudBaseHelper": "Up to /v1; the app calls …/audio/transcriptions",
-  "voiceCloudModelHelper": "For example whisper-1 or FunAudioLLM/SenseVoiceSmall"
+  "voiceCloudModelHelper": "For example whisper-1 or FunAudioLLM/SenseVoiceSmall",
+  "voiceCloudAddress": "Address",
+  "voiceCloudModel": "Model"
 }

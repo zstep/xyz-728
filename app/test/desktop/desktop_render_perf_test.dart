@@ -13,12 +13,9 @@ import 'package:dsh_app/desktop/ui/desktop_frame.dart';
 import 'package:dsh_app/desktop/ui/desktop_layout_state.dart';
 import 'package:dsh_app/desktop/ui/desktop_sidebar.dart';
 import 'package:dsh_app/l10n/l10n.dart';
-import 'package:dsh_app/pets/pet_sheets.dart';
-import 'package:dsh_app/pets/pet_state.dart';
 import 'package:dsh_app/ui/chat/chat_chrome.dart';
 import 'package:dsh_app/ui/common/progressive_blur.dart';
 import 'package:dsh_app/ui/common/status_dot.dart';
-import 'package:dsh_app/ui/pets/pet_sprite.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
@@ -29,7 +26,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/support/harness.dart';
-import '../pets/support.dart';
 import '../shell/adaptive/support.dart';
 import 'support.dart';
 
@@ -43,7 +39,6 @@ void main() {
 
   tearDown(() {
     thawClocks();
-    PetSheets.instance.clear();
   });
 
   group('ProgressiveBlur desktop Skia soft veil', () {
@@ -291,35 +286,5 @@ void main() {
     });
   });
 
-  group('PetSprite minFrameMs striding', () {
-    testWidgets('PetSprite minFrameMs strides high-rate loops while preserving real-time cycle speed', (tester) async {
-      final idle = deepy.animFor(PetStateName.idle);
-      expect(idle.frames.first.ms, 50);
-      await warmSheets(tester, deepy, [idle]);
 
-      await tester.pumpWidget(
-        MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: PetSprite(pack: deepy, anim: idle, scale: 1, minFrameMs: 120),
-            ),
-          ),
-        ),
-      );
-      final state = tester.state<PetSpriteState>(find.byType(PetSprite));
-      expect(state.frame, 0);
-
-      // 100ms is below the 150ms strided step (3 × 50ms), so frame stays 0.
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(state.frame, 0);
-
-      // At 150ms total, advances directly to frame 3 (exact same wall-clock pace as 3 × 50ms).
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(state.frame, 3);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-  });
 }

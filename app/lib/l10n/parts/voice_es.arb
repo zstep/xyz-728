@@ -78,5 +78,7 @@
   "voiceCloudSection": "Servicio de reconocimiento en la nube",
   "voiceCloudFooter": "Las grabaciones se envían a este servicio. La clave se guarda solo en este teléfono.",
   "voiceCloudBaseHelper": "Hasta /v1; la app solicitará …/audio/transcriptions",
-  "voiceCloudModelHelper": "Por ejemplo: whisper-1 o FunAudioLLM/SenseVoiceSmall"
+  "voiceCloudModelHelper": "Por ejemplo: whisper-1 o FunAudioLLM/SenseVoiceSmall",
+  "voiceCloudAddress": "Dirección",
+  "voiceCloudModel": "Modelo"
 }

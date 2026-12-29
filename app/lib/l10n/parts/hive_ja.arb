@@ -232,5 +232,8 @@
   "roomMemberSave": "設定を保存",
   "roomMemberRemoveFromDraft": "リストから削除",
   "hiveNewRoomAddAnother": "{name} をもう 1 つ追加",
-  "hiveRoomSeatLimitReached": "1 ルーム最大 {count} メンバー"
+  "hiveRoomSeatLimitReached": "1 ルーム最大 {count} メンバー",
+  "hiveTalkStyle": "チャットの見た目",
+  "hiveTalkBubbles": "吹き出し",
+  "hiveTalkPage": "フラット"
 }

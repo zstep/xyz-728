@@ -15,6 +15,7 @@ import 'package:mime/mime.dart';
 import 'package:uuid/uuid.dart';
 
 import '../secrets/secure_storage.dart';
+import 'pengbao_chat_cache.dart';
 import 'pengbao_relay.dart';
 
 part 'pengbao_audio.dart';
@@ -151,6 +152,7 @@ class PengbaoService {
     final had = _access != null || _refresh != null;
     _refresh = _access = _challenge = _rotationId = null;
     if (had) onSessionLost?.call();
+    PengbaoChatCache.instance?.clearAll();
     await clearDeviceCache();
     await _storage.delete(key: _refreshKey);
   }

@@ -28,14 +28,11 @@ import '../../state/session_attention_state.dart';
 import '../../state/session_deletion_state.dart';
 import '../../state/session_list_refresh.dart';
 import '../../state/sessions_state.dart';
-import '../../state/slim_mode_state.dart';
 import '../../state/read_list_cache.dart';
 import '../../state/read_list_identity.dart';
 import '../../state/workspaces_state.dart';
 import '../bots/bots_page.dart' show BotsPage, UnreadBadge;
 import '../chat/media/media_format.dart' show chatTitleShown;
-import '../companion/companion_drawer_row.dart';
-import '../companion/companion_page.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
 import '../common/pressable.dart';
@@ -46,8 +43,6 @@ import '../common/status_dot.dart';
 import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../onboarding/local_install.dart';
-import '../modes/mode_switch.dart';
-import '../pengbao/pengbao_page.dart';
 import '../plugins/native/native_drawer_seams.dart' show NativeDrawerShortcuts;
 import '../plugins/native/native_taps.dart' show nativeControlKey, nativeWorkOfProvider, runNativeAction;
 import '../remote/host_status.dart';
@@ -130,14 +125,7 @@ class SessionsDrawer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final pengbao = PengbaoPane.of(context);
-    final cloud = pengbao?.active == true;
     void newChat() {
-      if (cloud) {
-        pengbao!.newChat();
-        onClose();
-        return;
-      }
       if (ref.read(activeAgentBackendProvider) != null) {
         unawaited(ref.read(agentChatProvider.notifier).newChat());
       } else {
@@ -177,10 +165,6 @@ class SessionsDrawer extends ConsumerWidget {
     // read-only list it is keeping on screen meanwhile.
     final switcher =
         ref.watch(workspacesProvider.select((s) => s.ready)) || ref.watch(drawerScopeProvider)?.readOnly == true;
-    // 精简模式: her row goes with her room, and 模式 with the last mode besides 工作
-    // (网页界面 is still in 设置 › 界面).
-    final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
-    final modes = ref.watch(slimModeProvider.select((s) => s.modes.length > 1));
     final top = <Widget>[
       AnimatedSwitcher(
         duration: quick,
@@ -203,13 +187,9 @@ class SessionsDrawer extends ConsumerWidget {
                           child: FittedBox(fit: BoxFit.scaleDown, child: DrawerTopLine()),
                         ),
                       ),
-                      // 模式 (网页界面 is in it), quietly: the one solid element stays 新对话.
-                      if (modes) ...[const ModeKey(), const SizedBox(width: 8)],
-                      // When even the lockup's room is not enough, 新对话
-                      // keeps its glyph and lets its words go.
                       NewChatButton(
                         onTap: newChat,
-                        compact: NewChatButton.widthOf(context) > box.maxWidth - (modes ? 36 + 8 : 0),
+                        compact: NewChatButton.widthOf(context) > box.maxWidth,
                       ),
                     ],
                   ),
@@ -231,32 +211,19 @@ class SessionsDrawer extends ConsumerWidget {
           onClose();
         },
       ),
-      if (pengbao == null) AccountNoticeCard(padding: const EdgeInsets.fromLTRB(10, 0, 10, 8), onLeave: onClose),
-      if (cloud)
-        pengbao!.search()
-      else
-        SessionSearchBar(
-          onClose: onClose,
-          trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
-        ),
-      if (pengbao != null) pengbao.controls(onClose),
+      AccountNoticeCard(padding: const EdgeInsets.fromLTRB(10, 0, 10, 8), onLeave: onClose),
+      SessionSearchBar(
+        onClose: onClose,
+        trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
+      ),
       // Whose conversations the list below is.
-      if (!cloud) AgentEngineBar(onLeave: onClose),
-      // 伙伴小屋 has a fixed place here, whatever list or host is showing.
-      if (companion)
-        CompanionDrawerRow(
-          onTap: () {
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true)));
-            // Close once the page covers us, so "back" lands on the chat.
-            Future<void>.delayed(AppMotion.slow, onClose);
-          },
-        ),
+      AgentEngineBar(onLeave: onClose),
       if (!selecting) NativeDrawerShortcuts(onClose: onClose),
       // The workspace switcher (once the host's workspace list has
       // arrived) and the list's options, then the status filters. With no
       // switcher the options sit beside the search bar instead of alone on an
       // empty row.
-      if (!cloud && switcher)
+      if (switcher)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -268,7 +235,7 @@ class SessionsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      if (!cloud && ref.watch(activeAgentBackendProvider) == null)
+      if (ref.watch(activeAgentBackendProvider) == null)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -277,7 +244,7 @@ class SessionsDrawer extends ConsumerWidget {
         ),
     ];
     final list = ScrollEdgeFade(
-      child: cloud ? pengbao!.history(onClose) : DrawerSessionList(onClose: onClose, now: now),
+      child: DrawerSessionList(onClose: onClose, now: now),
     );
 
     const radius = BorderRadius.only(topRight: Radius.circular(AppShape.xl), bottomRight: Radius.circular(AppShape.xl));
@@ -1164,23 +1131,16 @@ class IdentityBar extends ConsumerWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final pengbao = PengbaoPane.of(context);
-    final cloud = pengbao?.active == true;
-    final cloudHost = cloud ? pengbao!.hostInfo : null;
     final host = ref.watch(activeHostProvider);
     final name =
-        cloudHost?.name ??
         ref.watch(hostNameProvider(host)) ??
         (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
-    final view = cloudHost == null ? watchHostStatus(ref, host, showRelayPath: true) : null;
-    final statusLabel = cloudHost?.label ?? view!.label;
-    final tone = cloudHost?.tone ?? view!.tone;
-    final remote = cloudHost?.remote ?? !host.isLocal;
-    final tint = cloudHost == null
-        ? hostKindTint(host.kind)
-        : (remote ? hostKindTint(HostKind.computer) : hostKindTint(HostKind.local));
-    final hostIcon = cloudHost == null ? hostKindIcon(host.kind) : (remote ? AppIcons.computer : AppIcons.thisPhone);
-    final openHost = cloud ? pengbao!.openDevices : onHost;
+    final view = watchHostStatus(ref, host, showRelayPath: true);
+    final statusLabel = view.label;
+    final tone = view.tone;
+    final tint = hostKindTint(host.kind);
+    final hostIcon = hostKindIcon(host.kind);
+    final openHost = onHost;
     return Padding(
       // Same 10 / 20 grid as the rows above: the highlight's edge at 10, the
       // avatar on the 20 text line, the last button's edge at 10. The host
@@ -1196,8 +1156,8 @@ class IdentityBar extends ConsumerWidget {
                 const SizedBox(width: 6),
                 IconButton(
                   key: const ValueKey('identity-host-details'),
-                  tooltip: cloud || host.isLocal ? l10n.phoneEngineTitle : l10n.remoteNetworkDetails,
-                  onPressed: cloud || host.isLocal ? onLocalDetails : () => showRemoteNetworkDetails(context, host),
+                  tooltip: host.isLocal ? l10n.phoneEngineTitle : l10n.remoteNetworkDetails,
+                  onPressed: host.isLocal ? onLocalDetails : () => showRemoteNetworkDetails(context, host),
                   padding: const EdgeInsets.all(4),
                   constraints: const BoxConstraints.tightFor(width: keySize, height: keySize),
                   style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),

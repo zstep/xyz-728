@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dsh_app/companion/companion_float.dart' show companionFloatStoreProvider;
-import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/state/workshop_dependencies.dart';
 import 'package:dsh_app/state/workshop_preferences.dart';
 import 'package:dsh_app/state/workshop_publication.dart';
@@ -29,20 +27,6 @@ WorkshopPublicationInput _input() => WorkshopPublicationInput(
   license: 'CC0-1.0',
   source: 'https://source.example/cat',
 );
-
-class _Companion extends CompanionPackStore {
-  _Companion() : super(Directory('unused-source-companion'));
-  bool available = true;
-  @override
-  Future<bool> installed() async => available;
-  @override
-  Future<CompanionCharacter> character() async => const CompanionCharacter(
-    name: 'Private nickname',
-    author: 'Model author',
-    license: 'CC-BY-4.0',
-    source: 'https://source.example/model',
-  );
-}
 
 class _Repository extends WorkshopRepository {
   _Repository()
@@ -79,21 +63,7 @@ class _Repository extends WorkshopRepository {
     return _write(destination, publication);
   }
 
-  @override
-  Future<WorkshopPreparedUpload> prepareCompanion(
-    CompanionPackStore store,
-    File destination,
-    WorkshopPublication publication, {
-    String? name,
-    String? persona,
-    WorkshopPreviewInput? preview,
-  }) async {
-    selected = 'companion';
-    this.name = name;
-    this.persona = persona;
-    this.preview = preview;
-    return _write(destination, publication);
-  }
+
 }
 
 typedef _Loader = Future<WorkshopPublishSources> Function();
@@ -132,7 +102,6 @@ void main() {
       overrides: [
         workshopRepositoryProvider.overrideWith((ref) async => repository),
         workshopDirectoryProvider.overrideWithValue(() async => root),
-        companionFloatStoreProvider.overrideWithValue(() async => _Companion()),
         themeLibraryProvider.overrideWithValue(library),
       ],
     );
@@ -177,36 +146,6 @@ void main() {
       messenger.setMockMethodCallHandler(paths, null);
       container.dispose();
       await root.delete(recursive: true);
-    }
-  });
-
-  test('source loader lists the companion without a private nickname', () async {
-    final container = ProviderContainer(
-      overrides: [companionFloatStoreProvider.overrideWithValue(() async => _Companion())],
-    );
-    try {
-      final sources = await container.read(workshopSourcesLoaderProvider)();
-      expect(sources.values.map((source) => source.kind), ['companion']);
-      expect(sources.values.single.localId, 'companion');
-      expect(sources.values.single.name, isNull);
-      expect(sources.values.single.author, 'Model author');
-      expect(sources.issues, isEmpty);
-    } finally {
-      container.dispose();
-    }
-  });
-
-  test('a missing companion source keeps a stable issue code', () async {
-    final companion = _Companion()..available = false;
-    final container = ProviderContainer(
-      overrides: [companionFloatStoreProvider.overrideWithValue(() async => companion)],
-    );
-    try {
-      final sources = await container.read(workshopSourcesLoaderProvider)();
-      expect(sources.values, isEmpty);
-      expect(sources.issues['companion']?.code, 'workshop_companion_unavailable');
-    } finally {
-      container.dispose();
     }
   });
 
@@ -271,13 +210,13 @@ void main() {
       await stateSignal(entered, pending);
       choice.select(
         () async => WorkshopPublishSources(
-          values: const [WorkshopPublishSource(kind: 'companion', localId: 'companion')],
+          values: const [WorkshopPublishSource(kind: 'theme', localId: 'cat')],
         ),
       );
-      expect((await _ready(container)).values.single.kind, 'companion');
+      expect((await _ready(container)).values.single.kind, 'theme');
       gate.complete(WorkshopPublishSources(values: [_source]));
       await pending;
-      expect(container.read(workshopPublishSourcesProvider).values.single.kind, 'companion');
+      expect(container.read(workshopPublishSourcesProvider).values.single.kind, 'theme');
     } finally {
       if (!gate.isCompleted) gate.complete(WorkshopPublishSources());
       await settled;
@@ -292,7 +231,6 @@ void main() {
       overrides: [
         workshopRepositoryProvider.overrideWith((ref) async => repository),
         workshopDirectoryProvider.overrideWithValue(() async => root),
-        companionFloatStoreProvider.overrideWithValue(() async => _Companion()),
       ],
     );
     try {
@@ -313,60 +251,6 @@ void main() {
     }
   });
 
-  test('companion preparation omits private name and persona arguments', () async {
-    final root = await Directory.systemTemp.createTemp('workshop-companion-prepare-test-');
-    final repository = _Repository();
-    final container = ProviderContainer(
-      overrides: [
-        workshopRepositoryProvider.overrideWith((ref) async => repository),
-        workshopDirectoryProvider.overrideWithValue(() async => root),
-        companionFloatStoreProvider.overrideWithValue(() async => _Companion()),
-      ],
-    );
-    try {
-      final draft = await container.read(workshopPrepareDraftProvider)(
-        const WorkshopPublishSource(kind: 'companion', localId: 'companion', name: 'Private nickname'),
-        _input().publication('companion'),
-      );
-      expect(repository.selected, 'companion');
-      expect(repository.name, isNull);
-      expect(repository.persona, isNull);
-      expect(repository.preview, isNull);
-      await draft.dispose();
-    } finally {
-      container.dispose();
-      await root.delete(recursive: true);
-    }
-  });
-
-  test('explicit companion PNG and mode reach the same preparation call', () async {
-    final root = await Directory.systemTemp.createTemp('workshop-preview-source-test-');
-    final repository = _Repository();
-    final container = ProviderContainer(
-      overrides: [
-        workshopRepositoryProvider.overrideWith((ref) async => repository),
-        workshopDirectoryProvider.overrideWithValue(() async => root),
-        companionFloatStoreProvider.overrideWithValue(() async => _Companion()),
-      ],
-    );
-    try {
-      final preview = WorkshopPreviewInput.companionPng(workshopPng(2, 1));
-      final source = const WorkshopPublishSource(kind: 'companion', localId: 'companion').withPreview(preview);
-      final draft = await container.read(workshopPrepareDraftProvider)(
-        source,
-        _input().publication('companion', previewSource: source.previewSource),
-      );
-      expect(repository.preview, same(preview));
-      expect(draft.upload.metadata.previewSource, 'companion-preview');
-      expect(repository.name, isNull);
-      expect(repository.persona, isNull);
-      await draft.dispose();
-    } finally {
-      container.dispose();
-      await root.delete(recursive: true);
-    }
-  });
-
   test('source mode mismatch is rejected before owning a draft directory', () async {
     var directoryReads = 0;
     final repository = _Repository();
@@ -377,25 +261,15 @@ void main() {
           directoryReads++;
           throw StateError('A mismatched source must not request storage');
         }),
-        companionFloatStoreProvider.overrideWithValue(() async => _Companion()),
       ],
     );
     try {
       final prepare = container.read(workshopPrepareDraftProvider);
       await expectLater(
         prepare(
-          _source.withPreview(WorkshopPreviewInput.companionPng(workshopPng(1, 1))),
+          _source.withPreview(WorkshopPreviewInput.themePng(workshopPng(1, 1))),
           _input().publication('theme'),
         ),
-        throwsA(isA<WorkshopException>().having((error) => error.code, 'code', 'workshop_bad_metadata')),
-      );
-      final wrongKind = const WorkshopPublishSource(
-        kind: 'companion',
-        localId: 'companion',
-        preview: WorkshopPreviewInput.petIdle(),
-      );
-      await expectLater(
-        prepare(wrongKind, _input().publication('companion')),
         throwsA(isA<WorkshopException>().having((error) => error.code, 'code', 'workshop_bad_metadata')),
       );
       expect(repository.selected, isNull);
@@ -412,7 +286,6 @@ void main() {
       overrides: [
         workshopRepositoryProvider.overrideWith((ref) async => repository),
         workshopDirectoryProvider.overrideWithValue(() async => root),
-        companionFloatStoreProvider.overrideWithValue(() async => _Companion()),
       ],
     );
     try {
@@ -544,8 +417,7 @@ void main() {
       messenger.setMockMethodCallHandler(paths, (call) async => root.path);
       final container = ProviderContainer(
         overrides: [
-          companionFloatStoreProvider.overrideWithValue(() async => _Companion()),
-          themeLibraryProvider.overrideWithValue(library),
+            themeLibraryProvider.overrideWithValue(library),
         ],
       );
       try {

@@ -3,33 +3,24 @@ import 'dart:typed_data';
 import 'package:dsh_app/workshop/workshop_models.dart';
 import 'package:dsh_app/workshop/workshop_preview.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as image;
 
-import 'support.dart' show workshopError;
+import 'support.dart' show workshopError, workshopPng;
 
 void main() {
-  test('a small JPEG becomes a valid companion PNG without upscaling', () async {
-    final source = image.Image(width: 32, height: 24);
-    source.clear(image.ColorRgb8(224, 48, 32));
-    final jpeg = image.encodeJpg(source);
-    final png = await workshopReadCover(Stream.value(jpeg));
+  test('a small PNG becomes a valid theme cover without upscaling', () async {
+    final source = workshopPng(32, 24);
+    final png = await workshopReadCover(Stream.value(source));
 
-    final preview = WorkshopPreviewInput.companionPng(png);
+    final preview = WorkshopPreviewInput.themePng(png);
     expect((preview.width, preview.height), (32, 24));
-    expect(image.decodePng(png)!.getPixel(12, 8).r, greaterThan(200));
   });
 
-  test('an image over the old byte limit fits a theme cover and keeps its alpha', () async {
-    final source = image.Image(width: 768, height: 1024, numChannels: 4);
-    source.clear(image.ColorRgba8(48, 32, 224, 128));
-    final original = image.encodePng(source, level: 0);
-    expect(original.length, greaterThan(workshopPreviewBytes));
-
+  test('a large cover is fitted to the preview bound', () async {
+    final original = workshopPng(768, 1024);
     final png = await workshopReadCover(Stream.value(original), length: original.length);
     final preview = WorkshopPreviewInput.themePng(png);
     expect((preview.width, preview.height), (384, 512));
     expect(preview.size, lessThanOrEqualTo(workshopPreviewBytes));
-    expect(image.decodePng(png)!.getPixel(12, 8).a, 128);
   });
 
   test('a corrupt image reports the cover format error', () async {

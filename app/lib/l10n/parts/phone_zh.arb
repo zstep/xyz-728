@@ -289,7 +289,6 @@
   "phoneRomStock": "原生 / 其他",
   "phoneRestrictedAccessibility": "无障碍",
   "phoneRestrictedOpenAccessibility": "去开无障碍",
-  "phoneRestrictedOverlay": "悬浮窗",
   "phoneRestrictedOpenOverlay": "去开悬浮窗",
   "phoneRestrictedTryAccessibility": "先在「无障碍」里点一次 DSH 开关，弹出「受限制的设置」后点「确定」——这步做完才会出现下方选项。",
   "phoneRestrictedOpenInfoStep": "回到这里，点「打开应用信息」。",

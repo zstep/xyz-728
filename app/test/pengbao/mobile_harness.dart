@@ -1,11 +1,11 @@
+import 'dart:io';
+
+import 'package:dsh_app/pengbao/pengbao_chat_cache.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/pengbao/pengbao_update.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
-import 'package:dsh_app/ui/common/capsule_chip.dart';
 import 'package:dsh_app/ui/pengbao/pengbao_mobile.dart';
-import 'package:dsh_app/ui/shell/home_shell.dart';
-import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -18,8 +18,19 @@ Future<void> pumpMobile(
   AttachmentPicker? picker,
   PengbaoUpdateController? updater,
   List<Override> overrides = const [],
+  Future<void> Function(PengbaoChatCache cache)? seedCache,
+  bool resetCache = true,
 }) async {
   SharedPreferences.setMockInitialValues({});
+  if (resetCache) {
+    final dir = Directory.systemTemp.createTempSync('pengbao-cache-');
+    addTearDown(() {
+      PengbaoChatCache.closeInstance();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final cache = await PengbaoChatCache.openForTest(directory: dir.path);
+    await seedCache?.call(cache);
+  }
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(
     const MethodChannel('dsh/runtime'),
@@ -62,16 +73,28 @@ Future<void> tapMobile(WidgetTester tester, Finder finder) async {
 
 Future<void> drawer(WidgetTester tester) async {
   await tapMobile(tester, find.byKey(const ValueKey('chat-menu')));
-  expect(find.byType(SessionsDrawer), findsOneWidget);
+  expect(find.byKey(const ValueKey('session-drawer')), findsOneWidget);
 }
 
-Future<void> chooseBackend(WidgetTester tester, String name) async {
-  await drawer(tester);
-  await tapMobile(
-    tester,
-    find.descendant(of: find.byType(SessionsDrawer), matching: find.widgetWithText(CapsuleChoiceChip, name)),
-  );
+Future<void> botsDrawer(WidgetTester tester) async {
+  await tapMobile(tester, find.byKey(const ValueKey('chat-menu')));
+  expect(find.byKey(const ValueKey('bots-drawer')), findsOneWidget);
+}
+
+Future<void> closeDrawer(WidgetTester tester) async {
   await tester.tapAt(const Offset(382, 300));
   await settle(tester);
-  expect(find.byType(HomeShell), findsOneWidget);
+}
+
+Future<void> switchTab(WidgetTester tester, String label) async {
+  final nav = find.byType(NavigationBar);
+  await tapMobile(tester, find.descendant(of: nav, matching: find.text(label)));
+  await settle(tester);
+}
+
+Future<void> openDevices(WidgetTester tester) async {
+  await drawer(tester);
+  await tapMobile(tester, find.byKey(const ValueKey('session-devices')));
+  await settle(tester);
+  expect(find.text('选择设备'), findsOneWidget);
 }

@@ -1,0 +1,22 @@
+{
+  "@@locale": "ja",
+  "hiveToolHiveLook": "ハイブを確認",
+  "hiveToolHiveStart": "ハイブルーム作成",
+  "hiveToolHiveSay": "ルームに送信",
+  "hiveToolHiveAnswer": "判断を伝達",
+  "hiveToolHiveStop": "ルームを停止",
+  "hiveToolHiveInvite": "メンバーを招待",
+  "hiveToolHiveKick": "メンバーを退出",
+  "hiveToolHiveConfig": "メンバー設定を変更",
+  "hiveToolHiveTask": "タスクを管理",
+  "hiveToolHiveDelete": "ルームを削除",
+  "hiveToolRemember": "記憶に保存",
+  "hiveToolRecall": "記憶を検索",
+  "hiveToolForget": "記憶を削除",
+  "hiveToolReminder": "リマインダー設定",
+  "hiveToolPhotos": "写真を見る",
+  "hiveToolMapOpen": "マップを開く",
+  "hiveToolHiveLookCounts": "{devices}台 · {rooms}ルーム",
+  "hiveToolBadgeResetSession": "新規セッション",
+  "hiveToolBadgeDefault": "デフォルト"
+}

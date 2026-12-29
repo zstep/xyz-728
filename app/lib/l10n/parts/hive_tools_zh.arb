@@ -1,0 +1,32 @@
+{
+  "@@locale": "zh",
+  "hiveToolHiveLook": "查看蜂巢",
+  "hiveToolHiveStart": "拉蜂巢群",
+  "hiveToolHiveSay": "群内发言",
+  "hiveToolHiveAnswer": "转达决定",
+  "hiveToolHiveStop": "停止群任务",
+  "hiveToolHiveInvite": "邀请入群",
+  "hiveToolHiveKick": "移出成员",
+  "hiveToolHiveConfig": "调整成员配置",
+  "hiveToolHiveTask": "管理群任务",
+  "hiveToolHiveDelete": "删除蜂巢群",
+  "hiveToolRemember": "记住这件事",
+  "hiveToolRecall": "翻看记忆",
+  "hiveToolForget": "忘掉记录",
+  "hiveToolReminder": "设个提醒",
+  "hiveToolPhotos": "查看相册",
+  "hiveToolMapOpen": "打开地图",
+  "hiveToolHiveLookCounts": "{devices} 台设备 · {rooms} 个群",
+  "@hiveToolHiveLookCounts": {
+    "placeholders": {
+      "devices": {
+        "type": "int"
+      },
+      "rooms": {
+        "type": "int"
+      }
+    }
+  },
+  "hiveToolBadgeResetSession": "重开会话",
+  "hiveToolBadgeDefault": "恢复默认"
+}

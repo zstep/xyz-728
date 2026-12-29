@@ -282,7 +282,6 @@
   "phoneRomStock": "Android puro / Otros",
   "phoneRestrictedAccessibility": "Accesibilidad",
   "phoneRestrictedOpenAccessibility": "Activar accesibilidad",
-  "phoneRestrictedOverlay": "Ventana flotante",
   "phoneRestrictedOpenOverlay": "Activar ventana flotante",
   "phoneRestrictedTryAccessibility": "Toca primero DSH en \"Accesibilidad\" y luego \"Aceptar\" en el aviso de \"Configuración restringida\" para que aparezca la opción de abajo.",
   "phoneRestrictedOpenInfoStep": "Vuelve aquí y toca \"Abrir información de la app\".",

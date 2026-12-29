@@ -64,7 +64,6 @@ class _OhosDeepSeekOut implements SpeechOut {
   Completer<void>? _capacityWake;
   bool _busy = false, _finished = false, _ended = false;
   bool _openAttempted = false, _opened = false, _endSent = false;
-  bool _completed = false;
   int _written = 0, _played = 0;
   static const _queueLimit = 144000;
   static const _writeLimit = 65536;
@@ -239,7 +238,6 @@ class _OhosDeepSeekOut implements SpeechOut {
             unawaited(const DiagnosticsChannel().recordVoiceStage('playback_started', backend: 'deepseek'));
             if (!_events.isClosed) _events.add(const SpeechOutStarted());
           case PlayPhase.done:
-            _completed = true;
             _played = _written;
             _finish(const SpeechOutDone(), stopNative: false);
           case PlayPhase.stopped:

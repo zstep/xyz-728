@@ -289,7 +289,6 @@
   "phoneRomStock": "Stock / Other",
   "phoneRestrictedAccessibility": "Accessibility",
   "phoneRestrictedOpenAccessibility": "Turn on accessibility",
-  "phoneRestrictedOverlay": "Floating window",
   "phoneRestrictedOpenOverlay": "Turn on floating window",
   "phoneRestrictedTryAccessibility": "First tap DSH in “Accessibility”, then tap “OK” on the “Restricted setting” alert so the option below appears.",
   "phoneRestrictedOpenInfoStep": "Return here and tap “Open app info”.",

@@ -100,7 +100,7 @@ class WorkshopCoverThumb extends StatelessWidget {
   }
 }
 
-/// The form's 「封面」 (a companion or theme) group. Absent when
+/// The form's 「封面」 (a theme) group. Absent when
 /// the workshop takes no picture for this kind — unless one is already set,
 /// which must stay removable.
 class WorkshopPublishPreviewGroup extends ConsumerStatefulWidget {
@@ -141,9 +141,7 @@ class _WorkshopPublishPreviewGroupState extends ConsumerState<WorkshopPublishPre
     try {
       final bytes = await ref.read(workshopCoverPickerProvider)();
       if (bytes != null) {
-        final input = widget.source.kind == 'theme'
-            ? WorkshopPreviewInput.themePng(bytes)
-            : WorkshopPreviewInput.companionPng(bytes);
+        final input = WorkshopPreviewInput.themePng(bytes);
         cover = (input: input, bytes: bytes);
       }
     } on WorkshopException catch (error) {
@@ -178,7 +176,7 @@ class _WorkshopPublishPreviewGroupState extends ConsumerState<WorkshopPublishPre
       return const SizedBox.shrink();
     }
     return switch (source.kind) {
-      'companion' || 'theme' => _companion(l10n, preview),
+      'theme' => _companion(l10n, preview),
       _ => const SizedBox.shrink(),
     };
   }

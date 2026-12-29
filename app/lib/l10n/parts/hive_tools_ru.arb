@@ -1,0 +1,22 @@
+{
+  "@@locale": "ru",
+  "hiveToolHiveLook": "Проверить Улей",
+  "hiveToolHiveStart": "Создать комнату",
+  "hiveToolHiveSay": "Сообщение в комнату",
+  "hiveToolHiveAnswer": "Передать решение",
+  "hiveToolHiveStop": "Остановить комнату",
+  "hiveToolHiveInvite": "Пригласить в комнату",
+  "hiveToolHiveKick": "Удалить участника",
+  "hiveToolHiveConfig": "Настроить участника",
+  "hiveToolHiveTask": "Задача комнаты",
+  "hiveToolHiveDelete": "Удалить комнату",
+  "hiveToolRemember": "Запомнить",
+  "hiveToolRecall": "Вспомнить",
+  "hiveToolForget": "Забыть",
+  "hiveToolReminder": "Напоминание",
+  "hiveToolPhotos": "Фото",
+  "hiveToolMapOpen": "Открыть карту",
+  "hiveToolHiveLookCounts": "{devices} устр. · {rooms} комн.",
+  "hiveToolBadgeResetSession": "Новая сессия",
+  "hiveToolBadgeDefault": "По умолчанию"
+}

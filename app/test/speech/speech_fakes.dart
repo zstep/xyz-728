@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dsh_app/speech/call/voice_call.dart';
 import 'package:dsh_app/speech/deepseek_speech.dart';
 import 'package:dsh_app/speech/speech_audio.dart';
 import 'package:dsh_app/speech/speech_out.dart';
@@ -178,33 +177,6 @@ class FakeOut implements SpeechOut {
 
   @override
   bool get ended => stopped;
-}
-
-class FakeConversation implements CallConversation {
-  final sent = <String>[];
-  int interrupts = 0;
-  bool accept = true;
-  final _replies = StreamController<CallReply>.broadcast(sync: true);
-
-  void reply(String text, {bool done = false}) => _replies.add(CallReply(text, done: done));
-
-  @override
-  Future<bool> send(String text) async {
-    sent.add(text);
-    return accept;
-  }
-
-  @override
-  Stream<CallReply> get replies => _replies.stream;
-
-  @override
-  Future<void> interrupt() async => interrupts++;
-
-  @override
-  bool get waiting => false;
-
-  @override
-  void dispose() {}
 }
 
 class FakeCloud implements VoiceCloud {

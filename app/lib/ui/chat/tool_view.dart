@@ -498,7 +498,7 @@ class ToolView {
       final roomCount = resultJson?['totalRooms'] is int
           ? resultJson!['totalRooms']! as int
           : (rooms is List ? rooms.length : 0);
-      return appL10n.companionToolHiveLookCounts(deviceCount, roomCount);
+      return appL10n.hiveToolHiveLookCounts(deviceCount, roomCount);
     }
     return '';
   }
@@ -571,15 +571,15 @@ class ToolView {
     if (changes != null) {
       if (changes.containsKey('name')) {
         final next = changes['name'];
-        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : '$next'.trim());
+        parts.add(_isResetDefault(next) ? appL10n.hiveToolBadgeDefault : '$next'.trim());
       }
       if (changes.containsKey('model')) {
         final next = changes['model'];
-        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : _shortModel('$next'));
+        parts.add(_isResetDefault(next) ? appL10n.hiveToolBadgeDefault : _shortModel('$next'));
       }
       if (changes.containsKey('effort')) {
         final next = changes['effort'];
-        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : _effortWord('$next'));
+        parts.add(_isResetDefault(next) ? appL10n.hiveToolBadgeDefault : _effortWord('$next'));
       }
       if (changes.containsKey('cwd')) {
         final next = changes['cwd'];
@@ -587,10 +587,10 @@ class ToolView {
       }
       if (changes.containsKey('mode')) {
         final next = changes['mode'];
-        parts.add(_isResetDefault(next) ? appL10n.companionToolBadgeDefault : _modeWord('$next'));
+        parts.add(_isResetDefault(next) ? appL10n.hiveToolBadgeDefault : _modeWord('$next'));
       }
       if (changes['reset'] == true || resultJson?['reset'] == true) {
-        parts.add(appL10n.companionToolBadgeResetSession);
+        parts.add(appL10n.hiveToolBadgeResetSession);
       }
     }
     if (member != null && parts.isNotEmpty) return '$member · ${parts.join(' · ')}';

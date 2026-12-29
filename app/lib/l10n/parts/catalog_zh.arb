@@ -6,8 +6,6 @@
   "catalogArtifactsSummary": "预览、分享、保存",
   "catalogFiles": "文件",
   "catalogFilesSummary": "浏览与预览",
-  "catalogTerminal": "终端",
-  "catalogTerminalSummary": "工作区里的终端",
   "catalogExport": "导出对话日志",
   "catalogExportSummary": "打包成 ZIP",
   "catalogJobs": "后台任务",

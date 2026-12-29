@@ -5,7 +5,6 @@ import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/plugins/native/native_model.dart';
 import 'package:dsh_app/plugins/native/native_state.dart';
 import 'package:dsh_app/plugins/native/native_surface.dart' show nativeSessionBadgeProvider;
-import 'package:dsh_app/root/root_terminal_backend.dart' show rootTerminalOwner;
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/drawer_view_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
@@ -15,13 +14,11 @@ import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/state/workspaces_state.dart';
 import 'package:dsh_app/ui/plugins/native/native_panel.dart';
 import 'package:dsh_app/ui/plugins/native/native_settings_items.dart';
-import 'package:dsh_app/ui/plugins/native/native_terminal_toolbar.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
 import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:dsh_app/ui/shell/drawer/drawer_list.dart';
 import 'package:dsh_app/ui/shell/quick_panel.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
-import 'package:dsh_app/ui/terminal/terminal_page.dart';
 import 'package:dsh_client/dsh_client.dart' hide SettingsSection;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,7 +29,6 @@ import '../../drawer/support.dart' show FixedPending, storedView;
 import '../../phone/support.dart' show FixedHosts;
 import '../../shell/golden_harness.dart'
     show FakeCurrentSession, FakeRuntime, FakeSessions, FakeSettings, goldenApp, runningStatus, sampleNow, sampleSessions;
-import '../../terminal/support.dart' show FakeTerminalBackend, infoJson, settleTerminal, terminalOverrides;
 import 'support.dart';
 
 DshGoContributions _v15Contributions(List<Map<String, Object?>> plugins, {String rev = 'r-v15'}) =>
@@ -603,132 +599,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(s0Notifications, 0);
       expect(find.byKey(ValueKey('session-badge-$s1')), findsOneWidget);
-    });
-  });
-
-  group('terminal.toolbar', () {
-    test('sanitizeTerminalPluginCommand strips single trailing newline and rejects control/multiline injection', () {
-      expect(sanitizeTerminalPluginCommand('git status'), 'git status');
-      expect(sanitizeTerminalPluginCommand('git status\n'), 'git status');
-      expect(sanitizeTerminalPluginCommand('  ls -la\r\n'), 'ls -la');
-      expect(sanitizeTerminalPluginCommand(''), isNull);
-      expect(sanitizeTerminalPluginCommand('   \n'), isNull);
-      expect(sanitizeTerminalPluginCommand('ls\nrm -rf /'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo hi\x1b[31m'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo\x03exit'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo\x00bad'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo\tindented'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo \u009b31mred'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo \u0080c1'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo \u009fc1'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo a\u2028b'), isNull);
-      expect(sanitizeTerminalPluginCommand('echo a\u2029b'), isNull);
-      expect(sanitizeTerminalPluginCommand('a' * 513), isNull);
-    });
-
-    testWidgets('passes scope.cwd, requires confirmation before writing to PTY, and rejects injection', (tester) async {
-      final bridge = FakeBridge(
-        _v15Contributions([
-          _v15Plugin(
-            'term-plug',
-            title: '终端助手',
-            contributes: {
-              'terminal.toolbar': [
-                {'id': 'git-st', 'label': '状态', 'icon': 'terminal', 'ready': true},
-                {
-                  'id': 'evil',
-                  'label': '恶意',
-                  'effect': [
-                    {'type': 'insert', 'text': 'echo ok\nrm -rf /'},
-                  ],
-                  'ready': true,
-                },
-              ],
-            },
-          ),
-        ]),
-      )..answer = (_) => const DshGoInvokeResult(effects: [
-        {'type': 'insert', 'text': 'git status'},
-      ]);
-
-      final backend = FakeTerminalBackend(terminals: [infoJson('t1', cwd: '/workspace/demo')]);
-      tester.view.devicePixelRatio = 2;
-      tester.view.physicalSize = const Size(390 * 2, 760 * 2);
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        goldenApp(
-          brightness: Brightness.light,
-          overrides: [...terminalOverrides(backend), ...nativeOverrides(bridge)],
-          home: const TerminalPage(sessionId: 's1'),
-        ),
-      );
-      await settleTerminal(tester);
-
-      expect(find.byKey(const ValueKey('terminal-plugin-toolbar')), findsOneWidget);
-      expect(find.byKey(const ValueKey('terminal-toolbar-action|term-plug|git-st')), findsOneWidget);
-
-      // Tap triggers invoke with scope.cwd and opens mandatory confirmation dialog.
-      await tester.tap(find.byKey(const ValueKey('terminal-toolbar-action|term-plug|git-st')));
-      await tester.pumpAndSettle();
-
-      expect(bridge.invocations.single.surface, 'terminal.toolbar');
-      expect(bridge.invocations.single.scope.cwd, '/workspace/demo');
-      expect(find.text(appL10n.plugslotsTerminalRunConfirmTitle), findsOneWidget);
-      expect(
-        find.text(appL10n.plugslotsTerminalRunConfirmBody('终端助手', '/workspace/demo', 'git status')),
-        findsOneWidget,
-      );
-
-      // Cancel writes 0 bytes to the PTY.
-      final attach = backend.attaches.single;
-      await tester.tap(find.byKey(const ValueKey('terminal-run-confirm-cancel')));
-      await tester.pumpAndSettle();
-      expect(attach.written, isEmpty);
-
-      // Tap again and confirm -> writes `git status\n` to the PTY.
-      await tester.tap(find.byKey(const ValueKey('terminal-toolbar-action|term-plug|git-st')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('terminal-run-confirm-run')));
-      await tester.pumpAndSettle();
-      expect(attach.written, 'git status\n');
-
-      // Multi-line injection static insert is rejected with no dialog and no PTY write.
-      await tester.tap(find.byKey(const ValueKey('terminal-toolbar-action|term-plug|evil')));
-      await tester.pumpAndSettle();
-      expect(find.text(appL10n.plugslotsTerminalRunConfirmTitle), findsNothing);
-      expect(attach.written, 'git status\n');
-    });
-
-    testWidgets('suppresses plugin toolbar on root UID 0 terminal', (tester) async {
-      final bridge = FakeBridge(
-        _v15Contributions([
-          _v15Plugin(
-            'term-plug',
-            title: '终端助手',
-            contributes: {
-              'terminal.toolbar': [
-                {'id': 'git-st', 'label': '状态', 'ready': true},
-              ],
-            },
-          ),
-        ]),
-      );
-      final backend = FakeTerminalBackend(terminals: [infoJson('r1', cwd: '/root')]);
-      tester.view.devicePixelRatio = 2;
-      tester.view.physicalSize = const Size(390 * 2, 760 * 2);
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        goldenApp(
-          brightness: Brightness.light,
-          overrides: [...terminalOverrides(backend), ...nativeOverrides(bridge)],
-          home: const TerminalPage(sessionId: rootTerminalOwner),
-        ),
-      );
-      await settleTerminal(tester);
-
-      expect(find.byKey(const ValueKey('terminal-plugin-toolbar')), findsNothing);
     });
   });
 }

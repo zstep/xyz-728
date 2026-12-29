@@ -1,0 +1,22 @@
+{
+  "@@locale": "en",
+  "hiveToolHiveLook": "Check Hive",
+  "hiveToolHiveStart": "Start Hive room",
+  "hiveToolHiveSay": "Message room",
+  "hiveToolHiveAnswer": "Deliver decision",
+  "hiveToolHiveStop": "Stop room",
+  "hiveToolHiveInvite": "Invite to room",
+  "hiveToolHiveKick": "Remove member",
+  "hiveToolHiveConfig": "Configure member",
+  "hiveToolHiveTask": "Manage room task",
+  "hiveToolHiveDelete": "Delete room",
+  "hiveToolRemember": "Remember",
+  "hiveToolRecall": "Recall memory",
+  "hiveToolForget": "Forget memory",
+  "hiveToolReminder": "Set reminder",
+  "hiveToolPhotos": "View photos",
+  "hiveToolMapOpen": "Open map",
+  "hiveToolHiveLookCounts": "{devices} devices · {rooms} rooms",
+  "hiveToolBadgeResetSession": "Fresh session",
+  "hiveToolBadgeDefault": "Default"
+}

@@ -14,7 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_frame.dart';
 import '../../links/app_links.dart';
-import '../../pets/pet_overlay_bridge.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/android_features.dart';
 import '../../state/drawer_view_state.dart' show drawerSelectionProvider;
@@ -26,7 +25,6 @@ import '../common/fluid_bits.dart' show FluidFadeIn;
 import '../chat/agent_chat_screen.dart';
 import '../chat/chat_screen.dart';
 import '../chat/composer_toast.dart' show composerToastGap;
-import '../companion/social/social_invite_host.dart';
 import '../engine/engine_screen.dart';
 import '../engine/reset_outcome.dart';
 import '../features/all_features_page.dart';
@@ -35,7 +33,6 @@ import '../notify/background_net_host.dart';
 import '../notify/background_pause_host.dart';
 import '../notify/chat_alert_host.dart';
 import '../notify/voice_model_host.dart';
-import '../pengbao/pengbao_page.dart';
 import '../plugins/plugins_screen.dart';
 import '../phone/phone_stop_watcher.dart';
 import '../phone/system_actions_host.dart';
@@ -47,10 +44,7 @@ import '../session/session_detail_page.dart';
 import '../settings/search/settings_search_page.dart';
 import '../settings/settings_screen.dart';
 import '../share_code/share_code_host.dart';
-import '../tavern/tavern_intake.dart';
-import '../star/star_prompt_host.dart';
 import '../theme/theme.dart';
-import '../pengbao/pengbao_session.dart';
 import '../update/update_launch_check.dart';
 import '../wallpaper/wallpaper_backdrop.dart';
 import '../web/dsh_web_launcher.dart';
@@ -308,21 +302,14 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
         const ResetReceiptHost(),
       ],
     ],
-    // Daily update check + install resume (draws nothing). Pengbao AI checks
-    // its own Android catalog instead (PengbaoWorkspace / account page).
-    if (PengbaoSession.of(context) == null) const UpdateLaunchCheck(),
+    // Daily update check + install resume (draws nothing).
+    const UpdateLaunchCheck(),
     // The voice model chosen during setup: download, resume, ready / failed notices (draws nothing).
     const VoiceModelHost(),
-    // 公测版: once in a while, an invitation to star the project (draws nothing).
-    StarPromptHost(drawer: _drawer, quickPanel: _quickPanel),
     // App links / shared files: routes them to their feature (draws nothing).
     const LinkHost(),
-    // Pairing links for the companion's neighbors: asks before pairing (draws nothing).
-    const SocialInviteHost(),
     // Share codes (分享码): registers its links and files with the router.
     const ShareCodeHost(),
-    // Character cards opened with the app: into 酒馆.
-    const TavernIntakeHost(),
     // Share sheet, launcher shortcuts, the tile: into the chat (draws nothing).
     SystemEntryHost(onReveal: _revealChat),
     // Forum links (sign-in return, topics): registers them with the router.
@@ -349,15 +336,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     // swapping under the finger that picked it.
     final chat =
         widget.chatBuilder?.call(_onMenu) ??
-        PengbaoPane.of(context)?.chat(context, _onMenu) ??
         KeyedSubtree(
           key: ValueKey(engine ?? ''),
           child: external
               ? FluidFadeIn(child: AgentChatScreen(onOpenDrawer: _onMenu))
               : ChatScreen(onOpenDrawer: _onMenu, backdrop: false),
         );
-    // The floating companion outside the app hears every pet state.
-    ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
 
     // A computer has its own window frame (no drawer or quick panel to pull):
     // skip mobile-only MediaQuery / adaptive-layout / drawer watches so resizing

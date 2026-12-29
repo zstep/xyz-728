@@ -4,7 +4,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../diagnostics/ansi.dart';
 import '../../l10n/l10n.dart';
-import '../terminal/terminal_palette.dart';
+import 'terminal_palette.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../common/brief_notice.dart';

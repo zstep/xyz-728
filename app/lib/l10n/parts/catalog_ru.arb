@@ -6,8 +6,6 @@
   "catalogArtifactsSummary": "Просмотр, отправка и сохранение",
   "catalogFiles": "Файлы",
   "catalogFilesSummary": "Обзор и предпросмотр",
-  "catalogTerminal": "Терминал",
-  "catalogTerminalSummary": "Терминал в рабочей области",
   "catalogExport": "Экспорт журнала чата",
   "catalogExportSummary": "Сохранить как ZIP",
   "catalogJobs": "Фоновые задачи",

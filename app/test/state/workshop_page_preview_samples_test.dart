@@ -13,7 +13,7 @@ import 'workshop_state_support.dart';
 
 void _preview(WorkshopPreview preview, WorkshopMetadata metadata) {
   final png = workshopSamplePreviewPng();
-  final input = WorkshopPreviewInput.companionPng(png);
+  final input = WorkshopPreviewInput.themePng(png);
   expect(preview.sha256, sha256.convert(png).toString());
   expect(preview.size, png.length);
   expect((preview.width, preview.height), (input.width, input.height));
@@ -176,7 +176,7 @@ void main() {
       expect(harness.controller.setInput(workshopSampleInput()), isTrue);
       final before = harness.state;
       expect(
-        () => WorkshopPreviewInput.companionPng(Uint8List(0)),
+        () => WorkshopPreviewInput.themePng(Uint8List(0)),
         throwsA(isA<WorkshopException>().having((error) => error.code, 'code', 'workshop_preview_size')),
       );
       expect(harness.state, same(before));

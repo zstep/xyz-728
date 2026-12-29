@@ -22,7 +22,6 @@ import 'package:dsh_app/ui/features/jobs_page.dart';
 import 'package:dsh_app/ui/features/permission_page.dart';
 import 'package:dsh_app/ui/features/schedules_page.dart';
 import 'package:dsh_app/ui/features/skills_page.dart';
-import 'package:dsh_app/ui/terminal/terminal_page.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_app/ui/web/web_target.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -252,14 +251,6 @@ void main() {
       // The overview card names the conversation the tiles act on.
       expect(find.text('当前打开的对话'), findsOneWidget);
       expect(find.text('修复登录按钮重复提交'), findsOneWidget);
-
-      // Native terminal keeps its conversation; no redundant web fallback.
-      await _reveal(tester, find.text('终端'));
-      final terminal = find.ancestor(of: find.text('终端'), matching: find.byType(FeatureTileFor));
-      final terminalPage = tester.widget<FeatureTileFor>(terminal).item.native!('s1');
-      expect(terminalPage, isA<TerminalPage>());
-      expect((terminalPage as TerminalPage).sessionId, 's1');
-      expect(find.descendant(of: terminal, matching: find.byTooltip('在网页版打开')), findsNothing);
 
       // The row opens the native automation page, without a web fallback.
       await _reveal(tester, find.text('自动化任务'));

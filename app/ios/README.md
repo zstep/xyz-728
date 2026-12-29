@@ -23,7 +23,7 @@ flutter build ios --release --no-codesign
 
 ## 引擎 Framework 与 iSH 客体布局
 
-- **Node Addon Framework**：`build-engine-native.sh` 将两份 addon 输出为 `DshFlock.framework/DshFlock` 与 `DshRequireBuiltin.framework/DshRequireBuiltin`，连同 `DshNodeHost.framework` 嵌入 `Frameworks/`。`embed-engine.sh` 会核对预准备 ZIP 的布局，旧布局或缺件直接失败并要求重跑 `prepare-engine.sh`；`CODE_SIGNING_ALLOWED=NO` 产出的未签名 framework 安装前须完整重签。
+- **本机引擎运行时**：`tooling/ios/embed-engine.sh` 为 no-op；鹏宝手机端不随包 `NodeMobile`/`DshNodeHost`/`runtime.zip`，仅保留云端与同账号电脑中继。
 - **iSH 可选 Linux（`DshGuest.framework`）**：由 `tooling/ios/build-ish.sh <iphoneos|iphonesimulator> <out>` 从固定 `OpenMinis/ish-arm64` 构建（首次需 `brew install llvm lld meson ninja` 并将 LLVM/lld 放进 `PATH`，详情见 [tooling/ios/ish/README.md](../../tooling/ios/ish/README.md)）。缓存在 `Engine/build/<sdk>/guest`，按输入与工具链 SHA-256 命中；Archive 拒绝 framework 外的裸原生代码。
 
 ### 可选 Linux 的 Shell 契约
@@ -45,7 +45,7 @@ python3 tooling/ios/tests/guest-admission.test.py -v
 - **本机引擎**：与鸿蒙共用 `runtime/ohos/` 基础层（同进程 NodeMobile 24.22.1 `--jitless`，首次加载按需启动，解压约 160 MB）；与鸿蒙不同，iOS 支持停止后原地重启（`runtime/ios/host/node_runner.cc`），且通过系统 ImageIO（`runtime/ios/image/ios-sharp.cjs` + `image_binding.cc`）提供本机图片缩放/校验（透明图存 PNG）。
 - **堆与 FD 边界**：堆上限 `--max-old-space-size=256 --max-semi-space-size=4`，逼近上限时 runner 以退出码 70 停止引擎保留 App 存活；因 NodeMobile fd 跟踪哈希不匹配，主线程与 Worker 关闭 fd 跟踪（已打开原始 fd 随 App 退出释放）。
 - **后台与通知**：退后台后系统很快暂停引擎，回前台监听失效则自动重启；iOS 26+ 支持 `BGContinuedProcessingTask` 延长运行中回合。未接 APNs，通知仅在 App 运行时送达。
-- **小组件与实时活动**：`CompanionWidget` 扩展提供桌面小组件与锁屏/灵动岛实时活动（iOS 16.2+），经专用共享 Keychain 组传递只读快照（与凭据/配对隔离）。
+- **实时活动**：`CompanionWidget` 扩展仅保留通用状态小组件与锁屏/灵动岛 Live Activity（iOS 16.2+）；酒馆/伙伴小组件已移除，不再打包本机引擎运行时。
 - **工具能力**：
   - `mcp__phone__*`（13 项共用目录，[tooling/ios/phone/README.md](../../tooling/ios/phone/README.md)）：默认本机 CoreDevice（查询/启动应用 + OCR 读屏），XCTest 为可选增强（[tooling/ios/phone-self-runner/README.md](../../tooling/ios/phone-self-runner/README.md)）；首次 30 分钟任务授权 + 逐次原生前台确认，敏感输入交还用户。
   - `mcp__browser__*`：独立 `WKWebView` 与 content world，按站点首次批准，拒绝填充密码/支付框。

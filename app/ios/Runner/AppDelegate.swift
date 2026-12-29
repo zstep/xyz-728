@@ -5,7 +5,6 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-  private var companionVoice: IOSCompanionVoice?
 
   override func application(
     _ application: UIApplication,
@@ -65,8 +64,6 @@ import UserNotifications
       DshPlugin.register(with: registrar)
       IOSPhoneControl.shared.register(messenger: registrar.messenger())
       IOSPhoneLink.shared.register(messenger: registrar.messenger(), presenter: { topViewController() })
-      companionVoice?.dispose()
-      companionVoice = IOSCompanionVoice(messenger: registrar.messenger(), pipAudioConfigured: { @MainActor in false })
     }
   }
 }

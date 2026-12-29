@@ -208,7 +208,10 @@ extension PengbaoDeviceCache on PengbaoService {
 
   Future<void> rememberDeviceAccount(String account) async {
     final previous = await _storage.read(key: _accountKey);
-    if (previous != null && previous != account) await _deleteAccountCache(previous);
+    if (previous != null && previous != account) {
+      PengbaoChatCache.instance?.clearAccount(previous);
+      await _deleteAccountCache(previous);
+    }
     if (previous != account) await _storage.write(key: _accountKey, value: account);
   }
 

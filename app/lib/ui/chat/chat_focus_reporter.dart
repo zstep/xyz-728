@@ -6,19 +6,19 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../pets/pet_mood.dart';
-import '../../pets/pet_signals.dart';
+import '../../notify/live_activity.dart';
 import '../../state/chat_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/live_signals.dart';
 import 'run_info.dart';
 
 /// What the page's conversation is doing, for [ChatFocusReporter] (null: a new chat).
-final _pageFocusProvider = Provider.autoDispose.family<PetFocus?, String?>((ref, id) {
+final _pageFocusProvider = Provider.autoDispose.family<LiveFocus?, String?>((ref, id) {
   if (id == null) return null;
   final host = ref.watch(activeHostProvider);
-  final compacting = ref.watch(petCompactingProvider(id));
+  final compacting = ref.watch(liveCompactingProvider(id));
   final activity = ref.watch(runActivityProvider(id));
-  return ref.watch(chatProvider(id).select((s) => petFocusOf(host, id, s, activity, compacting: compacting)));
+  return ref.watch(chatProvider(id).select((s) => liveFocusOf(host, id, s, activity, compacting: compacting)));
 });
 
 /// Tells shared state what the conversation on screen is doing (its activity,
@@ -38,13 +38,13 @@ class ChatFocusReporter extends ConsumerStatefulWidget {
 }
 
 class _ChatFocusReporterState extends ConsumerState<ChatFocusReporter> {
-  late final PetFocusController _focus;
-  ProviderSubscription<PetFocus?>? _sub;
+  late final LiveFocusController _focus;
+  ProviderSubscription<LiveFocus?>? _sub;
 
   @override
   void initState() {
     super.initState();
-    _focus = ref.read(petFocusProvider.notifier);
+    _focus = ref.read(liveFocusProvider.notifier);
     _follow();
   }
 
@@ -59,7 +59,7 @@ class _ChatFocusReporterState extends ConsumerState<ChatFocusReporter> {
     _sub = ref.listenManual(_pageFocusProvider(widget.sessionId), (_, next) => _report(next), fireImmediately: true);
   }
 
-  void _report(PetFocus? focus) {
+  void _report(LiveFocus? focus) {
     // Not while building (the first report comes from initState): right after.
     scheduleMicrotask(() {
       if (mounted) _focus.report(focus);

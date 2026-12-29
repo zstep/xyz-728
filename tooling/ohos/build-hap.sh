@@ -2,8 +2,7 @@
 # Builds the HarmonyOS HAP from app/ohos with oh-flutter.
 #
 #   FLUTTER_OHOS=/path/to/flutter-ohos/bin/flutter \
-#   DSH_OHOS_NATIVE_LIBS=/path/to/hap-libs/arm64-v8a DSH_NODE_HEADERS=/path/to/node-v24.22.1/src \
-#   DSH_OHOS_RUNTIME=/path/to/dsh-runtime-rawfile.zip \
+#   DSH_OHOS_NATIVE_LIBS=/path/to/hap-libs/arm64-v8a \
 #     tooling/ohos/build-hap.sh [--debug]
 #
 # The OHOS plugin overrides apply only for this run: pubspec_overrides.yaml and
@@ -11,12 +10,10 @@
 # was. The host needs oh-flutter's AOT tools, published for macOS arm64 only so far
 # (see app/ohos/README.md), plus hvigor and ohpm from HarmonyOS Command Line Tools.
 #
-# The Node-side native libraries come from runtime/ohos/native/build-hap-libs.py and are placed only for this run.
-# The runtime is one Stored dsh-runtime/runtime.zip, which the app streams from rawfile; it is never expanded here.
+# The HAP no longer bundles the Node/Linux runtime; only the AOT's SQLite native asset is copied when provided.
 # tooling/ohos/patch_framework.py changes a few framework branches in the SDK itself, and leaves them: only ohos takes them.
 # A release build uses the embedding from tooling/ohos/prepare-pasteboard.py: it stands in for the SDK's HAR for
 # this run, since flutter_tools and flutter-hvigor-plugin both read that one path, and goes back on exit.
-# hvigor builds libdsh_host.so itself, against the placed libnode, through entry/src/main/cpp/CMakeLists.txt.
 set +x  # Signing environment values must never be traced.
 set -euo pipefail
 
@@ -49,23 +46,8 @@ signing_python() ( export "${SIGN_KEYS[@]}"; python3 -I -B "$DISTRIBUTION_HELPER
 if [[ "$SIGN" == 1 ]]; then
   signing_python check-signing
 fi
-NATIVE_LIBS="${DSH_OHOS_NATIVE_LIBS:?Set DSH_OHOS_NATIVE_LIBS to the arm64-v8a directory from build-hap-libs.py}"
-: "${DSH_NODE_HEADERS:?Set DSH_NODE_HEADERS to the pinned Node source src directory}"
-RUNTIME="${DSH_OHOS_RUNTIME:?Set DSH_OHOS_RUNTIME to the zip from runtime/ohos/package/compose-runtime.py}"
-RUNTIME="$(cd "$(dirname "$RUNTIME")" && pwd)/$(basename "$RUNTIME")"
-[[ -f "$RUNTIME" ]] || { printf 'Missing runtime zip: %s\n' "$RUNTIME" >&2; exit 1; }
-PREBUILT=(libnode.so libdsh_flock.so libdsh_require_builtin.so)
-# Optional Python is one complete signed pair; never copy arbitrary extra libraries.
-if [[ -f "$NATIVE_LIBS/libdsh_python.so" || -f "$NATIVE_LIBS/libpython3.14.so" ]]; then
-  PREBUILT+=(libdsh_python.so libpython3.14.so)
-fi
-if [[ -f "$NATIVE_LIBS/libdsh_linux.so" ]]; then PREBUILT+=(libdsh_linux.so); fi
-if [[ -f "$NATIVE_LIBS/libdsh_workspace_grants.so" ]]; then PREBUILT+=(libdsh_workspace_grants.so); fi
-# Image is an explicit optional product library; SDK dependencies remain system libraries.
-if [[ -f "$NATIVE_LIBS/libdsh_image_codec.so" ]]; then PREBUILT+=(libdsh_image_codec.so); fi
-for lib in "${PREBUILT[@]}"; do
-  [[ -f "$NATIVE_LIBS/$lib" ]] || { printf 'Missing native library: %s\n' "$NATIVE_LIBS/$lib" >&2; exit 1; }
-done
+NATIVE_LIBS="${DSH_OHOS_NATIVE_LIBS:-}"
+PREBUILT=()
 
 cd "$APP"
 LIBS=ohos/entry/libs/arm64-v8a
@@ -108,22 +90,10 @@ if [[ "$SIGN" == 1 ]]; then
   for hap in "${UNSIGNED_CANDIDATES[@]}"; do rm -f "$hap"; done
 fi
 
-mkdir -p "$LIBS"
-for lib in "${PREBUILT[@]}"; do cp "$NATIVE_LIBS/$lib" "$LIBS/$lib"; done
-mkdir -p "$RAWFILE"
-python3 -I - "$RUNTIME" "$RAWFILE" <<'PY_RUNTIME_ARCHIVE'
-import pathlib, sys, zipfile
-transport, rawfile = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-with zipfile.ZipFile(transport) as bundle:
-    entries = bundle.infolist()
-    if (len(entries) != 1 or entries[0].filename != "dsh-runtime/runtime.zip"
-            or entries[0].compress_type != zipfile.ZIP_STORED
-            or entries[0].flag_bits & 9):
-        sys.exit(f"{transport} must contain one unencrypted Stored dsh-runtime/runtime.zip")
-    bundle.extract(entries[0], rawfile)
-PY_RUNTIME_ARCHIVE
-python3 -I -B "$APP/../runtime/ohos/package/linux-assets.py" \
-  --runtime-zip "$RAWFILE/dsh-runtime/runtime.zip" --native-directory "$LIBS"
+if [[ -n "$NATIVE_LIBS" && -f "$NATIVE_LIBS/libsqlite3.so" ]]; then
+  mkdir -p "$LIBS"
+  cp "$NATIVE_LIBS/libsqlite3.so" "$LIBS/libsqlite3.so"
+fi
 FLUTTER_ROOT="$(dirname "$(dirname "$(readlink -f "$(command -v "$FLUTTER")")")")"
 python3 -I -B "$APP/../tooling/ohos/patch_framework.py" "$FLUTTER_ROOT"
 if [[ "$MODE" == --release ]]; then
@@ -147,7 +117,6 @@ if [[ "$MODE" == --release ]]; then
 else
   printf 'build-hap: %s has no pinned fixes, paste and haptics stay upstream\n' "$MODE" >&2
 fi
-export DSH_NODE_HEADERS
 cp ohos/pubspec_overrides.ohos.yaml pubspec_overrides.yaml
 "$FLUTTER" pub get
 python3 "$APP/../tooling/ohos/vendor_platform_switches.py"

@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dsh_app/companion/companion_pack.dart';
-import 'package:dsh_app/pets/pet_library.dart';
 import 'package:dsh_app/state/appearance_state.dart';
 import 'package:dsh_app/themes/theme_library.dart';
 import 'package:dsh_app/themes/theme_pack.dart';
@@ -59,8 +57,6 @@ void main() {
     return WorkshopRepository(
       client: client,
       packages: LocalWorkshopPackages(
-        pets: PetLibrary(() async => Directory('${root.path}/pets')),
-        companion: CompanionPackStore(Directory('${root.path}/companion')),
         themes: themes ?? ThemeLibrary(() async => appThemesDir),
       ),
       downloadDirectory: downloads ?? downloadsDir,

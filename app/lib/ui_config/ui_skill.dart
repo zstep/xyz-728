@@ -47,9 +47,6 @@ const guideSkillName = 'dsh-go-guide';
 /// and turns a symptom into a redacted environment summary / issue draft.
 const supportSkillName = 'dsh-go-support';
 
-/// Uses the same report, prompt and checked adapter as companion light mode.
-const companionAdaptSkillName = 'companion-adapt';
-
 /// The full manual for visual replies (```dsh-ui cards, ```dsh-app mini apps).
 /// Installed whatever the 可视化回复 setting: a folder the app wrote is never
 /// taken back, so the setting gates it in the skill's own `whenToUse` and in
@@ -182,10 +179,7 @@ final extraSkillLoadersProvider = Provider<List<UiSkillBundleLoader>>((ref) {
     () => loadUiSkillBundle(null, pluginSkillName),
     () => loadUiSkillBundle(null, guideSkillName, os),
     () => loadUiSkillBundle(null, supportSkillName),
-    // Before the companion skills: iOS and HarmonyOS do not take those, and a
-    // refused one can end the batch.
     () => loadUiSkillBundle(null, visualSkillName),
-    () => loadUiSkillBundle(null, companionAdaptSkillName),
   ];
 });
 

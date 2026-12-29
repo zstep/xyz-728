@@ -6,8 +6,6 @@
   "catalogArtifactsSummary": "Preview, share and save",
   "catalogFiles": "Files",
   "catalogFilesSummary": "Browse and preview",
-  "catalogTerminal": "Terminal",
-  "catalogTerminalSummary": "Workspace terminal",
   "catalogExport": "Export chat log",
   "catalogExportSummary": "Save as ZIP",
   "catalogJobs": "Background jobs",

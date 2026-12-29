@@ -646,7 +646,7 @@ final _pages = <SettingsPageMeta>[
     title: (l) => l.engineShellTitle,
     parent: SettingsPageId.engineParams,
     keywords: (l) => l.searchKwShell,
-    links: const ['shell-settings'],
+    links: const ['shell-settings', 'terminal'],
   ),
   SettingsPageMeta(
     SettingsPageId.pluginInventory,
@@ -1291,12 +1291,6 @@ abstract final class Spots {
     title: (l) => l.updateAutoCheck,
     keywords: (l) => l.searchKwUpdateAuto,
   );
-  static final star = SettingSpot(
-    'star',
-    page: SettingsPageId.about,
-    title: (l) => l.starSettingsTitle,
-    keywords: (l) => l.searchKwStar,
-  );
   static final licenses = SettingSpot(
     'licenses',
     page: SettingsPageId.about,
@@ -1388,6 +1382,5 @@ final _rows = <SettingSpot>[
   Spots.version,
   Spots.updateCheck,
   Spots.updateAuto,
-  Spots.star,
   Spots.licenses,
 ];

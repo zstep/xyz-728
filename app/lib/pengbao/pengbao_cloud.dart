@@ -8,6 +8,8 @@ CloudJson _object(Object? value) => value is CloudJson ? value : throw _invalid;
 String _id(Object? value) => value is String && RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(value) ? value : throw _invalid;
 
 class CloudChat {
+  factory CloudChat.fromRaw(CloudJson raw) => CloudChat._(raw);
+
   CloudChat._(this.raw) : id = _id(raw['id']), title = raw['title'] as String {
     final chat = _object(raw['chat']);
     final history = _object(chat['history']);
@@ -66,6 +68,8 @@ class CloudTurn {
       'done': false,
     };
   }
+
+  factory CloudTurn.fromStored(String owner, CloudJson saved) => CloudTurn._(owner, saved);
 
   CloudTurn._(this._owner, CloudJson saved)
     : chatId = saved['chatId'],
@@ -131,25 +135,42 @@ class PengbaoCloud {
       '/api/v1/chats/list?include_folders=true&include_pinned=true&status=${all ? 'all' : 'active'}',
     );
     if (result is! List) throw _invalid;
-    return [for (final row in result) (id: _id(row['id']), title: row['title'] as String)];
+    final rows = [for (final row in result) (id: _id(row['id']), title: row['title'] as String)];
+    PengbaoChatCache.instance?.saveTitles(account, rows);
+    return rows;
   }
+
+  /// Conversation titles from the account's local cache, if any.
+  List<CloudTitle>? cachedTitles() => PengbaoChatCache.instance?.titles(account);
+
+  /// A cloud conversation from the local cache, synchronous for instant display.
+  CloudChat? cachedChat(String id) => PengbaoChatCache.instance?.chat(account, _id(id));
+
+  /// All cached conversations of this account (offline and local lists).
+  List<CloudChat> cachedChats() => PengbaoChatCache.instance?.chats(account) ?? const [];
 
   Future<CloudChat> open(String id) async {
     _check();
     final result = await _service._json('/api/v1/chats/${_id(id)}');
     if (result['id'] != id || result['user_id'] != account) throw const PengbaoFailure('会话不属于当前账号');
-    return CloudChat._(result);
+    final chat = CloudChat._(result);
+    PengbaoChatCache.instance?.saveChat(account, chat.id, result);
+    return chat;
   }
 
   Future<CloudTurn?> pending() async {
     _check();
     final saved = await _service._storage.read(key: _key);
     _check();
-    return saved == null ? null : CloudTurn._(account, _object(jsonDecode(saved)));
+    if (saved == null) return PengbaoChatCache.instance?.pendingTurn(account);
+    final turn = CloudTurn._(account, _object(jsonDecode(saved)));
+    PengbaoChatCache.instance?.savePendingTurn(account, turn);
+    return turn;
   }
 
   Future<void> remember(CloudTurn? turn) {
     _checkTurn(turn);
+    PengbaoChatCache.instance?.savePendingTurn(account, turn);
     return turn == null
         ? _service._storage.delete(key: _key)
         : _service._storage.write(key: _key, value: jsonEncode(turn));
@@ -262,6 +283,7 @@ class PengbaoCloud {
     }
     if (!_saved(fresh, turn.user) || !_saved(fresh, turn.assistant)) throw const PengbaoFailure('尚未确认保存，请重试');
     await remember(null);
+    PengbaoChatCache.instance?.saveChat(account, fresh.id, fresh.raw);
     return fresh;
   }
 }

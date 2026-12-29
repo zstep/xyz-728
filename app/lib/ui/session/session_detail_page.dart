@@ -31,7 +31,7 @@ import '../chat/usage_sheet.dart';
 import '../chat/widgets/activity_strip.dart' show TodoProgress;
 import '../chat/widgets/change_card.dart' show DiffCounts;
 import '../chat/widgets/live_clock.dart';
-import '../common/app_sheet.dart' show SheetIconButton, kSheetGutter;
+import '../common/app_sheet.dart' show kSheetGutter;
 import '../common/empty_view.dart';
 import '../common/expand_reveal.dart';
 import '../common/feature_tile.dart';
@@ -51,7 +51,6 @@ import '../shell/adaptive/detail_panel_keys.dart';
 import '../shell/adaptive/detail_sheet.dart';
 import '../shell/adaptive/open_detail.dart';
 import '../shell/page_frame.dart';
-import '../terminal/terminal_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'conversation_panes.dart';
@@ -247,8 +246,6 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
     }
   }
 
-  void _openTerminal() => Navigator.of(context).push(TerminalPage.route(widget.sessionId));
-
   /// The page's bar: ‹ back, the title once the hero is gone, the terminal.
   Widget _pageBar(BuildContext context, String title) => SizedBox(
     height: _pageBarHeight,
@@ -283,20 +280,14 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            // Mirrors the back button: the title stays centred.
-            GlassIconButton(icon: AppIcons.terminal, tooltip: context.l10n.hubTerminal, onPressed: _openTerminal),
+
           ],
         ),
       ),
     ),
   );
 
-  /// The panel's bar, with the terminal.
-  Widget _panelBar(BuildContext context, double height) => DetailPanelBar(
-    height: height,
-    actions: [GlassIconButton(icon: AppIcons.terminal, tooltip: context.l10n.hubTerminal, onPressed: _openTerminal)],
-  );
+  Widget _panelBar(BuildContext context, double height) => DetailPanelBar(height: height, actions: const []);
 
   @override
   Widget build(BuildContext context) {
@@ -466,10 +457,7 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
         return scroll;
       case SessionDetailMode.sheet:
         final drag = DetailSheetScope.maybeOf(context)?.dragArea;
-        final titleBar = SheetTitleBar(
-          l10n.hubSessionDetails,
-          actions: [SheetIconButton(icon: AppIcons.terminal, tooltip: l10n.hubTerminal, onPressed: _openTerminal)],
-        );
+        final titleBar = SheetTitleBar(l10n.hubSessionDetails);
         return Column(
           children: [
             drag?.call(titleBar) ?? titleBar,

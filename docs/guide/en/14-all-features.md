@@ -14,7 +14,6 @@ These require an open conversation; otherwise the page shows **No chat open**:
 - Chat details: trajectory, changes, files, progress, context, subagents and background jobs in one view.
 - Produced files: deliverables from this conversation, with preview, share and save.
 - Files: browse, search and preview files in the current workspace; see [Workspaces](17-workspaces.md).
-- Terminal: open the workspace terminal; see [Terminal](16-terminal.md).
 - Export chat log: pack the whole conversation into a ZIP.
 - Background jobs: view live output and stop running jobs.
 - Plan and goals, skills, subagents, referenced files and chats.

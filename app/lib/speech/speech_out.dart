@@ -4,8 +4,7 @@
 // heard after one short request.
 //
 // DeepSeek's voice streams PCM into one native stream (speech_audio.dart), so
-// pieces join without gaps. Any other voice goes sentence by sentence through
-// the same speaker as her voice in 伙伴小屋 (companion_voice.dart).
+// pieces join without gaps.
 
 import 'dart:async';
 import 'dart:collection';
@@ -14,14 +13,11 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../diagnostics/diagnostics_channel.dart';
-import '../companion/companion_voice.dart';
-import '../companion/companion_voice_source.dart';
 import 'deepseek_speech.dart';
 import 'speech_audio.dart';
-import 'speech_compat.dart';
+import 'speech_settings.dart';
 
 part 'ohos_speech_out.dart';
-part 'ohos_speech_preview.dart';
 
 sealed class SpeechOutEvent {
   const SpeechOutEvent();
@@ -500,183 +496,18 @@ class DeepSeekOut implements SpeechOut {
   }
 }
 
-// ── Any other voice, sentence by sentence ─────────────────────────────────
-
-int _lines = 0;
-
-/// Another voice (the phone's own, a preset service, an OpenAI-compatible or
-/// custom API) through [speaker], which the caller has set up with its settings.
-class SpeakerOut implements SpeechOut {
-  SpeakerOut(this._speaker, {this.onPlaying}) {
-    _sub = _speaker.events.listen(_heard);
-  }
-
-  final CompanionSpeaker _speaker;
-
-  /// Told when a line starts and when the last one ends (a call listens
-  /// more strictly while the voice plays).
-  final void Function(bool playing)? onPlaying;
-  final _chunker = SpeechChunker(first: 8, target: 60, max: 200);
-  final _events = StreamController<SpeechOutEvent>.broadcast();
-  late final StreamSubscription<CompanionVoiceEvent> _sub;
-  final _open = <String>{};
-  final _lineText = <String, String>{};
-  final _saidLines = <String>[];
-
-  /// Pieces not handed to the speaker yet: it fetches each line as soon as it
-  /// is queued, so only a few go ahead of the one playing.
-  final _held = Queue<String>();
-  static const _ahead = 3;
-  bool _finished = false;
-  bool _ended = false;
-  bool _started = false;
-  int _failed = 0;
-  int _said = 0;
-  Timer? _levels;
-
-  @override
-  Stream<SpeechOutEvent> get events => _events.stream;
-
-  @override
-  bool get ended => _ended;
-
-  @override
-  void add(String text) {
-    if (_finished || _ended) return;
-    _chunker.add(text);
-    _say(_chunker.take());
-  }
-
-  @override
-  void finish() {
-    if (_finished || _ended) return;
-    _finished = true;
-    _say(_chunker.take(final_: true));
-    if (_open.isEmpty && _held.isEmpty) {
-      _close(_said > 0 && _failed == _said ? const SpeechOutFailed('voice') : const SpeechOutDone());
-    }
-  }
-
-  void _say(List<String> pieces) {
-    _held.addAll(pieces);
-    _release();
-  }
-
-  void _release() {
-    while (_held.isNotEmpty && _open.length < _ahead && !_ended) {
-      final id = 'r${++_lines}';
-      final text = _held.removeFirst();
-      _open.add(id);
-      _lineText[id] = text;
-      _said++;
-      if (_said == 1) unawaited(const DiagnosticsChannel().recordVoiceStage('synthesis_requested'));
-      _speaker.speak(id, text);
-    }
-  }
-
-  void _heard(CompanionVoiceEvent event) {
-    if (!_open.contains(event.id)) return;
-    switch (event.type) {
-      case CompanionVoiceEventType.start:
-        if (!_started) {
-          unawaited(const DiagnosticsChannel().recordVoiceStage('playback_started'));
-          _started = true;
-          if (!_events.isClosed) _events.add(const SpeechOutStarted());
-        }
-        onPlaying?.call(true);
-        _animate(event.loudness);
-      case CompanionVoiceEventType.done || CompanionVoiceEventType.stopped || CompanionVoiceEventType.error:
-        if (event.type == CompanionVoiceEventType.error) _failed++;
-        if (event.type == CompanionVoiceEventType.done) _saidLines.add(_lineText[event.id] ?? '');
-        _open.remove(event.id);
-        _release();
-        if (_open.isEmpty) {
-          _levels?.cancel();
-          onPlaying?.call(false);
-          if (_finished) {
-            _close(_failed == _said ? const SpeechOutFailed('voice') : const SpeechOutDone());
-          }
-        }
-      case CompanionVoiceEventType.range:
-        // The phone's voice: a rough level while it speaks.
-        if (!_events.isClosed) _events.add(SpeechOutLevel(0.4 + Random().nextDouble() * 0.4));
-      case CompanionVoiceEventType.fallback:
-        break;
-    }
-  }
-
-  void _animate(List<double>? levels) {
-    _levels?.cancel();
-    if (levels == null || levels.isEmpty) return;
-    var i = 0;
-    _levels = Timer.periodic(const Duration(milliseconds: 40), (timer) {
-      if (i >= levels.length || _events.isClosed) {
-        timer.cancel();
-        return;
-      }
-      _events.add(SpeechOutLevel(levels[i++]));
-    });
-  }
-
-  /// Whole lines, as each finishes (the phone's voice tells no finer progress).
-  @override
-  String get heard => _joined(_saidLines);
-
-  /// The phone's voice keeps its volume; the call's echo canceller copes.
-  @override
-  void duck(bool on) {}
-
-  @override
-  bool get canDuck => false;
-
-  @override
-  void stop() {
-    if (_ended) return;
-    if (_open.isNotEmpty) _speaker.stop();
-    _open.clear();
-    _held.clear();
-    onPlaying?.call(false);
-    _close(const SpeechOutDone());
-  }
-
-  void _close(SpeechOutEvent last) {
-    if (_ended) return;
-    if (last is SpeechOutFailed) unawaited(const DiagnosticsChannel().recordVoiceStage('failed'));
-    _ended = true;
-    _levels?.cancel();
-    if (!_events.isClosed) {
-      _events.add(last);
-      unawaited(_events.close());
-    }
-    unawaited(_sub.cancel());
-  }
-}
-
-/// A voice for [settings]: DeepSeek's streamed, anything else through [speaker].
+/// A voice for [settings]: DeepSeek's streamed voice.
 SpeechOut speechOutFor(
-  CompanionVoiceSettings settings, {
+  SpeechVoiceSettings? settings, {
   required DeepSeekSpeechResolver deepseek,
   required SpeechAudio audio,
-  required CompanionSpeaker speaker,
   bool call = false,
   bool levels = false,
   DeepSeekSpeechFailure Function()? gap,
 }) {
-  if (Platform.operatingSystem == 'ohos' && settings is OhosSpeechVoiceSettings) {
-    return _OhosDeepSeekOut(deepseek, audio, voice: settings.voice, call: call, levels: levels, gap: gap);
-  }
-  if (settings.source == CompanionVoiceSource.deepseek) {
-    if (Platform.operatingSystem == 'ohos') {
-      return _OhosDeepSeekOut(deepseek, audio, voice: settings.deepseekVoice, call: call, levels: levels, gap: gap);
-    }
-    return DeepSeekOut(deepseek, audio, voice: settings.deepseekVoice, call: call, levels: levels, gap: gap);
-  }
-  if (Platform.operatingSystem == 'ohos' && settings.source != CompanionVoiceSource.system) return _OhosUnavailableOut();
-  speaker.settings = settings;
+  final voice = settings?.voice ?? 'stella';
   if (Platform.operatingSystem == 'ohos') {
-    final out = _OhosSystemOut(speaker, onPlaying: call ? (on) => unawaited(audio.playing(on)) : null);
-    if (speaker is OhosSpeechSpeaker) speaker._attachSystemOut(out, call: call);
-    return out;
+    return _OhosDeepSeekOut(deepseek, audio, voice: voice, call: call, levels: levels, gap: gap);
   }
-  return SpeakerOut(speaker, onPlaying: call ? (on) => unawaited(audio.playing(on)) : null);
+  return DeepSeekOut(deepseek, audio, voice: voice, call: call, levels: levels, gap: gap);
 }

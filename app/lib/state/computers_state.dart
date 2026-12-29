@@ -11,8 +11,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../remote/relay/webrtc_peer.dart';
-import 'android_features.dart';
 import 'hosts_state.dart';
 
 @immutable
@@ -122,8 +120,7 @@ typedef GatewayDialerFactory = GatewayDialer Function(
 
 /// Builds the dialer; tests swap in one that reaches an in-process computer.
 final gatewayDialerFactoryProvider = Provider<GatewayDialerFactory>((ref) {
-  // flutter_webrtc has no HarmonyOS implementation: stay relay-only there.
-  final peerConnector = ref.watch(webRtcAvailableProvider) ? flutterPeerConnector : null;
+  const peerConnector = null;
   return (identity, device) => GatewayDialer(
     identity: identity,
     name: device.name,

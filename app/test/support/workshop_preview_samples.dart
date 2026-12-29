@@ -244,7 +244,7 @@ Future<WorkshopPublishSample> _publishPreviewSample(
     };
     final preview = kind == 'theme'
         ? WorkshopPreviewInput.themePng(workshopSamplePreviewPng())
-        : WorkshopPreviewInput.companionPng(workshopSamplePreviewPng());
+        : WorkshopPreviewInput.themePng(workshopSamplePreviewPng());
     if (!harness.controller.selectSource(source) ||
         !harness.controller.setInput(workshopSampleInput(rights: true)) ||
         !harness.controller.setPreview(preview)) {

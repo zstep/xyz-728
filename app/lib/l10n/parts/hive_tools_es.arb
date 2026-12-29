@@ -1,0 +1,22 @@
+{
+  "@@locale": "es",
+  "hiveToolHiveLook": "Revisar Colmena",
+  "hiveToolHiveStart": "Crear sala",
+  "hiveToolHiveSay": "Enviar a sala",
+  "hiveToolHiveAnswer": "Entregar decisión",
+  "hiveToolHiveStop": "Detener sala",
+  "hiveToolHiveInvite": "Invitar miembro",
+  "hiveToolHiveKick": "Retirar miembro",
+  "hiveToolHiveConfig": "Configurar miembro",
+  "hiveToolHiveTask": "Gestionar tarea",
+  "hiveToolHiveDelete": "Eliminar sala",
+  "hiveToolRemember": "Recordar",
+  "hiveToolRecall": "Buscar recuerdo",
+  "hiveToolForget": "Olvidar",
+  "hiveToolReminder": "Recordatorio",
+  "hiveToolPhotos": "Ver fotos",
+  "hiveToolMapOpen": "Abrir mapa",
+  "hiveToolHiveLookCounts": "{devices} disp. · {rooms} salas",
+  "hiveToolBadgeResetSession": "Nueva sesión",
+  "hiveToolBadgeDefault": "Por defecto"
+}

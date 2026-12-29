@@ -5,12 +5,10 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
-import 'package:dsh_app/companion/companion_pack.dart';
 import 'package:dsh_app/update/update_http.dart';
 import 'package:dsh_app/workshop/workshop_http.dart';
 import 'package:dsh_app/workshop/workshop_models.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as image;
 
 final workshopTestOrigin = Uri.parse('https://workshop.example');
 final workshopTestAccount = Uri.parse('https://github.com');
@@ -136,8 +134,46 @@ UpdateHttpResponse workshopJsonResponse(Object? json, {int status = 200, Map<Str
   return UpdateHttpResponse(status: status, contentLength: bytes.length, headers: headers, body: Stream.value(bytes));
 }
 
-Uint8List workshopPng([int width = 32, int height = 16]) =>
-    image.encodePng(image.Image(width: width, height: height, numChannels: 4));
+Uint8List workshopPng([int width = 32, int height = 16]) {
+  // A transparent RGBA PNG (8-bit, colour type 6), generated with dart:io's zlib.
+  final raw = <int>[];
+  for (var y = 0; y < height; y++) {
+    raw.add(0);
+    for (var x = 0; x < width; x++) {
+      final hit = x == 0 && y == 0;
+      raw.addAll([hit ? 224 : 0, hit ? 48 : 0, hit ? 32 : 0, 255]);
+    }
+  }
+  List<int> chunk(String type, List<int> data) {
+    final out = <int>[];
+    final len = data.length;
+    out.addAll([(len >> 24) & 255, (len >> 16) & 255, (len >> 8) & 255, len & 255]);
+    final body = [...type.codeUnits, ...data];
+    out.addAll(body);
+    var crc = 0xffffffff;
+    for (final b in body) {
+      crc ^= b;
+      for (var i = 0; i < 8; i++) {
+        crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xedb88320 : crc >> 1;
+      }
+    }
+    final c = crc ^ 0xffffffff;
+    out.addAll([(c >> 24) & 255, (c >> 16) & 255, (c >> 8) & 255, c & 255]);
+    return out;
+  }
+  final ihdr = <int>[
+    (width >> 24) & 255, (width >> 16) & 255, (width >> 8) & 255, width & 255,
+    (height >> 24) & 255, (height >> 16) & 255, (height >> 8) & 255, height & 255,
+    8, 6, 0, 0, 0,
+  ];
+  final z = ZLibEncoder().encode(raw);
+  return Uint8List.fromList([
+    137, 80, 78, 71, 13, 10, 26, 10,
+    ...chunk('IHDR', ihdr),
+    ...chunk('IDAT', z),
+    ...chunk('IEND', const []),
+  ]);
+}
 
 Map<String, Object?> workshopPet({String id = 'cat'}) => {
   'schema': 1,
@@ -171,9 +207,6 @@ Map<String, List<int>> workshopRuntime() => {
   'runtime/cubism-framework.js': utf8.encode('test framework'),
   'runtime/shaders/test.vert': utf8.encode('test shader'),
 };
-
-String workshopRuntimeDigest() =>
-    runtimeDigest({for (final e in workshopRuntime().entries) e.key: sha256.convert(e.value).toString()});
 
 Map<String, List<int>> workshopCharacter({String name = 'Private name', int moc = 6}) => {
   'character/character.json': utf8.encode(

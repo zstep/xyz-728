@@ -31,7 +31,6 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
-import io.github.ccch1mneyyy.dsh_app.phone.skydive.SkydiveAppAliases
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -1240,7 +1239,7 @@ internal class SkydiveStreamSession(private val context: Context) {
         // 2. Caller candidates + built-in alias table
         val candidates = LinkedHashSet<String>().apply {
             addAll(extraCandidates)
-            addAll(SkydiveAppAliases.resolve(trimmed))
+            add(trimmed)
         }
         for (pkg in candidates) {
             pm.getLaunchIntentForPackage(pkg)?.let { return pkg to it }

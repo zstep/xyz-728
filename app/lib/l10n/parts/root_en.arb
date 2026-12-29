@@ -24,7 +24,6 @@
   },
   "rootSettingsBridge": "Let plugins make Root requests",
   "rootSettingsBridgeHint": "When off, plugins can't send any Root request. When on, each request is still confirmed as set above.",
-  "rootSettingsOpenTerminal": "Open Root terminal",
   "rootSettingsRevokeAll": "End all Root processes",
   "rootSettingsRevoked": "All Root processes ended",
   "rootSettingsFailed": "Didn't go through ({code})",

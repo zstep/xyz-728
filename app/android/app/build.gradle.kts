@@ -129,13 +129,6 @@ abstract class VariantResources : DefaultTask() {
     }
 }
 
-// Per-ABI runtime bundles produced by runtime/build-runtime.sh.
-val runtimeOut = rootProject.file("../../runtime/out")
-// libtawcroot.so for the opt-in tawcroot launch method (runtime/tawcroot/build.py; missing = unavailable).
-val tawcrootOut = rootProject.file("../../runtime/out-tawcroot")
-// libdsh-pty.so for interactive UID 0 PTY sessions (runtime/root-pty/build.py; missing = unavailable).
-val rootPtyOut = rootProject.file("../../runtime/out-root-pty")
-
 // versionCode is the build minute, same encoding as tooling/build_number.py:
 // (year - 2026) * 10^8 + MMDDhhmm at UTC+8. tooling/build-apk.sh passes it as
 // --build-number; this covers builds that skip the script (flutter run, the
@@ -172,10 +165,8 @@ android {
             sideBuild -> "鹏宝 AI 测试"
             else -> "鹏宝 AI"
         }
-        // java.nio.file (symlinks while unpacking the rootfs) needs API 26.
         minSdk = 26
-        // Target 28 like Termux, so the API 29+ exec restriction on app-private
-        // files does not apply to binaries inside the rootfs.
+        // Keep the existing targetSdk until the native plugins move past it.
         targetSdk = 28
         versionCode = flutter.versionCode.takeIf { it > 1 } ?: buildMinuteVersionCode()
         versionName = flutter.versionName
@@ -193,34 +184,7 @@ android {
         }
     }
 
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDir(File(tawcrootOut, "jniLibs"))
-            jniLibs.srcDir(File(rootPtyOut, "jniLibs"))
-        }
-        getByName("arm64") {
-            assets.srcDir(File(runtimeOut, "arm64-v8a/assets"))
-            jniLibs.srcDir(File(runtimeOut, "arm64-v8a/jniLibs"))
-        }
-        getByName("x64") {
-            assets.srcDir(File(runtimeOut, "x86_64/assets"))
-            jniLibs.srcDir(File(runtimeOut, "x86_64/jniLibs"))
-        }
-    }
-
     packaging {
-        // proot and friends ship as lib*.so; they must be extracted to
-        // nativeLibraryDir so they can be executed.
-        jniLibs {
-            useLegacyPackaging = true
-            // sherpa_onnx_android_* 1.13.4 and ORT Android 1.27.0 each ship an ORT 1.27.0
-            // (sherpa's own build): either serves both, with the same exports.
-            pickFirsts += "**/libonnxruntime.so"
-            // Dart uses the Sherpa C API; the C++ wrapper has no app consumer.
-            excludes += "lib/*/libsherpa-onnx-cxx-api.so"
-            // Keep the Termux binaries byte-identical to runtime/out (their hashes are in the manifest).
-            keepDebugSymbols += listOf("**/libproot.so", "**/libproot-loader.so", "**/libtalloc.so", "**/libandroid-shmem.so", "**/libtawcroot.so", "**/libdsh-pty.so")
-        }
         // BouncyCastle's Picnic signature tables (1.2 MB compressed): nothing here registers the PQC provider.
         resources.excludes += listOf(
             "org/bouncycastle/pqc/crypto/picnic/lowmcL1.bin.properties",
@@ -235,10 +199,6 @@ android {
     lint {
         // targetSdk 28 is deliberate (see docs/architecture.md); not a Play build.
         disable += "ExpiredTargetSdkVersion"
-    }
-
-    androidResources {
-        noCompress += listOf("gz", "xz", "zst", "tar")
     }
 
     signingConfigs {
@@ -274,8 +234,10 @@ android {
             // Formal releases require the release key (PENGBAO_REQUIRE_RELEASE_SIGNING=1).
             // A local build without a signing setup falls back to debug; it is not publishable.
             signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
-            // Ours on top of Flutter's: phone control's privileged process and
-            // its TLS libraries are reached by class name (see the file).
+            // Shrinks the shell APK to the plugins and native paths Pengbao actually uses.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Ours on top of Flutter's: native entry points reached by name.
             proguardFiles("proguard-rules.pro")
         }
     }
@@ -297,16 +259,7 @@ configurations.configureEach {
     resolutionStrategy.force("org.bouncycastle:bcutil-jdk15to18:1.81", "org.bouncycastle:bcprov-jdk15to18:1.81")
 }
 
-// Local JVM tests need the desktop JNI library, not Android's classes.jar.
-configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
-    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
-}
-
 dependencies {
-    // MIT. 1.27.0 exactly: sherpa-onnx 1.13.4 (pubspec.yaml) links ORT 1.27.0's symbols.
-    // 1.23.2 crashed on Snapdragon 8 Elite with Android 16 (SME, onnxruntime#27884).
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.27.0")
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.27.0")
     // Bundled Chinese OCR. SDK statistics disclosed separately; initialization is opt-in per use.
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     testImplementation("junit:junit:4.13.2")
@@ -328,7 +281,6 @@ dependencies {
     // Apache-2.0: the app's clips (launch/LaunchClipPlugin.kt). Its one-item repeat buffers the
     // next round before the seam, so a video wallpaper loops without a pause; MediaPlayer's didn't.
     implementation("androidx.media3:media3-exoplayer:1.8.0")
-    implementation("io.github.webrtc-sdk:android:150.7871.04")
 }
 
 if (variantSuffix.isNotEmpty()) {

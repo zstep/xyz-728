@@ -45,7 +45,6 @@ import '../../session/session_artifacts.dart' show SessionArtifactsPage;
 import '../../session/session_detail_page.dart' show SessionDetailPage, SessionTab;
 import '../../settings/index/settings_pages.dart' show SettingsIndex, settingsPageForLink;
 import '../../settings/settings_screen.dart';
-import '../../terminal/terminal_open.dart' show openRootTerminal, openTerminal;
 import '../canvas/canvas_view.dart' show openNativeCanvasScreen;
 import 'native_panel.dart';
 import 'native_prompt_sheet.dart';
@@ -1103,7 +1102,7 @@ Future<void> _hostRoot(
       await authorizeRoot(context, ref);
       onDone?.call();
     case DshGoHostRootEffect.terminal:
-      await openRootTerminal(context, ref);
+      break;
     case DshGoHostRootEffect.settings:
       await showRootSettingsSheet(context);
       onDone?.call();
@@ -1272,15 +1271,6 @@ Future<void> openNativePage(
       }
       final targetPath = params['path'] is String ? params['path'] as String : null;
       await navigator.push(SessionArtifactsPage.route(effectiveSession, initialPath: targetPath));
-      return;
-    case 'terminal' when params.isNotEmpty || _isExternalSessionId(effectiveSession):
-      await openTerminal(
-        context,
-        ref,
-        sessionId: _isExternalSessionId(effectiveSession) ? null : effectiveSession,
-        cwd: params['cwd'] is String ? params['cwd'] as String : null,
-        command: params['initialInput'] is String ? params['initialInput'] as String : null,
-      );
       return;
     case 'settings':
       final section = params['section'] is String ? params['section'] as String : null;

@@ -24,7 +24,6 @@
   },
   "rootSettingsBridge": "Permitir solicitudes root de plugins",
   "rootSettingsBridgeHint": "Desactivado, los plugins no pueden enviar ninguna solicitud root. Activado, cada solicitud se confirma como elegiste arriba.",
-  "rootSettingsOpenTerminal": "Abrir terminal root",
   "rootSettingsRevokeAll": "Terminar todos los procesos root",
   "rootSettingsRevoked": "Se terminaron todos los procesos root",
   "rootSettingsFailed": "No se completó ({code})",

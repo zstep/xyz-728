@@ -1,7 +1,7 @@
 import common from '@ohos.app.ability.common';
 import cryptoFramework from '@ohos.security.cryptoFramework';
 import util from '@ohos.util';
-import type { HostPhoneKey } from 'libdsh_host.so';
+import type { HostPhoneKey } from '../runtime/HostTypes';
 import { NativeHostModule, loadNativeHost } from '../runtime/NativeHost';
 import { RuntimeChannelError } from '../runtime/RuntimeCore';
 import { PhoneEffects, PhoneEffectDenied, PhoneEffectResult } from './PhoneEffects';

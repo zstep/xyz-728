@@ -2,13 +2,11 @@ import PastePlugin from '../plugins/PastePlugin';
 import AppLinksPlugin from '../plugins/AppLinksPlugin';
 import SecretsPlugin from '../plugins/SecretsPlugin';
 import AttachmentFilesPlugin from '../plugins/AttachmentFilesPlugin';
-import IslandsPlugin from '../plugins/IslandsPlugin';
 import NotifyPlugin from '../plugins/NotifyPlugin';
 import { FlutterAbility, FlutterEngine } from '@ohos/flutter_ohos';
 import ConnectivityPlugin from '../plugins/ConnectivityPlugin';
 import RemoteBackgroundPlugin from '../plugins/RemoteBackgroundPlugin';
 import { GeneratedPluginRegistrant } from '../plugins/GeneratedPluginRegistrant';
-import { RuntimePlugin } from '../runtime/RuntimePlugin';
 import { RuntimeController } from '../runtime/RuntimeController';
 import FilesMediaPlugin from '../plugins/FilesMediaPlugin';
 import AuthorizedWorkspacesPlugin from '../plugins/AuthorizedWorkspacesPlugin';
@@ -31,17 +29,11 @@ import LaunchClipPlugin from '../plugins/LaunchClipPlugin';
 import MediaVideoPlugin from '../plugins/MediaVideoPlugin';
 import VoicePlugin from '../plugins/VoicePlugin';
 import SpeechPlugin from '../plugins/SpeechPlugin';
-import CompanionVoicePlugin from '../plugins/CompanionVoicePlugin';
-import StreamingAsrPlugin from '../plugins/StreamingAsrPlugin';
-import CompanionWidgetPlugin from '../plugins/CompanionWidgetPlugin';
 import Want from '@ohos.app.ability.Want';
 import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import window from '@ohos.window';
 
 export default class EntryAbility extends FlutterAbility {
-  private static readonly onVoiceCallBackground = (ability: object, active: boolean): void => {
-    RuntimeController.setVoiceCallBackground(ability, active);
-  };
   private keyboardLog: OhosKeyboardLog = new OhosKeyboardLog();
   private remoteBackground?: RemoteBackgroundPlugin;
 
@@ -73,11 +65,8 @@ export default class EntryAbility extends FlutterAbility {
     this.keyboardLog.setForeground(true);
     PastePlugin.onForeground(this);
     AppLinksPlugin.onForeground(this);
-    RuntimeController.onForeground(this);
     VoicePlugin.onForeground(this);
     SpeechPlugin.onForeground(this);
-    CompanionVoicePlugin.onForeground(this);
-    StreamingAsrPlugin.onForeground(this);
     NativeFilesPlugin.onForeground(this);
     AuthorizedWorkspacesPlugin.onForeground(this);
     NativeMediaPlugin.onForeground(this);
@@ -91,11 +80,8 @@ export default class EntryAbility extends FlutterAbility {
     this.keyboardLog.setForeground(false);
     PastePlugin.onBackground(this);
     AppLinksPlugin.onBackground(this);
-    RuntimeController.onBackground(this);
     VoicePlugin.onBackground(this);
     SpeechPlugin.onBackground(this);
-    CompanionVoicePlugin.onBackground(this);
-    StreamingAsrPlugin.onBackground(this);
     NativeFilesPlugin.onBackground(this);
     AuthorizedWorkspacesPlugin.onBackground(this);
     NativeMediaPlugin.onBackground(this);
@@ -111,10 +97,7 @@ export default class EntryAbility extends FlutterAbility {
     this.keyboardLog.setForeground(false);
     this.keyboardLog.detach();
     SpeechPlugin.onDestroy(this);
-    CompanionVoicePlugin.onDestroy(this);
-    StreamingAsrPlugin.onBackground(this);
     PastePlugin.onBackground(this);
-    RuntimeController.onDestroy(this);
     AuthorizedWorkspacesPlugin.onBackground(this);
     super.onDestroy();
   }
@@ -129,10 +112,8 @@ export default class EntryAbility extends FlutterAbility {
     GeneratedPluginRegistrant.registerWith(flutterEngine)
     flutterEngine.getPlugins()?.add(new SecretsPlugin())
     flutterEngine.getPlugins()?.add(new AttachmentFilesPlugin())
-    flutterEngine.getPlugins()?.add(new RuntimePlugin())
     flutterEngine.getPlugins()?.add(new FilesMediaPlugin())
     flutterEngine.getPlugins()?.add(new WebFilesPlugin())
-    flutterEngine.getPlugins()?.add(new IslandsPlugin())
     flutterEngine.getPlugins()?.add(new NotifyPlugin())
     flutterEngine.getPlugins()?.add(new NativeFilesPlugin())
     flutterEngine.getPlugins()?.add(new AuthorizedWorkspacesPlugin())
@@ -146,11 +127,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new PastePlugin())
     flutterEngine.getPlugins()?.add(new HmsSharePlugin())
     flutterEngine.getPlugins()?.add(new VoicePlugin())
-    SpeechPlugin.observeBackgroundCall(EntryAbility.onVoiceCallBackground)
     flutterEngine.getPlugins()?.add(new SpeechPlugin())
-    flutterEngine.getPlugins()?.add(new CompanionVoicePlugin())
-    flutterEngine.getPlugins()?.add(new StreamingAsrPlugin())
-    flutterEngine.getPlugins()?.add(new CompanionWidgetPlugin())
     flutterEngine.getPlugins()?.add(new ShortcutsPlugin())
     flutterEngine.getPlugins()?.add(new LauncherIconPlugin())
     flutterEngine.getPlugins()?.add(new PictureShortcutPlugin())

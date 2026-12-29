@@ -328,7 +328,6 @@ class WorkshopClient {
       if (!RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(requestId)) workshopInvalid('workshop_bad_request_id');
       final caps = await capabilities();
       if (!caps.features.uploads) workshopInvalid('workshop_upload_disabled');
-      if (metadata.kind == 'companion' && !caps.features.companion) workshopInvalid('workshop_companion_disabled');
       if (!caps.kinds.contains(metadata.kind) || !metadata.supported) workshopInvalid('workshop_unsupported_kind');
       if (!caps.licenses.contains(metadata.license) || metadata.size > caps.archiveBytes) {
         workshopInvalid('workshop_bad_metadata');
@@ -378,7 +377,7 @@ class WorkshopClient {
   }) async {
     if (limit < 1 || limit > 100) workshopInvalid('workshop_bad_query');
     if (cursor != null) _submissionId(cursor);
-    final headers = {...await _identity(credential), 'X-Workshop-Supported-Kinds': 'companion,theme'};
+    final headers = {...await _identity(credential), 'X-Workshop-Supported-Kinds': 'theme'};
     final map = workshopMap(
       await _json(
         'GET',

@@ -11,8 +11,6 @@ import '../../runtime/android_background_turns.dart';
 import '../../state/sessions_state.dart';
 import '../../state/ui_mode_state.dart';
 import '../modes/mode_switch.dart';
-import '../pengbao/pengbao_page.dart';
-import '../pengbao/pengbao_session.dart';
 import '../shell/home_shell.dart';
 import '../theme/theme.dart';
 import 'web_home.dart';
@@ -52,17 +50,13 @@ class _ModeHomeState extends ConsumerState<ModeHome> {
       _handoff = id == null ? const DshWebTarget(newSession: true) : DshWebTarget(sessionId: id);
     }
     _shown = mode.mode;
-    final session = PengbaoSession.of(context);
     final native = widget.native ?? const HomeShell();
     final Widget home = mode.web
         ? KeyedSubtree(
             key: const ValueKey(UiMode.web),
             child: widget.web?.call(_handoff) ?? WebHome(initial: _handoff),
           )
-        : KeyedSubtree(
-            key: const ValueKey(UiMode.native),
-            child: session == null ? native : PengbaoWorkspace(session: session, child: native),
-          );
+        : KeyedSubtree(key: const ValueKey(UiMode.native), child: native);
     // A launch into 伙伴 or 酒馆 opens that page over the home first.
     return ModeLaunch(
       child: AnimatedSwitcher(

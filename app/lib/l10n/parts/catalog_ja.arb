@@ -6,8 +6,6 @@
   "catalogArtifactsSummary": "プレビュー・共有・保存",
   "catalogFiles": "ファイル",
   "catalogFilesSummary": "閲覧とプレビュー",
-  "catalogTerminal": "ターミナル",
-  "catalogTerminalSummary": "ワークスペースのターミナル",
   "catalogExport": "チャットログをエクスポート",
   "catalogExportSummary": "ZIPにまとめる",
   "catalogJobs": "バックグラウンドタスク",

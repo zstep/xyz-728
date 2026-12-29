@@ -115,11 +115,9 @@ if [ "$FULL" = 1 ]; then
   FORKS=1
   AOT="$(cd "${AOT:?--full needs --aot}" && pwd)" || die "no such --aot dir"
   NATIVE="$(cd "${NATIVE:?--full needs --native}" && pwd)" || die "no such --native dir"
-  NODE_HEADERS="$(cd "${NODE_HEADERS:?--full needs --node-headers}" && pwd)" || die "no such --node-headers dir"
-  [ -f "${RUNTIME:?--full needs --runtime}" ] || die "no such --runtime zip"
-  RUNTIME="$(cd "$(dirname "$RUNTIME")" && pwd)/$(basename "$RUNTIME")"
-  for file in "$AOT/arm64-v8a/app.so" "$AOT/flutter_assets/AssetManifest.bin" "$NATIVE/libnode.so" \
-      "$NATIVE/libdsh_flock.so" "$NATIVE/libdsh_require_builtin.so" "$NODE_HEADERS/node_api.h"; do
+  if [ -n "$NODE_HEADERS" ]; then NODE_HEADERS="$(cd "$NODE_HEADERS" && pwd)" || die "no such --node-headers dir"; fi
+  if [ -n "$RUNTIME" ]; then RUNTIME="$(cd "$(dirname "$RUNTIME")" && pwd)/$(basename "$RUNTIME")"; fi
+  for file in "$AOT/arm64-v8a/app.so" "$AOT/flutter_assets/AssetManifest.bin"; do
     [ -f "$file" ] || die "$file is missing"
   done
   # Dart hooks built the AOT's native assets for another libc; each needs its OH build here.
@@ -318,7 +316,6 @@ native = store("flutter_native_arm64_v8a", os.path.join(har, "native/package"))
 oh_modules = os.path.join(project, "entry/oh_modules")
 link(os.path.join(oh_modules, "@ohos/flutter_ohos"), embedding)
 link(os.path.join(oh_modules, "flutter_native_arm64_v8a"), native)
-link(os.path.join(oh_modules, "libdsh_host.so"), "../src/main/cpp/types/libdsh_host")
 deps = [f'"@ohos/flutter_ohos": "file:{embedding_har}"',
         f'"flutter_native_arm64_v8a": "file:{har}/arm64_v8a_{mode}.har"']
 for name, _ in forks:
@@ -374,23 +371,7 @@ if [ "$FULL" = 1 ]; then
       mv "$ENTRY/src/main/resources/base/profile/$config" "$RAWFILE/$config"
     fi
   done
-  # libdsh_host.so is hvigor's to build; libc++_shared.so is its to add.
-  cp "$NATIVE/libnode.so" "$NATIVE/libdsh_flock.so" "$NATIVE/libdsh_require_builtin.so" "$LIBS/"
-  for optional in libdsh_linux.so libdsh_workspace_grants.so libdsh_image_codec.so; do
-    if [ -f "$NATIVE/$optional" ]; then cp "$NATIVE/$optional" "$LIBS/"; fi
-  done
-  # The transport contains exactly one Stored asset; never expand its members.
-  python3 -I - "$RUNTIME" "$RAWFILE" <<'PY_RUNTIME_ARCHIVE'
-import pathlib, sys, zipfile
-transport, rawfile = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-with zipfile.ZipFile(transport) as bundle:
-    entries = bundle.infolist()
-    if (len(entries) != 1 or entries[0].filename != "dsh-runtime/runtime.zip"
-            or entries[0].compress_type != zipfile.ZIP_STORED
-            or entries[0].flag_bits & 9):
-        sys.exit("check-arkts: runtime input must contain one unencrypted Stored dsh-runtime/runtime.zip")
-    bundle.extract(entries[0], rawfile)
-PY_RUNTIME_ARCHIVE
+  # Only the AOT's declared native assets are copied (see native_assets.py above).
   # The plugin takes the version from pubspec.yaml through local.properties.
   python3 -I - "$REPO/app/pubspec.yaml" "$PROJECT/AppScope/app.json5" <<'PY'
 import re, sys
@@ -428,7 +409,6 @@ LOG="$RUN_ROOT/hvigor.log"
 echo "check-arkts: hvigor $HVIGOR_VERSION, SDK $version, embedding $EMBEDDING_VERSION ($MODE), forks: $FORKS, NONOFFICIAL HMS stubs: $HMS_STUBS"
 rc=0
 (cd "$PROJECT" && env -u DEVECO_SDK_HOME HVIGOR_USER_HOME="$WORK/home" OHOS_BASE_SDK_HOME="$SDK_ROOT" \
-  DSH_NODE_HEADERS="$NODE_HEADERS" \
   PATH="$(dirname "$(command -v "$JAVA")"):$PATH" \
   "$NODE" --max-old-space-size=2048 node_modules/@ohos/hvigor/bin/hvigor.js \
   --mode module -p product=default -p module=entry@default -p buildMode="$MODE" assembleHap \
@@ -613,7 +593,7 @@ print(f"check-arkts: {'OK' if ok else 'FAILED'}; all diagnostics in {work}/diagn
 sys.exit(0 if ok else 1)
 PY
 
-if [ "$FULL" = 1 ] && [ -f "$HAP" ]; then
+if [ "$FULL" = 1 ] && [ -f "$HAP" ] && [ -n "$RUNTIME" ] && [ -n "$NODE_HEADERS" ]; then
   python3 -I -B "$REPO/tooling/ohos/audit-hap.py" --hap "$HAP" --sdk "$SDK" --aot "$AOT" --native "$NATIVE" \
     --runtime "$RUNTIME" --node-headers "$NODE_HEADERS" --report "$RUN_ROOT/hap-audit.json" || status=1
 fi

@@ -12,7 +12,6 @@ import 'package:dsh_app/links/page_links.dart';
 import 'package:dsh_app/ui/features/feature_catalog.dart';
 import 'package:dsh_app/ui/features/feature_format.dart';
 import 'package:dsh_app/ui/settings/index/spots.dart';
-import 'package:dsh_app/ui/terminal/terminal_page.dart';
 import 'package:dsh_app/ui/web/web_target.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,14 +112,6 @@ void main() {
     });
 
     test('native terminal and global settings have no redundant web fallback', () {
-      final terminal = items.firstWhere((i) => i.id == 'terminal');
-      expect(terminal.needsSession, isTrue);
-      expect(terminal.webOnly, isFalse);
-      final page = terminal.native!('s1');
-      expect(page, isA<TerminalPage>());
-      expect((page as TerminalPage).sessionId, 's1');
-      expect(terminal.webFor(null), isNull);
-      expect(terminal.webFor('s1'), isNull);
       // Settings left 全部功能 for 设置; their links still open the page.
       expect(pageForId('agent-loop', null), isA<AgentLoopSettingsPage>());
     });

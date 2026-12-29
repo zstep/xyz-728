@@ -8,12 +8,9 @@
 import 'dart:async';
 
 import 'package:dsh_remote/dsh_remote.dart' show GatewayPairLink, formatPairingFingerprint;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../l10n/l10n.dart';
 import '../../remote/relay/relay_backend.dart';
@@ -34,11 +31,10 @@ import 'host_key_dialog.dart' show activateHost;
 typedef PairingScannerBuilder = Widget Function(BuildContext context, ValueChanged<String> onCode);
 
 final pairingScannerProvider = Provider<PairingScannerBuilder>((ref) {
-  // HarmonyOS has no mobile_scanner: the system scan page reads the code there.
   if (ref.watch(operatingSystemProvider) == 'ohos') {
     return (context, onCode) => _SystemScanner(onCode: onCode);
   }
-  return (context, onCode) => _CameraScanner(onCode: onCode);
+  return (context, onCode) => _ScannerUnavailable(message: context.l10n.remotePairScannerFailed);
 });
 
 class RemotePairingPage extends ConsumerStatefulWidget {
@@ -820,136 +816,7 @@ class _FailedStep extends ConsumerWidget {
   }
 }
 
-// ── The camera ──────────────────────────────────────────────────────────────
-
-class _CameraScanner extends StatefulWidget {
-  const _CameraScanner({required this.onCode});
-
-  final ValueChanged<String> onCode;
-
-  @override
-  State<_CameraScanner> createState() => _CameraScannerState();
-}
-
-class _CameraScannerState extends State<_CameraScanner> {
-  final _controller = MobileScannerController(
-    formats: const [BarcodeFormat.qrCode],
-    detectionSpeed: DetectionSpeed.noDuplicates,
-  );
-  bool _reported = false;
-  late final Future<void> _initialization;
-
-  @override
-  void initState() {
-    super.initState();
-    // Android disables ML Kit's eager provider for OCR privacy. Both the camera
-    // and photo decoder need the shared SDK before mobile_scanner uses it.
-    _initialization = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? const MethodChannel('dsh/app').invokeMethod<void>('initializePairingScanner')
-        : Future<void>.value();
-  }
-
-  @override
-  void dispose() {
-    unawaited(_controller.dispose());
-    super.dispose();
-  }
-
-  void _report(BarcodeCapture capture) {
-    if (!mounted || _reported) return;
-    for (final code in capture.barcodes) {
-      final text = code.rawValue;
-      if (text == null || text.isEmpty) continue;
-      _reported = true;
-      unawaited(_controller.stop());
-      widget.onCode(text);
-      return;
-    }
-  }
-
-  /// A screenshot of the code instead of the camera (no camera permission).
-  Future<void> _fromImage() async {
-    final l10n = context.l10n;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final XFile? picked;
-    try {
-      picked = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
-    } catch (_) {
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.remotePairImageNoCode)));
-      return;
-    }
-    if (picked == null || !mounted) return;
-    BarcodeCapture? capture;
-    try {
-      await _initialization;
-      if (!mounted) return;
-      capture = await _controller.analyzeImage(picked.path, formats: const [BarcodeFormat.qrCode]);
-    } catch (_) {
-      if (mounted) messenger?.showSnackBar(SnackBar(content: Text(l10n.remotePairScannerFailed)));
-      return;
-    }
-    if (!mounted) return;
-    if (capture == null || capture.barcodes.every((b) => (b.rawValue ?? '').isEmpty)) {
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.remotePairImageNoCode)));
-      return;
-    }
-    _report(capture);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        FutureBuilder<void>(
-          future: _initialization,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _CameraUnavailable(message: l10n.remotePairScannerFailed);
-            }
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return MobileScanner(
-              controller: _controller,
-              onDetect: _report,
-              errorBuilder: (context, error) => _CameraUnavailable(
-                message: error.errorCode == MobileScannerErrorCode.permissionDenied
-                    ? l10n.remotePairCameraDenied
-                    : l10n.remotePairCameraFailed,
-              ),
-            );
-          },
-        ),
-        const IgnorePointer(child: CustomPaint(painter: _FramePainter())),
-        Positioned(
-          right: 10,
-          bottom: 10,
-          child: Material(
-            color: Colors.black.withValues(alpha: 0.45),
-            shape: const StadiumBorder(),
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: () => unawaited(_fromImage()),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(AppIcons.gallery, size: 16, color: Colors.white),
-                    const SizedBox(width: 6),
-                    Text(l10n.remotePairFromImage, style: const TextStyle(color: Colors.white, fontSize: 13)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
+// ── Unavailable scanner placeholder
 
 /// HarmonyOS: a button that opens the system scan page (Scan Kit, through
 /// `dsh/app.scanQrCode`). That page owns the camera and has its own album entry,
@@ -1028,6 +895,13 @@ class _SystemScannerState extends State<_SystemScanner> {
   }
 }
 
+class _ScannerUnavailable extends StatelessWidget {
+  const _ScannerUnavailable({required this.message});
+  final String message;
+  @override
+  Widget build(BuildContext context) => _CameraUnavailable(message: message);
+}
+
 class _CameraUnavailable extends StatelessWidget {
   const _CameraUnavailable({required this.message});
 
@@ -1058,34 +932,4 @@ class _CameraUnavailable extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Four corner brackets around the middle of the preview.
-class _FramePainter extends CustomPainter {
-  const _FramePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final side = size.shortestSide * 0.64;
-    final rect = Rect.fromCenter(center: size.center(Offset.zero), width: side, height: side);
-    final arm = side * 0.16;
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.9)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    for (final (corner, dx, dy) in [
-      (rect.topLeft, 1.0, 1.0),
-      (rect.topRight, -1.0, 1.0),
-      (rect.bottomLeft, 1.0, -1.0),
-      (rect.bottomRight, -1.0, -1.0),
-    ]) {
-      canvas
-        ..drawLine(corner, corner.translate(arm * dx, 0), paint)
-        ..drawLine(corner, corner.translate(0, arm * dy), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_FramePainter oldDelegate) => false;
 }

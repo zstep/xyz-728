@@ -282,8 +282,7 @@ void main() {
             unavailable: 'workshop_other_origin',
           ),
           _known(stateInstalled(id: 'lost'), unavailable: 'workshop_not_found'),
-          _local(stateInstalled(id: 'broken', issue: 'workshop_pet_bad_pack')),
-          _local(stateInstalled(kind: 'companion', id: 'she', version: '3.1.0')),
+          _local(stateInstalled(id: 'broken', issue: 'workshop_theme_no_pack')),
           _local(_untrusted),
         ]),
       );
@@ -298,7 +297,6 @@ void main() {
       expect(find.text('1.0.0 · 来自别的工坊'), findsOneWidget);
       expect(find.text('1.0.0 · 工坊里现在找不到它'), findsOneWidget);
       expect(find.text('1.0.0 · 这个包损坏了'), findsOneWidget);
-      expect(find.text('伙伴 · 3.1.0'), findsOneWidget);
       // No trusted receipt: the local id and the problem, nothing guessed.
       expect(find.text('user:untrusted'), findsOneWidget);
       expect(find.text('安装记录对不上'), findsOneWidget);
@@ -306,7 +304,7 @@ void main() {
     });
 
     testWidgets('a problem code nobody has named gets the general line', (tester) async {
-      await _pump(tester, _list([_local(stateInstalled(issue: 'workshop_companion_disabled'))]));
+      await _pump(tester, _list([_local(stateInstalled(issue: 'workshop_unknown_code'))]));
 
       expect(find.text('1.0.0 · 这一项有问题'), findsOneWidget);
       _expectNoRawText();
@@ -401,7 +399,7 @@ void main() {
         tester,
         _list([
           _known(
-            stateInstalled(issue: 'workshop_pet_bad_pack'),
+            stateInstalled(issue: 'workshop_theme_no_pack'),
             unavailable: 'workshop_version_withdrawn',
             withdrawn: true,
           ),

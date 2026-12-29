@@ -337,7 +337,7 @@ void main() {
     expect(bots.history, isEmpty);
   });
 
-  testWidgets('switching preserves cloud drafts, Bot history and independent model requests', (tester) async {
+  testWidgets('switching tabs preserves drafts, Bot history and independent model requests', (tester) async {
     await connect('android');
     await pumpMobile(tester, service);
     Future<void> tap(Finder finder) async {
@@ -348,11 +348,12 @@ void main() {
     }
 
     await tester.enterText(editor, 'unsent cloud');
-    await chooseBackend(tester, 'Bot');
+    await switchTab(tester, 'Bots');
     expect(find.byType(AttachButton), findsNothing);
     expect(find.text('unsent cloud'), findsNothing);
-    await tap(find.text('Bot 市场'));
-    await tap(find.text('Editor'));
+    await botsDrawer(tester);
+    await tap(find.byKey(const ValueKey('bots-market')));
+    await tap(find.byKey(const ValueKey('market-bot-team-demo')));
     expect(find.text('选用并对话'), findsOneWidget);
     await tester.tap(find.text('选用并对话'));
     await tester.pump();
@@ -362,20 +363,22 @@ void main() {
       await tester.pump();
     }
     await settle(tester);
-    expect(find.text('Editor'), findsOneWidget);
+    expect(find.byKey(const ValueKey('bots-title')), findsOneWidget);
+    expect(find.text('Editor'), findsWidgets);
     await tester.enterText(editor, 'local');
     await tap(find.byIcon(AppIcons.send));
-    expect(find.text('hello world'), findsOneWidget);
-    await chooseBackend(tester, '会话');
+    expect(find.text('hello world'), findsWidgets);
+    await switchTab(tester, '会话');
     expect(find.text('unsent cloud'), findsOneWidget);
     expect(find.text('hello world'), findsNothing);
-    await chooseBackend(tester, 'Bot');
-    expect(find.text('hello world'), findsOneWidget);
-    await tap(find.byKey(const ValueKey('chat-new-chat')));
+    await switchTab(tester, 'Bots');
+    expect(find.text('hello world'), findsWidgets);
+    await botsDrawer(tester);
+    await tap(find.byKey(const ValueKey('bots-new-thread')));
     expect(find.text('hello world'), findsNothing);
-    await tap(find.text('历史会话'));
+    await botsDrawer(tester);
     await tap(find.text('local'));
-    expect(find.text('hello world'), findsOneWidget);
+    expect(find.text('hello world'), findsWidgets);
     expect(jsonEncode(server.requests), isNot(contains('unsent cloud')));
   });
 }

@@ -282,7 +282,6 @@
   "phoneRomStock": "순정 / 기타",
   "phoneRestrictedAccessibility": "접근성",
   "phoneRestrictedOpenAccessibility": "접근성 켜러 가기",
-  "phoneRestrictedOverlay": "플로팅 창",
   "phoneRestrictedOpenOverlay": "플로팅 창 켜러 가기",
   "phoneRestrictedTryAccessibility": "먼저 '접근성'에서 DSH 스위치를 한 번 탭하고, '제한된 설정' 팝업이 뜨면 '확인'을 누르세요. 이 단계를 거쳐야 아래 옵션이 나타나요.",
   "phoneRestrictedOpenInfoStep": "여기로 돌아와 '앱 정보 열기'를 탭하세요.",

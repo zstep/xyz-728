@@ -43,7 +43,6 @@ import '../session/session_artifacts.dart';
 import '../session/session_detail_page.dart';
 import '../share_code/profile_share_sheet.dart';
 import '../shell/session_search_page.dart';
-import '../terminal/terminal_page.dart';
 import '../theme/app_icons.dart';
 import '../web/web_target.dart';
 import '../workspace/workspaces_page.dart';
@@ -230,16 +229,6 @@ final featureSections = <FeatureSection>[
       needsSession: true,
       requiresDsh: true,
       native: (id) => WorkspaceFilesPage(sessionId: _session(id)),
-    ),
-    FeatureItem.localized(
-      id: 'terminal',
-      title: (l10n) => l10n.catalogTerminal,
-      summary: (l10n) => l10n.catalogTerminalSummary,
-      icon: AppIcons.terminal,
-      tile: FeatureKind.terminal,
-      needsSession: true,
-      requiresDsh: true,
-      native: (id) => TerminalPage(sessionId: _session(id)),
     ),
     FeatureItem.localized(
       id: 'export',

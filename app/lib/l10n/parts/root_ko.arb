@@ -24,7 +24,6 @@
   },
   "rootSettingsBridge": "플러그인의 Root 요청 허용",
   "rootSettingsBridgeHint": "끄면 플러그인이 Root 요청을 전혀 보낼 수 없습니다. 켜도 각 요청은 위에서 정한 방식으로 확인합니다.",
-  "rootSettingsOpenTerminal": "Root 터미널 열기",
   "rootSettingsRevokeAll": "모든 Root 프로세스 종료",
   "rootSettingsRevoked": "모든 Root 프로세스를 종료했습니다",
   "rootSettingsFailed": "완료하지 못했습니다({code})",

@@ -78,5 +78,7 @@
   "voiceCloudSection": "클라우드 인식 서비스",
   "voiceCloudFooter": "녹음이 인식을 위해 이 서비스로 전송돼요. 키는 이 기기에만 저장돼요.",
   "voiceCloudBaseHelper": "/v1까지만 입력하세요. 앱이 …/audio/transcriptions를 요청해요",
-  "voiceCloudModelHelper": "예: whisper-1, FunAudioLLM/SenseVoiceSmall"
+  "voiceCloudModelHelper": "예: whisper-1, FunAudioLLM/SenseVoiceSmall",
+  "voiceCloudAddress": "주소",
+  "voiceCloudModel": "모델"
 }

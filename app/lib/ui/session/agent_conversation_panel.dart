@@ -84,7 +84,6 @@ import '../shell/adaptive/detail_sheet.dart';
 import '../shell/drawer/drawer_destination.dart';
 import '../shell/page_frame.dart' show GlassIconButton;
 import '../shell/quick_panel.dart' show DrawerDestinationLook;
-import '../terminal/terminal_open.dart';
 import '../workspace/text_prompt.dart' show showTextPrompt;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -803,13 +802,6 @@ class _Basics extends ConsumerWidget {
                 title: l10n.commonVersion,
                 value: version,
               ),
-            // The same terminal as a DSH chat's, opened in this chat's folder.
-            setting(
-              key: const ValueKey('agent-overview-terminal'),
-              icon: AppIcons.terminal,
-              title: l10n.botsTerminal,
-              onTap: () => unawaited(openTerminal(context, ref, cwd: view.transcript.cwd ?? view.session?.cwd)),
-            ),
             setting(
               key: const ValueKey('agent-overview-settings'),
               icon: AppIcons.settings,

@@ -29,6 +29,8 @@ class PengbaoComputer extends ChangeNotifier {
   bool _reconnect = false;
   Timer? _watch;
   bool _discovering = false;
+  bool _auto = false;
+  bool _paused = false;
 
   int _selection = 0;
 
@@ -48,9 +50,8 @@ class PengbaoComputer extends ChangeNotifier {
     if (_discovering) return;
     _discovering = true;
     if (auto) {
-      _watch ??= Timer.periodic(const Duration(seconds: 15), (_) {
-        if (!_disposed && !_discovering) unawaited(_refreshQuietly());
-      });
+      _auto = true;
+      _startWatch();
     }
     final selection = _selection;
     try {
@@ -79,6 +80,28 @@ class PengbaoComputer extends ChangeNotifier {
     } finally {
       _discovering = false;
     }
+  }
+
+  void _startWatch() {
+    if (_disposed || _paused) return;
+    _watch ??= Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!_disposed && !_discovering && !_paused) unawaited(_refreshQuietly());
+    });
+  }
+
+  /// The app went to the background: stop the 15 s device poll.
+  void pause() {
+    _paused = true;
+    _watch?.cancel();
+    _watch = null;
+  }
+
+  /// Back in front: cached state stays visible, the poll restarts and the
+  /// device list refreshes quietly.
+  Future<void> resume() async {
+    _paused = false;
+    if (_auto) _startWatch();
+    await _refreshQuietly();
   }
 
   Future<void> _refreshQuietly() async {
@@ -366,6 +389,7 @@ class PengbaoComputer extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _paused = true;
     _watch?.cancel();
     _watch = null;
     _detach(clearView: true);

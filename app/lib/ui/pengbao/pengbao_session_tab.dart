@@ -1,0 +1,1251 @@
+// 会话 tab of the lightweight shell: a conversation first, with the session
+// drawer pulled from the left edge (cloud, local cache, same-account
+// computers). Cached chats render immediately; the server refreshes them in
+// the background. Streaming updates only the message list via a notifier.
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../l10n/l10n.dart';
+import '../../pengbao/pengbao_chat_cache.dart';
+import '../../pengbao/pengbao_computer.dart';
+import '../../pengbao/pengbao_relay.dart' show DesktopDevice;
+import '../../pengbao/pengbao_service.dart';
+import '../../pengbao/pengbao_voice.dart';
+import '../../state/attachments.dart';
+import '../../state/settings_state.dart';
+import '../chat/chat_chrome.dart';
+import '../chat/chat_header.dart';
+import '../chat/composer.dart';
+import '../chat/empty_actions.dart' show QuietChip, SuggestionTint;
+import '../chat/empty_state.dart' show ChatEmptyState, ChatSuggestion, defaultSuggestions;
+import '../chat/model_sheet.dart' show ComposerFootPill, ModelChip, shortModelName;
+import '../chat/voice/chat_voice.dart';
+import '../chat/voice/voice_controller.dart';
+import '../chat/widgets/attachments.dart' show AttachButton, AttachSource, showAttachMenu;
+import '../chat/secret_mask.dart';
+import '../chat/widgets/read_only_bar.dart';
+import '../common/app_sheet.dart';
+import '../common/keyboard_inset.dart';
+import '../common/status_dot.dart';
+import '../pengbao/pengbao_session.dart';
+import '../pengbao/pengbao_update_sheet.dart';
+import '../shell/brand_mark.dart';
+import '../theme/app_icons.dart';
+import '../theme/theme.dart';
+import 'pengbao_widgets.dart';
+
+class PengbaoSessionTab extends ConsumerStatefulWidget {
+  const PengbaoSessionTab({
+    super.key,
+    required this.devices,
+    required this.onOpenAllFeatures,
+    required this.onOpenSettings,
+    required this.onSwitchToBots,
+  });
+
+  final ValueNotifier<List<DesktopDevice>> devices;
+  final VoidCallback onOpenAllFeatures;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onSwitchToBots;
+
+  @override
+  ConsumerState<PengbaoSessionTab> createState() => PengbaoSessionTabState();
+}
+
+class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with WidgetsBindingObserver {
+  bool _inited = false;
+  late PengbaoSession _session;
+  late final PengbaoComputer _computer;
+  late final VoiceInputController _cloudVoice;
+  late final VoiceInputController _remoteVoice;
+  final _prompt = TextEditingController();
+  final _remotePrompt = TextEditingController();
+  final _filter = TextEditingController();
+  final _scroll = ScrollController();
+  final _edges = ChatScrollEdges();
+  final _uploads = <PengbaoUpload>[];
+  final _streamTick = ValueNotifier<int>(0);
+  PengbaoVoice? _voice;
+  CloudChat? _chat;
+  CloudTurn? _turn;
+  List<PengbaoModel> _models = const [];
+  List<CloudTitle> _titles = const [];
+  List<CloudChat> _localChats = const [];
+  String? _model;
+  String? _error;
+  String? _loadError;
+  String? _lastChatId;
+  bool _ready = false;
+  bool _busy = false;
+  bool _loading = false;
+  bool _loadingChat = false;
+  bool _conflict = false;
+  bool _drawerOpen = false;
+  bool _stayLocal = false;
+  bool _autoConnecting = false;
+  Completer<void>? _cancel;
+  int _openSeq = 0;
+  int _scrollSeq = 0;
+  Timer? _draftTimer;
+  Timer? _scrollTimer;
+  bool _restoringDraft = false;
+  bool _restoringScroll = false;
+
+  PengbaoService get _service => _session.service;
+  PengbaoCloud get _cloud => _session.cloud;
+  PengbaoChatCache? get _cache => PengbaoChatCache.instance;
+  String get _account => _cloud.account;
+  bool get _remote => !_stayLocal && (_computer.ready || _computer.offline);
+  bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty;
+  bool get _editable => !_busy && (_remote || _turn == null);
+  String get _conversationKey {
+    if (_remote) {
+      final desk = _computer;
+      return 'remote:${desk.device?.id ?? 'none'}:${desk.active ?? 'new'}';
+    }
+    return _chat?.id ?? _turn?.chatId ?? 'new';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_inited) return;
+    final session = PengbaoSession.of(context);
+    if (session == null) return;
+    _inited = true;
+    _session = session;
+    _computer = PengbaoComputer(_cloud)..addListener(_onDevice);
+    _cloudVoice = chatVoiceInput(ref, _prompt, () => mounted);
+    _remoteVoice = chatVoiceInput(ref, _remotePrompt, () => mounted);
+    _prompt.addListener(_draftChanged);
+    _remotePrompt.addListener(_draftChanged);
+    _filter.addListener(_filterChanged);
+    _scroll.addListener(_scrollChanged);
+    final cache = _cache;
+    _lastChatId = cache?.lastChat(_account);
+    final cachedTitles = _cloud.cachedTitles();
+    if (cachedTitles != null) _titles = cachedTitles;
+    if (_lastChatId != null) {
+      final cached = _cloud.cachedChat(_lastChatId!);
+      if (cached != null) {
+        _chat = cached;
+        _model = cached.model;
+      }
+    }
+    _localChats = _cloud.cachedChats();
+    unawaited(_connect());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _draftTimer?.cancel();
+    _scrollTimer?.cancel();
+    _voice?.cancel();
+    _cloudVoice.dispose();
+    _remoteVoice.dispose();
+    _computer.removeListener(_onDevice);
+    _computer.dispose();
+    _prompt.dispose();
+    _remotePrompt.dispose();
+    _filter.dispose();
+    _scroll.dispose();
+    _edges.dispose();
+    _streamTick.dispose();
+    _stop();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _voice?.cancel();
+      _computer.pause();
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _service.signedIn) {
+      // The cache is already on screen; refresh devices quietly.
+      unawaited(_computer.resume());
+    }
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  void _onDevice() {
+    if (!mounted) return;
+    widget.devices.value = List<DesktopDevice>.of(_computer.devices);
+    if (_autoConnecting && _computer.ready) {
+      _autoConnecting = false;
+      _stayLocal = _draft || _turn != null || _busy;
+    }
+    if (!_computer.ready) _remotePrompt.clear();
+    _rebuild();
+    if (_remote) {
+      _restoreDraftForCurrent();
+      _restoreScrollForCurrent();
+    }
+  }
+
+  void _filterChanged() => _rebuild();
+
+  void _draftChanged() {
+    if (_restoringDraft) return;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 300), _saveDraftNow);
+  }
+
+  void _saveDraftNow() {
+    final cache = _cache;
+    if (cache == null) return;
+    final key = _conversationKey;
+    if (_remote) {
+      cache.saveDraft(_account, key, _remotePrompt.text);
+    } else {
+      cache.saveDraft(_account, key, _prompt.text);
+    }
+  }
+
+  void _restoreDraftForCurrent() {
+    final cache = _cache;
+    if (cache == null) return;
+    final text = cache.draft(_account, _conversationKey) ?? '';
+    _restoringDraft = true;
+    try {
+      final controller = _remote ? _remotePrompt : _prompt;
+      if (controller.text != text) controller.text = text;
+      controller.selection = TextSelection.collapsed(offset: controller.text.length);
+    } finally {
+      _restoringDraft = false;
+    }
+  }
+
+  void _scrollChanged() {
+    if (_restoringScroll) return;
+    _scrollTimer?.cancel();
+    _scrollTimer = Timer(const Duration(milliseconds: 250), _saveScrollNow);
+  }
+
+  void _saveScrollNow() {
+    final cache = _cache;
+    if (cache == null || !_scroll.hasClients) return;
+    cache.saveScrollOffset(_account, _conversationKey, _scroll.offset);
+  }
+
+  void _restoreScrollForCurrent() {
+    final seq = ++_scrollSeq;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || seq != _scrollSeq || !_scroll.hasClients) return;
+      final offset = _cache?.scrollOffset(_account, _conversationKey);
+      if (offset != null) {
+        _restoringScroll = true;
+        final max = _scroll.position.maxScrollExtent;
+        _scroll.jumpTo(offset.clamp(0.0, max));
+        _restoringScroll = false;
+      } else {
+        _bottom();
+      }
+    });
+  }
+
+  Future<void> _connect() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final models = await _service.models();
+      final pending = await _cloud.pending();
+      if (!mounted) return;
+      _models = models;
+      _turn ??= pending;
+      if (_turn != null) {
+        final id = _turn!.chatId;
+        if (id != null) {
+          _lastChatId = id;
+          final cached = _cloud.cachedChat(id);
+          if (cached != null) _chat = cached;
+        }
+        _model = _turn!.model;
+      }
+      _selectModel(_turn?.model ?? _chat?.model ?? _model);
+      _ready = true;
+      _loading = false;
+      _restoreDraftForCurrent();
+      _rebuild();
+      if (_turn == null) {
+        if (_chat != null) {
+          _openSeq++;
+          unawaited(_refreshChat(_chat!.id, _openSeq));
+        } else if (_lastChatId != null) {
+          unawaited(_open(_lastChatId, refresh: true));
+        }
+      }
+      _restoreScrollForCurrent();
+      unawaited(_reloadHistory());
+      unawaited(_discover(_computer));
+    } catch (error) {
+      if (!mounted) return;
+      _loading = false;
+      _error = error is PengbaoFailure ? error.message : '无法连接鹏宝服务，请检查网络后重试';
+      _rebuild();
+    }
+  }
+
+  Future<void> _discover(PengbaoComputer computer) async {
+    _autoConnecting = true;
+    try {
+      await computer.discover(auto: true);
+    } catch (_) {
+      if (mounted && _autoConnecting) _error = '暂时无法获取电脑列表，可继续使用本机';
+    }
+    if (mounted && _autoConnecting) _rebuild();
+  }
+
+  Future<void> _reloadHistory() async {
+    if (!_ready) return;
+    try {
+      final rows = await _cloud.list();
+      if (!mounted) return;
+      _titles = rows;
+      _localChats = _cloud.cachedChats().where((c) => !rows.any((r) => r.id == c.id)).toList();
+      _rebuild();
+    } catch (_) {
+      // Cached titles stay on screen.
+    }
+  }
+
+  void _upsertTitle(CloudChat chat) {
+    _titles = [(id: chat.id, title: chat.title), ..._titles.where((row) => row.id != chat.id)];
+    _cache?.saveTitles(_account, _titles);
+    _localChats = _cloud.cachedChats().where((c) => !_titles.any((r) => r.id == c.id)).toList();
+  }
+
+  void _selectModel(String? model) {
+    _model = _models.any((item) => item.id == model) ? model : _models.firstOrNull?.id;
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _conflict = false;
+    });
+    try {
+      await action();
+    } catch (error) {
+      if (!mounted) return;
+      _error = error is PengbaoFailure ? error.message : '操作未完成，请检查网络或设备存储后重试';
+      _conflict = error is PengbaoFailure && error.statusCode == 409;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _cancel = null;
+        });
+      }
+    }
+  }
+
+  void _rememberChat(String? id) {
+    _cache?.saveLastChat(_account, id);
+    if (id != null) _lastChatId = id;
+  }
+
+  Future<void> _open(String? id, {bool refresh = false}) async {
+    if (!_ready || !_editable) return;
+    if (_remote) {
+      await _openRemote(id);
+      return;
+    }
+    if (_draft && id != (_chat?.id) && !await confirmPengbao(context, '切换会话并舍弃未发送的草稿？')) return;
+    if (!mounted) return;
+    _saveDraftNow();
+    _saveScrollNow();
+    _resetDraft();
+    final seq = ++_openSeq;
+    final cached = id == null ? null : _cloud.cachedChat(id);
+    if (cached != null) {
+      _chat = cached;
+      _selectModel(cached.model);
+      _loadError = null;
+      _loadingChat = false;
+      _rememberChat(id);
+      _restoreDraftForCurrent();
+      _rebuild();
+      _restoreScrollForCurrent();
+      unawaited(_refreshChat(id!, seq));
+      return;
+    }
+    _chat = null;
+    _selectModel(null);
+    _loadingChat = id != null;
+    _loadError = null;
+    _rememberChat(id);
+    _restoreDraftForCurrent();
+    _rebuild();
+    if (id == null) {
+      _bottom();
+      return;
+    }
+    try {
+      final fresh = await _cloud.open(id);
+      if (!mounted || seq != _openSeq) return;
+      _chat = fresh;
+      _loadingChat = false;
+      _selectModel(fresh.model);
+      _restoreDraftForCurrent();
+      _rebuild();
+      _restoreScrollForCurrent();
+    } catch (error) {
+      if (!mounted || seq != _openSeq) return;
+      _loadingChat = false;
+      _error = error is PengbaoFailure ? error.message : '会话加载失败';
+      _rebuild();
+    }
+  }
+
+  Future<void> _refreshChat(String id, int seq) async {
+    try {
+      final fresh = await _cloud.open(id);
+      if (!mounted || seq != _openSeq || _chat?.id != id) return;
+      _chat = fresh;
+      _selectModel(fresh.model);
+      _loadError = null;
+      _rebuild();
+    } catch (_) {
+      if (!mounted || seq != _openSeq || _chat?.id != id) return;
+      _loadError = '刷新失败，已显示缓存内容';
+      _rebuild();
+    }
+  }
+
+  void _resetDraft() {
+    _restoringDraft = true;
+    _prompt.clear();
+    _remotePrompt.clear();
+    _restoringDraft = false;
+    _uploads.clear();
+    _chat = null;
+    _turn = null;
+    _model = null;
+    _error = null;
+    _loadError = null;
+    _conflict = false;
+    _cancel = null;
+  }
+
+  void _remove(PengbaoUpload item) => setState(() => _uploads.remove(item));
+
+  Future<void> _pick() => _run(() async {
+    final source = await showAttachMenu(context);
+    if (!mounted || source == null) return;
+    final picker = _session.picker ?? createAttachmentPicker();
+    final limit = maxAttachments - _uploads.length;
+    final selected = switch (source) {
+      AttachSource.gallery => PickedAttachments(await picker.pickImages(limit: limit)),
+      AttachSource.camera => PickedAttachments([?await picker.takePhoto()]),
+      AttachSource.files => await picker.pickFiles(
+        limit: limit,
+        heldBytes: _uploads.fold(0, (n, item) => n + item.bytes.length),
+      ),
+    };
+    if (!mounted) return;
+    _error = selected.problem;
+    for (final item in selected.attachments) {
+      final upload = PengbaoUpload(item.name, item.bytes);
+      _uploads.add(upload);
+      await _upload(upload);
+      if (!mounted) return;
+    }
+  });
+
+  Future<void> _upload(PengbaoUpload item) async {
+    final cancel = Completer<void>();
+    setState(() {
+      _cancel = cancel;
+      item.error = null;
+    });
+    try {
+      await _cloud.upload(
+        item,
+        abort: cancel.future,
+        onProcessing: () {
+          if (mounted) setState(() {});
+        },
+      );
+    } catch (error) {
+      item.error = cancel.isCompleted
+          ? '上传已停止'
+          : error is PengbaoFailure
+          ? error.message
+          : '上传中断';
+      if (!_service.signedIn) rethrow;
+    } finally {
+      if (mounted) setState(() => _cancel = null);
+    }
+  }
+
+  void _stop() {
+    if (_cancel case final cancel?) {
+      if (!cancel.isCompleted) cancel.complete();
+    }
+  }
+
+  Future<void> _send() => _run(() async {
+    final cloud = _cloud;
+    if (_turn == null) {
+      final prompt = _prompt.text.trim();
+      if (prompt.isEmpty && _uploads.isEmpty) return;
+      _turn = cloud.start(_chat, _model!, prompt.isEmpty ? '请查看附件' : prompt, _uploads);
+      _prompt.clear();
+      _uploads.clear();
+      _saveDraftNow();
+      _rebuild();
+    }
+    final turn = _turn!;
+    await cloud.remember(turn);
+    if (!mounted) return;
+    final cancel = Completer<void>();
+    setState(() => _cancel = cancel);
+    final answer = StringBuffer();
+    try {
+      await for (final part in cloud.generate(turn, cancel.future)) {
+        if (!mounted || cancel.isCompleted) break;
+        answer.write(part);
+        turn.assistant['content'] = answer.toString();
+        _streamTick.value++;
+        _bottom();
+      }
+      if (cancel.isCompleted || answer.isEmpty) throw const PengbaoFailure('未完成生成，请重试');
+    } catch (error) {
+      if (mounted && _service.signedIn) await cloud.remember(turn);
+      if (cancel.isCompleted) throw const PengbaoFailure('生成已停止');
+      rethrow;
+    }
+    if (!mounted) return;
+    turn.assistant['done'] = true;
+    setState(() => _cancel = null);
+    _streamTick.value++;
+    await _save();
+  });
+
+  Future<void> _save({bool branch = false}) async {
+    final turn = _turn!;
+    final chat = await _cloud.save(turn, branch: branch);
+    if (!mounted) return;
+    _chat = chat;
+    _turn = null;
+    _upsertTitle(chat);
+    _rememberChat(chat.id);
+    if (chat.tip != turn.assistant['id']) _error = '已保存到原分支，当前显示网页端最新分支';
+    _streamTick.value++;
+    _rebuild();
+    _bottom();
+  }
+
+  Future<void> _edit() => _run(() async {
+    final turn = _turn!;
+    if (!await confirmPengbao(context, turn.complete ? '放弃待保存的回复？' : '返回编辑并放弃本次生成的内容？')) return;
+    await _cloud.remember(null);
+    if (!mounted) return;
+    if (!turn.complete) {
+      _prompt.text = turn.user['content'] as String? ?? '';
+      _uploads.addAll(messageFiles(turn.user).map((file) => PengbaoUpload.saved(turn, file)));
+    }
+    _turn = null;
+    _saveDraftNow();
+    _rebuild();
+  });
+
+  Future<void> _readAloud(String text) => _run(() async {
+    final voice = _voice = PengbaoVoice(_cloud);
+    _rebuild();
+    try {
+      await voice.read(text, _rebuild);
+    } finally {
+      _voice = null;
+      _rebuild();
+    }
+  });
+
+  Future<void> _modelsSheet() async {
+    if (!_editable) return;
+    final picked = await showPengbaoModelSheet(context, _models, _model);
+    if (mounted && picked != null) {
+      setState(() {
+        _model = picked;
+        _error = null;
+        _conflict = false;
+      });
+    }
+  }
+
+  Future<void> _devices() async {
+    if (!_ready) return;
+    final desk = _computer;
+    await _run(() => desk.discover());
+    if (!mounted || !_ready || _computer != desk) return;
+    final target = await showAppSheet<DesktopDevice>(
+      context,
+      isScrollControlled: true,
+      builder: (sheet) => ListenableBuilder(
+        listenable: desk,
+        builder: (context, _) {
+          final theme = Theme.of(context);
+          final muted = theme.colorScheme.onSurface.withValues(alpha: 0.38);
+          return SafeArea(
+            top: false,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const ListTile(
+                  title: Text('选择设备'),
+                  subtitle: Text('同账号在线电脑自动发现，无需电脑端确认；离线设备灰显，可查看已缓存会话。'),
+                ),
+                ListTile(
+                  key: const ValueKey('device-local'),
+                  leading: const Icon(AppIcons.thisPhone),
+                  title: const Text('使用本机'),
+                  selected: !_remote,
+                  onTap: () => Navigator.pop(context, const DesktopDevice(id: '', name: '')),
+                ),
+                if (desk.devices.isEmpty)
+                  const ListTile(title: Text('暂无同账号电脑'))
+                else
+                  for (final device in desk.devices)
+                    ListTile(
+                      key: ValueKey('device-${device.id}'),
+                      leading: Icon(AppIcons.computer, color: device.online ? null : muted),
+                      title: Text(device.name, style: device.online ? null : TextStyle(color: muted)),
+                      subtitle: Text(
+                        '设备尾号 ${device.suffix} · ${device.online ? '在线' : '离线'}',
+                        style: device.online ? null : TextStyle(color: muted),
+                      ),
+                      selected: desk.device?.id == device.id,
+                      onTap: () => Navigator.pop(context, device),
+                    ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted || target == null || _computer != desk) return;
+    if (_remotePrompt.text.isNotEmpty && !await confirmPengbao(context, '切换设备并舍弃电脑会话的草稿？')) return;
+    if (!mounted || _computer != desk) return;
+    _remotePrompt.clear();
+    _autoConnecting = false;
+    _stayLocal = target.id.isEmpty;
+    if (target.id.isEmpty) {
+      unawaited(_local());
+    } else {
+      final current = desk.devices.where((device) => device.id == target.id).firstOrNull ?? target;
+      unawaited(desk.select(current));
+    }
+  }
+
+  /// Opens the device picker from outside (全部功能).
+  void openDevices() {
+    if (mounted) unawaited(_devices());
+  }
+
+  Future<void> _local() => _run(() async {
+    _remotePrompt.clear();
+    await _computer.switchToLocal();
+  });
+
+  Future<void> _openRemote(String? id) async {
+    if (id == null && _computer.offline) return;
+    if (_remotePrompt.text.isNotEmpty && !await confirmPengbao(context, '切换会话并舍弃电脑会话的草稿？')) return;
+    if (!mounted || !_remote) return;
+    _saveDraftNow();
+    _saveScrollNow();
+    _remotePrompt.clear();
+    _computer.open(id);
+    _restoreDraftForCurrent();
+    _rebuild();
+    _restoreScrollForCurrent();
+  }
+
+  void _openDrawer() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _drawerOpen = true);
+  }
+
+  void _closeDrawer() {
+    if (_drawerOpen) setState(() => _drawerOpen = false);
+  }
+
+  /// Android back closes the drawer first.
+  bool closeOverlays() {
+    if (!_drawerOpen) return false;
+    _closeDrawer();
+    return true;
+  }
+
+  void _bottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  Widget _drawerContent() {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final query = _filter.text.trim().toLowerCase();
+    final cloudRows = _titles.where((row) => row.title.toLowerCase().contains(query)).toList();
+    final localRows = _localChats
+        .where((chat) => chat.title.toLowerCase().contains(query) && !_titles.any((r) => r.id == chat.id))
+        .toList();
+    final desk = _computer;
+    final remote = _remote;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+          child: Row(
+            children: [
+              Text('会话', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              const Spacer(),
+              TextButton.icon(
+                key: const ValueKey('session-new-chat'),
+                onPressed: _ready && _editable ? () {
+                  _closeDrawer();
+                  unawaited(_open(null));
+                } : null,
+                icon: const Icon(AppIcons.add, size: 18),
+                label: const Text('新对话'),
+              ),
+              IconButton(
+                key: const ValueKey('session-refresh'),
+                tooltip: '刷新',
+                onPressed: _ready && !_busy ? () {
+                  unawaited(_reloadHistory());
+                  if (_remote) {
+                    unawaited(_computer.refresh());
+                  } else if (_chat != null) {
+                    unawaited(_refreshChat(_chat!.id, ++_openSeq));
+                  } else {
+                    unawaited(_connect());
+                  }
+                } : null,
+                icon: const Icon(AppIcons.refresh, size: 19),
+              ),
+              IconButton(
+                key: const ValueKey('session-devices'),
+                tooltip: '切换设备',
+                onPressed: _ready ? () {
+                  _closeDrawer();
+                  unawaited(_devices());
+                } : null,
+                icon: Icon(remote ? AppIcons.computer : AppIcons.thisPhone, size: 20),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: TextField(
+            key: const ValueKey('session-search'),
+            controller: _filter,
+            decoration: InputDecoration(
+              hintText: '搜索会话',
+              prefixIcon: const Icon(AppIcons.search, size: 19),
+              isDense: true,
+              filled: true,
+              fillColor: theme.colorScheme.onSurface.withValues(alpha: 0.05),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+            children: [
+              _eyebrow(context, '云端会话'),
+              if (cloudRows.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Text('暂无会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
+                ),
+              for (final row in cloudRows)
+                PengbaoSideRow(
+                  key: ValueKey('cloud-session-${row.id}'),
+                  icon: AppIcons.cloud,
+                  title: row.title,
+                  selected: _chat?.id == row.id,
+                  onTap: () {
+                    _closeDrawer();
+                    unawaited(_open(row.id));
+                  },
+                ),
+              _eyebrow(context, '本地会话'),
+              if (localRows.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Text('暂无本地会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
+                ),
+              for (final chat in localRows)
+                PengbaoSideRow(
+                  key: ValueKey('local-session-${chat.id}'),
+                  icon: AppIcons.thisPhone,
+                  title: chat.title,
+                  selected: _chat?.id == chat.id,
+                  onTap: () {
+                    _closeDrawer();
+                    unawaited(_open(chat.id));
+                  },
+                ),
+              _eyebrow(context, '同账号电脑'),
+              if (desk.devices.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Text('暂无同账号电脑', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
+                ),
+              for (final device in desk.devices)
+                PengbaoSideRow(
+                  key: ValueKey('drawer-device-${device.id}'),
+                  icon: AppIcons.computer,
+                  title: device.online ? device.name : '${device.name} · 离线',
+                  subtitle: device.online ? '在线 · 可查看电脑会话并对话' : '离线 · 仅可查看已缓存历史（只读）',
+                  muted: !device.online,
+                  selected: remote && desk.device?.id == device.id,
+                  onTap: () {
+                    if (device.online) {
+                      unawaited(desk.select(device));
+                    } else {
+                      unawaited(desk.openOffline(device));
+                    }
+                  },
+                ),
+              if (remote) ...[
+                _eyebrow(context, desk.offline ? '电脑会话 · 离线缓存' : '电脑会话'),
+                if (desk.sessions.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    child: Text(
+                      desk.offline ? '该设备暂无已缓存会话' : '暂无电脑会话',
+                      style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+                    ),
+                  ),
+                for (final s in desk.sessions)
+                  PengbaoSideRow(
+                    key: ValueKey('remote-session-${s.sessionId}'),
+                    icon: AppIcons.chat,
+                    title: s.title?.trim().isNotEmpty == true ? s.title! : '新会话',
+                    subtitle: desk.offline ? '离线缓存 · 只读' : null,
+                    muted: desk.offline,
+                    selected: desk.active == s.sessionId,
+                    onTap: () {
+                      _closeDrawer();
+                      unawaited(_openRemote(s.sessionId));
+                    },
+                  ),
+              ],
+            ],
+          ),
+        ),
+        PengbaoDrawerFooter(
+          icon: remote ? AppIcons.computer : AppIcons.thisPhone,
+          title: remote ? (desk.device?.name ?? '电脑') : '本机',
+          subtitle: remote
+              ? (desk.offline ? '离线 · 只读' : desk.ready ? '在线 · 同账号电脑' : '连接中…')
+              : _ready
+              ? '直连鹏宝'
+              : '连接中',
+          online: remote ? desk.ready : _ready,
+          onAllFeatures: widget.onOpenAllFeatures,
+          onSettings: widget.onOpenSettings,
+        ),
+      ],
+    );
+  }
+
+  Widget _eyebrow(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+    child: Text(
+      text,
+      style: AppType.eyebrow(color: DshColors.of(context).textTertiary),
+    ),
+  );
+
+  Widget _tray() => ConstrainedBox(
+    constraints: const BoxConstraints(maxHeight: 110),
+    child: ListView(
+      shrinkWrap: true,
+      children: [
+        for (final item in _uploads)
+          ListTile(
+            dense: true,
+            leading: Icon(item.file != null ? AppIcons.done : AppIcons.file),
+            title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              item.error ??
+                  (item.file != null
+                      ? '已上传'
+                      : item.processing
+                      ? '处理中…'
+                      : '上传中…'),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (item.error != null)
+                  IconButton(
+                    tooltip: '重试上传',
+                    onPressed: _busy ? null : () => _run(() => _upload(item)),
+                    icon: const Icon(AppIcons.retry),
+                  ),
+                IconButton(
+                  tooltip: '移除附件',
+                  onPressed: _busy ? null : () => _remove(item),
+                  icon: const Icon(AppIcons.close),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _pending(CloudTurn turn) {
+    final branch = _conflict;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (_busy && _cancel != null)
+          TextButton(onPressed: _stop, child: const Text('停止生成'))
+        else if (_busy)
+          Text(turn.complete ? '正在保存…' : '准备生成…')
+        else ...[
+          if (_voice != null) TextButton(onPressed: _voice!.cancel, child: const Text('停止朗读')),
+          Text(turn.complete ? '待同步' : '生成未完成'),
+          TextButton(onPressed: _edit, child: Text(turn.complete ? '放弃' : '返回编辑')),
+          FilledButton(
+            onPressed: turn.complete ? () => _run(() => _save(branch: branch)) : _send,
+            child: Text(turn.complete ? (_conflict ? '保存为分支' : '重试保存') : '重新生成'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<CloudJson> _messagesFor(List<CloudJson> deskMessages, String deskPartial) {
+    final remote = _remote;
+    final turn = remote ? null : _turn;
+    if (remote) {
+      return [
+        ...deskMessages,
+        if (deskPartial.isNotEmpty) {'role': 'assistant', 'content': deskPartial},
+      ];
+    }
+    return [
+      for (final node in _chat?.path ?? const <CloudJson>[])
+        if (turn == null || (node['id'] != turn.user['id'] && node['id'] != turn.assistant['id'])) node,
+      if (turn != null) ...[turn.user, turn.assistant],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final settings = ref.watch(settingsProvider.select((s) => (s.chatSuggestions, s.hardwareEnterSends)));
+    final desk = _computer;
+    final remote = _remote;
+    final offline = remote && desk.offline;
+    final selectedModel = _models.where((m) => m.id == _model).firstOrNull;
+    final modelLabel = selectedModel == null
+        ? null
+        : shortModelName(selectedModel.name.isEmpty ? selectedModel.id : selectedModel.name);
+    final deviceName = desk.device?.name ?? l10n.commonRemoteHost;
+    final statusLabel = remote
+        ? (offline ? '$deviceName · 离线' : desk.ready ? '$deviceName · 在线' : '$deviceName · 连接中')
+        : (_ready ? '本机 · 直连鹏宝' : '连接中');
+    final title = remote
+        ? desk.sessions.where((s) => s.sessionId == desk.active).firstOrNull?.title ?? '电脑会话'
+        : _chat?.title ?? l10n.commonNewChat;
+    final viewport = ChatViewport.of(context);
+    final header = ChatChrome.headerHeightOf(context, typing: false);
+    final generating = !remote && _cancel != null;
+    final canStop = remote ? (desk.ready && desk.running) : generating;
+    final prompt = remote ? _remotePrompt : _prompt;
+    final canSend =
+        canStop ||
+        (_ready && _editable && !offline && (remote || _model != null) && (remote || _uploads.every((item) => item.file != null)));
+    final hasAttachments = !remote && _uploads.isNotEmpty;
+
+    Widget body = _SessionConversationBody(
+      state: this,
+      l10n: l10n,
+      messages: remote ? _messagesFor(desk.messages, desk.partial) : _messagesFor(const [], ''),
+      edges: _edges,
+      scroll: _scroll,
+      loadingChat: _loadingChat || (_loading && !_ready),
+      ready: _ready,
+      offline: offline,
+      chatSuggestions: settings.$1,
+      onBottom: _bottom,
+    );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        KeyboardInsetScope(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            resizeToAvoidBottomInset: true,
+            body: ChatChrome(
+              edges: _edges,
+              aside: false,
+              veiled: true,
+              header: ChatHeader(
+                dshSession: false,
+                backend: 'pengbao',
+                title: title,
+                status: HeaderStatus(_ready && !offline ? StatusTone.ok : StatusTone.idle, statusLabel),
+                onOpenDrawer: _openDrawer,
+                onTitleTap: _openDrawer,
+                onNewChat: _ready && _editable && !offline ? () => _open(null) : null,
+                scrolledUnder: _edges.scrolledUnder,
+                trailing: remote || modelLabel == null
+                    ? null
+                    : ModelChip.custom(label: modelLabel, onTap: _modelsSheet, grouped: true),
+              ),
+              palette: const SizedBox.shrink(),
+              body: Padding(
+                padding: EdgeInsets.only(top: header, bottom: ChatLayout.overlap),
+                child: body,
+              ),
+              composer: [
+                if (_ready) PengbaoUpdateBanner(updater: _session.updater),
+                if (_busy || desk.loading) const LinearProgressIndicator(),
+                if (_loadError case final notice?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Text(notice, style: TextStyle(color: DshColors.of(context).warning)),
+                  ),
+                if ((remote ? desk.problem ?? _error : _error) case final error?)
+                  Text(
+                    error,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                if (!_ready && !_busy && _error != null)
+                  TextButton(onPressed: () => _run(_connect), child: const Text('重试连接')),
+                if (!remote && desk.pending)
+                  TextButton(onPressed: _busy ? null : _local, child: Text('正在连接 $deviceName · 保持本机')),
+                if (!remote && !desk.pending && desk.notice != null && !desk.local && !_stayLocal)
+                  TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
+                if (_ready && !remote && _model == null) const Text('当前账号没有可用的文本模型'),
+                if (hasAttachments) _tray(),
+                if (offline)
+                  ReadOnlyBar(text: '$deviceName 已离线，仅可查看已缓存的历史会话')
+                else if (!remote && _turn != null)
+                  _pending(_turn!)
+                else
+                  ComposerSlot(
+                    builder: (context, keyboardInset, maxLines) => Composer(
+                      key: ObjectKey(prompt),
+                      controller: prompt,
+                      connected: canSend,
+                      running: canStop,
+                      busy: !remote && _busy && !generating,
+                      sessionReady: true,
+                      hardwareEnterSends: settings.$2,
+                      keyboardInset: keyboardInset,
+                      maxLines: maxLines,
+                      placeholder: remote ? '发给 $deviceName' : '给鹏宝发消息',
+                      onSend: remote
+                          ? () {
+                              if (!canSend) return;
+                              final draft = prompt.text;
+                              unawaited(
+                                desk.send(draft.trim(), () {
+                                  if (mounted && prompt.text == draft) prompt.clear();
+                                }),
+                              );
+                            }
+                          : _send,
+                      onStop: remote ? desk.cancel : _stop,
+                      hasAttachments: hasAttachments,
+                      leading: !remote
+                          ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
+                          : null,
+                      voice: remote ? _remoteVoice : _cloudVoice,
+                      footer: viewport.composerOpens && !remote && modelLabel != null
+                          ? ComposerFootPill(
+                              label: modelLabel,
+                              semanticsLabel: l10n.viewModelLabel(modelLabel),
+                              onTap: _modelsSheet,
+                            )
+                          : null,
+                      accessory: !remote && _cancel != null && (prompt.text.isNotEmpty || hasAttachments)
+                          ? IconButton(
+                              onPressed: _stop,
+                              tooltip: '停止上传',
+                              icon: const Icon(AppIcons.stop),
+                            )
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (!_drawerOpen) PengbaoEdgeSwipe(onOpen: _openDrawer),
+        PengbaoDrawer(
+          open: _drawerOpen,
+          onClose: _closeDrawer,
+          drawerKey: const ValueKey('session-drawer'),
+          child: _drawerContent(),
+        ),
+      ],
+    );
+  }
+}
+
+class _SessionConversationBody extends StatelessWidget {
+  const _SessionConversationBody({
+    required this.state,
+    required this.l10n,
+    required this.messages,
+    required this.edges,
+    required this.scroll,
+    required this.loadingChat,
+    required this.ready,
+    required this.offline,
+    required this.chatSuggestions,
+    required this.onBottom,
+  });
+
+  final PengbaoSessionTabState state;
+  final L10n l10n;
+  final List<CloudJson> messages;
+  final ChatScrollEdges edges;
+  final ScrollController scroll;
+  final bool loadingChat;
+  final bool ready;
+  final bool offline;
+  final bool chatSuggestions;
+  final VoidCallback onBottom;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: state._streamTick,
+      builder: (context, _, _) {
+        final messages = state._messagesFor(state._computer.messages, state._computer.partial);
+        if (messages.isEmpty && loadingChat) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (messages.isEmpty) {
+          final remote = state._remote;
+          final desk = state._computer;
+          return Align(
+            alignment: const Alignment(0, -0.25),
+            child: SingleChildScrollView(
+              child: ChatEmptyState(
+                connected: true,
+                hero: const BrandMark(size: 60),
+                workspace: remote ? desk.device?.name : l10n.commonThisPhone,
+                onWorkspace: remote || !ready ? null : state._devices,
+                options: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    QuietChip(
+                      label: 'Bots',
+                      icon: AppIcons.bot,
+                      onTap: ready ? state.widget.onSwitchToBots : null,
+                    ),
+                    QuietChip(
+                      label: '历史会话',
+                      icon: AppIcons.history,
+                      onTap: ready ? state._openDrawer : null,
+                    ),
+                  ],
+                ),
+                tips: const ['语音输入和朗读使用网页端配置'],
+                suggestions: !chatSuggestions || offline
+                    ? const []
+                    : remote
+                    ? defaultSuggestions
+                    : const [
+                        ChatSuggestion(AppIcons.tip, '整理思路', '帮我梳理下面的想法，提炼关键问题和下一步行动。'),
+                        ChatSuggestion(
+                          AppIcons.code,
+                          '检查代码',
+                          '帮我检查这段代码，解释问题并给出修改建议。',
+                          tint: SuggestionTint.violet,
+                        ),
+                        ChatSuggestion(
+                          AppIcons.file,
+                          '总结资料',
+                          '请提炼这份资料的要点，并列出需要进一步确认的细节。',
+                          tint: SuggestionTint.teal,
+                        ),
+                        ChatSuggestion(
+                          AppIcons.bot,
+                          '制定计划',
+                          '请先了解我的目标和时间安排，再帮我制定一份可执行的计划。',
+                          tint: SuggestionTint.amber,
+                        ),
+                      ],
+                onSuggestion: (suggestion) => state._prompt.text = suggestion.prompt,
+              ),
+            ),
+          );
+        }
+        final generating = !state._remote && state._cancel != null;
+        return NotificationListener<ScrollNotification>(
+          onNotification: (event) {
+            edges.reportTop(event.metrics);
+            edges.reportBottom(event.metrics);
+            return false;
+          },
+          child: KeyboardBottomFollower(
+            controller: scroll,
+            child: ListView.builder(
+              controller: scroll,
+              padding: const EdgeInsets.all(16),
+              itemCount: messages.length,
+              itemBuilder: (context, index) {
+                final message = messages[index];
+                final streaming = generating && index == messages.length - 1 && message['role'] == 'assistant';
+                final text = message['content'] is String ? message['content'] as String : '';
+                return pengbaoMessageBubble(
+                  context,
+                  message,
+                  streaming: streaming,
+                  onReadAloud: state._busy || (state._remote && state._computer.running)
+                      ? null
+                      : () => state._readAloud(maskSecrets(text, mark: '')),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

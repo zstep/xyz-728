@@ -31,7 +31,6 @@ import 'package:dsh_app/ui/onboarding/welcome_page.dart';
 import 'package:dsh_app/ui/phone/phone_control_screen.dart';
 import 'package:dsh_app/ui/session/session_detail_page.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
-import 'package:dsh_app/ui/terminal/terminal_page.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
 import 'package:dsh_app/state/session_search.dart';
 import 'package:dsh_app/state/update_state.dart';
@@ -60,7 +59,6 @@ import '../../shell/golden_harness.dart';
 import '../../replay/support/rich_conversation.dart';
 import '../../search/support.dart';
 import '../../share/support.dart' show firstReply, shareChatState;
-import '../../terminal/support.dart';
 import '../support.dart';
 
 const _out = String.fromEnvironment('LANDSCAPE_OUT');
@@ -223,15 +221,6 @@ void main() {
       overrides: phoneOverrides(PhoneTestRuntime(const LocalRuntimeState(loaded: true, status: runningRuntime))),
     );
   }, before: (tester, _) => settlePhone(tester));
-  capture(
-    'terminal',
-    (_) => goldenApp(
-      home: const TerminalPage(sessionId: 's1'),
-      brightness: Brightness.light,
-      overrides: terminalOverrides(FakeTerminalBackend()..createdScreen = sampleScreen),
-    ),
-    before: (tester, _) => settleTerminal(tester),
-  );
   capture(
     'cordis',
     (_) => goldenApp(home: const CordisPage(), brightness: Brightness.light, overrides: cordisOverrides()),

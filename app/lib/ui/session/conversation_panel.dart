@@ -11,7 +11,6 @@ import '../../state/quick_panel_state.dart';
 import '../common/segmented_pill.dart';
 import '../shell/drawer/drawer_destination.dart';
 import '../shell/quick_panel.dart';
-import '../terminal/terminal_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'conversation_overview.dart' show openConversationTab;
@@ -65,13 +64,6 @@ class ConversationPanel extends ConsumerWidget {
                   selected: section,
                   onChanged: ref.read(conversationPaneProvider.notifier).select,
                 ),
-              ),
-              const SizedBox(width: 4),
-              PanelKey(
-                key: const ValueKey('pane-terminal'),
-                icon: AppIcons.terminal,
-                label: l10n.hubTerminal,
-                onTap: () => Navigator.of(context).push(TerminalPage.route(sessionId)),
               ),
               PanelKey(
                 key: const ValueKey('pane-open-full'),

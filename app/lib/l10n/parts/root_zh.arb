@@ -24,7 +24,6 @@
   },
   "rootSettingsBridge": "允许插件发起 Root 请求",
   "rootSettingsBridgeHint": "关闭后插件发不出任何 Root 请求；打开时每个请求仍按上面的方式确认。",
-  "rootSettingsOpenTerminal": "打开 Root 终端",
   "rootSettingsRevokeAll": "断开全部 Root 进程",
   "rootSettingsRevoked": "已断开全部 Root 进程",
   "rootSettingsFailed": "没有完成（{code}）",

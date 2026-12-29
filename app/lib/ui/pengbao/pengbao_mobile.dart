@@ -6,10 +6,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
-import '../../app.dart';
 import '../../l10n/l10n.dart';
 import '../../launch/launch_state.dart';
 import '../../launch/startup_trace.dart';
+import '../../pengbao/pengbao_chat_cache.dart';
 import '../../pengbao/pengbao_service.dart';
 import '../../pengbao/pengbao_update.dart';
 import '../../pengbao/pengbao_voice.dart';
@@ -21,6 +21,7 @@ import '../../state/locale_state.dart';
 import '../common/side_insets.dart';
 import '../launch/launch_overlay.dart';
 import '../theme/theme.dart';
+import 'pengbao_home.dart';
 import 'pengbao_login.dart';
 import 'pengbao_session.dart';
 
@@ -90,6 +91,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
 
   Future<void> _restore() async {
     await _run(() async {
+      await PengbaoChatCache.open();
       await _service.restore();
       if (_service.signedIn) _cloud = await _service.cloud();
     });
@@ -115,15 +117,17 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final current = _cloud;
     if (state != AppLifecycleState.resumed || current == null) return;
-    unawaited(
-      _run(() async {
+    // Verify the account silently: no busy state, no rebuild of the shell.
+    unawaited(() async {
+      try {
         final next = await _service.cloud();
         if (current.account != next.account) {
           await _service.signOut();
-          throw const PengbaoFailure('账号已变更，请重新登录');
         }
-      }),
-    );
+      } catch (_) {
+        // Keep the cached signed-in shell on a transient network error.
+      }
+    }());
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -151,6 +155,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
   }
 
   Future<void> _signIn() => _run(() async {
+    await PengbaoChatCache.open();
     final complete = await _service.signIn(
       _email.text.trim(),
       _password.text,
@@ -185,7 +190,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
             readAloudProvider.overrideWith(() => PengbaoReadAloud(cloud)),
             ...widget.overrides,
           ],
-          child: const DshApp(),
+          child: const PengbaoHome(),
         ),
       );
     }

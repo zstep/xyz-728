@@ -30,9 +30,6 @@ concurrency:
 env:
   # Official Huawei OpenHarmony 7.0-Release (API 26) Linux/Windows public SDK archive.
   OHOS_SDK_SHA256: 130a438cbcddd46a2a5b09ee9925339cddf4cca99223329b860f96a5c72f338f
-  # Official Node 24.22.1 source archive (headers for CMake N-API gate).
-  NODE_SRC_VERSION: '24.22.1'
-  NODE_SRC_SHA256: 4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231
   # Verified public v1.7.0 unsigned HAP supplying prebuilt arm64-v8a OHOS native libs.
   NATIVE_BOOTSTRAP_REPOSITORY: ccch1mneyyy/dsh-Go
   NATIVE_BOOTSTRAP_TAG: v1.7.0
@@ -91,16 +88,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Read pinned Node version
-        id: runtime
-        run: |
-          python3 -I -c 'import json; print("node=" + json.load(open("runtime/ohos/package/composition.json"))["nodeVersion"])' >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ steps.runtime.outputs.node }}
-          package-manager-cache: false
-
       - name: Restore OpenHarmony API 26 Linux SDK cache
         id: sdk-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -142,33 +129,20 @@ jobs:
           done
           rm -rf "$work"
 
-      - name: Restore Node headers and OHOS native libs cache
+      - name: Restore OHOS native libs cache
         id: deps-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cache/dsh-ohos-node-headers
-            ~/.cache/dsh-ohos-native-libs
-          key: ohos-deps-${{ env.NODE_SRC_SHA256 }}-${{ env.NATIVE_BOOTSTRAP_SHA256 }}
+          path: ~/.cache/dsh-ohos-native-libs
+          key: ohos-native-${{ env.NATIVE_BOOTSTRAP_SHA256 }}
 
-      - name: Prepare Node headers and prebuilt OHOS native libs
+      - name: Prepare prebuilt OHOS sqlite library
         if: steps.deps-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           work="$(mktemp -d "$RUNNER_TEMP/ohos-deps.XXXXXXXX")"
-          # 1. Node 24.22.1 src headers
-          node_tar="$work/node-v${NODE_SRC_VERSION}.tar.xz"
-          curl -fsSL -o "$node_tar" "https://nodejs.org/dist/v${NODE_SRC_VERSION}/node-v${NODE_SRC_VERSION}.tar.xz"
-          echo "${NODE_SRC_SHA256}  ${node_tar}" | sha256sum -c -
-          mkdir -p "$work/node"
-          tar -xf "$node_tar" -C "$work/node" "node-v${NODE_SRC_VERSION}/src"
-          rm -rf "$HOME/.cache/dsh-ohos-node-headers"
-          mv "$work/node/node-v${NODE_SRC_VERSION}/src" "$HOME/.cache/dsh-ohos-node-headers"
-          test -f "$HOME/.cache/dsh-ohos-node-headers/node_api.h"
-
-          # 2. Verified prebuilt OHOS arm64-v8a native libs from public bootstrap release
           gh release download "${NATIVE_BOOTSTRAP_TAG}" \
             --repo "${NATIVE_BOOTSTRAP_REPOSITORY}" \
             --pattern "${NATIVE_BOOTSTRAP_ASSET}" \
@@ -180,18 +154,10 @@ jobs:
           python3 -I - "${work}/${NATIVE_BOOTSTRAP_ASSET}" "$native_dest" <<'PY'
           import pathlib, sys, zipfile
           hap, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-          wanted = (
-              "libnode.so",
-              "libdsh_flock.so",
-              "libdsh_require_builtin.so",
-              "libsqlite3.so",
-              "libdsh_image_codec.so",
-          )
           with zipfile.ZipFile(hap) as z:
-              for name in wanted:
-                  data = z.read(f"libs/arm64-v8a/{name}")
-                  (out / name).write_bytes(data)
-                  print(f"extracted {name}: {len(data)} bytes")
+              data = z.read("libs/arm64-v8a/libsqlite3.so")
+              (out / "libsqlite3.so").write_bytes(data)
+              print(f"extracted libsqlite3.so: {len(data)} bytes")
           PY
           rm -rf "$work"
 
@@ -224,7 +190,6 @@ jobs:
           set -euo pipefail
           export OHOS_SDK="$HOME/.cache/dsh-ohos-sdk-api26"
           export DSH_OHOS_NATIVE_LIBS="$HOME/.cache/dsh-ohos-native-libs"
-          export DSH_NODE_HEADERS="$HOME/.cache/dsh-ohos-node-headers"
           hap="${RUNNER_TEMP}/dsh-go-ohos-${TARGET_SHA}-unsigned-nopack.hap"
           offline_bin="$(mktemp -d "${RUNNER_TEMP}/dsh-go-offline.XXXXXXXX")"
           printf '#!/bin/sh\nexit 127\n' > "$offline_bin/ohpm"

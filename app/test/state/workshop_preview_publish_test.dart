@@ -17,8 +17,8 @@ import 'workshop_publish_test_support.dart';
 import 'workshop_state_support.dart' show stateSettled, stateSignal;
 
 const _companion = WorkshopPublishSource(
-  kind: 'companion',
-  localId: 'companion',
+  kind: 'theme',
+  localId: 'cat',
   author: 'Author',
   license: 'CC0-1.0',
   source: 'https://source.example/cat',
@@ -85,13 +85,13 @@ Future<void> _ready(PublishHarness h, WorkshopPublishSource source) async {
 }
 
 void main() {
-  for (final kind in ['theme', 'companion']) {
+  for (final kind in ['theme']) {
     test('$kind opt-in is in both expected prepared metadata and the persisted upload intent', () async {
       final h = PublishHarness();
       h.client.uploading = (call) async => _pending(call.draft.metadata);
       final preview = kind == 'theme'
           ? WorkshopPreviewInput.themePng(workshopPng(2, 3))
-          : WorkshopPreviewInput.companionPng(workshopPng(2, 3));
+          : WorkshopPreviewInput.themePng(workshopPng(2, 3));
       final source = (kind == 'theme' ? publishSource : _companion).withPreview(preview);
       try {
         await _ready(h, source);
@@ -120,8 +120,8 @@ void main() {
       await _ready(h, _companion);
       final original = h.state.input.declaration('companion');
       for (final preview in <WorkshopPreviewInput?>[
-        WorkshopPreviewInput.companionPng(workshopPng(2, 3)),
-        WorkshopPreviewInput.companionPng(workshopPng(3, 2)),
+        WorkshopPreviewInput.themePng(workshopPng(2, 3)),
+        WorkshopPreviewInput.themePng(workshopPng(3, 2)),
         null,
       ]) {
         final old = h.drafts.probes.last;
@@ -157,7 +157,7 @@ void main() {
       expect(h.state.error?.code, 'workshop_source_required');
       expect(h.controller.selectSource(publishSource), isTrue);
       expect(h.controller.setInput(publishInput()), isTrue);
-      final png = WorkshopPreviewInput.companionPng(workshopPng(1, 1));
+      final png = WorkshopPreviewInput.themePng(workshopPng(1, 1));
       expect(h.controller.setPreview(png), isFalse);
       expect(h.state.error?.code, 'workshop_bad_metadata');
       expect(h.state.source, same(publishSource));
@@ -224,7 +224,7 @@ void main() {
       final first = PublishHarness();
       PublishHarness? restored;
       try {
-        await _ready(first, _companion.withPreview(WorkshopPreviewInput.companionPng(workshopPng(2, 3))));
+        await _ready(first, _companion.withPreview(WorkshopPreviewInput.themePng(workshopPng(2, 3))));
         first.client.creating = (call) async => throw const WorkshopException('workshop_network', resultUnknown: true);
         await first.controller.submit();
         final pending = first.preferences.pending.values.single;
@@ -293,7 +293,7 @@ void main() {
   test('an account change removes selected image state and cleans its unretained prepared draft', () async {
     final h = PublishHarness();
     try {
-      await _ready(h, _companion.withPreview(WorkshopPreviewInput.companionPng(workshopPng(2, 3))));
+      await _ready(h, _companion.withPreview(WorkshopPreviewInput.themePng(workshopPng(2, 3))));
       final oldSession = h.state.session;
       final oldDraft = h.drafts.probes.single;
       h.account.emit(authSignedIn(userId: 43));

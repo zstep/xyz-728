@@ -133,7 +133,7 @@ class WorkshopCatalogState {
 
   bool _matches(WorkshopItemState item, {required String search, required String? activeTag}) {
     final metadata = item.entry.metadata;
-    if (metadata.kind == 'pet') return false;
+    if (metadata.kind != 'theme') return false;
     if (kind != WorkshopKindFilter.all && metadata.kind != kind.name) return false;
     if (category != null && metadata.category != category) return false;
     if (activeTag != null && activeTag.isNotEmpty && !metadata.tags.any((t) => t.toLowerCase() == activeTag)) {

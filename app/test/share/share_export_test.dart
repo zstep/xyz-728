@@ -13,7 +13,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as img;
 
 import 'support.dart';
 
@@ -34,6 +33,32 @@ class _GatedImage extends ImageProvider<_GatedImage> {
         final codec = await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
         return ImageInfo(image: (await codec.getNextFrame()).image);
       }());
+}
+
+
+class _DecodedPng {
+  _DecodedPng(this.width, this.height, this.rgba);
+  final int width;
+  final int height;
+  final Uint8List rgba;
+
+  List<int> pixel(int x, int y) {
+    final at = (y * width + x) * 4;
+    return [rgba[at], rgba[at + 1], rgba[at + 2], rgba[at + 3]];
+  }
+}
+
+Future<_DecodedPng> _decodePng(Uint8List bytes) async {
+  final codec = await ui.instantiateImageCodec(bytes);
+  final frame = await codec.getNextFrame();
+  final image = frame.image;
+  try {
+    final data = (await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!;
+    return _DecodedPng(image.width, image.height, data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  } finally {
+    image.dispose();
+    codec.dispose();
+  }
 }
 
 Future<void> _drainUntil(WidgetTester tester, bool Function() done) async {
@@ -142,10 +167,10 @@ void main() {
       expect(heights, everyElement(lessThanOrEqualTo(4096)));
       expect(peak, 1, reason: 'only one strip bitmap is live at a time');
       expect(live, 0, reason: 'all raster images were disposed');
-      final decoded = img.decodePng(png)!;
+      final decoded = (await tester.runAsync(() => _decodePng(png)))!;
       final pixelHeight = (height * ratio).ceil();
       expect((decoded.width, decoded.height), ((8.5 * ratio).ceil(), pixelHeight));
-      img.Image? reference;
+      _DecodedPng? reference;
       if (blur) {
         // A small-width full raster is safe in CI and exposes missing blur
         // input at seams; it is not the production long-image capture path.
@@ -157,7 +182,7 @@ void main() {
             image.dispose();
           }
         }))!;
-        reference = img.decodePng(bytes)!;
+        reference = (await tester.runAsync(() => _decodePng(bytes)))!;
       }
       for (final y in [
         0,
@@ -166,11 +191,9 @@ void main() {
         if (pixelHeight > 2 * coreHeight) ...[2 * coreHeight - 1, 2 * coreHeight],
         pixelHeight - 1,
       ]) {
-        final pixel = decoded.getPixel(0, y);
-        final channels = [pixel.r, pixel.g, pixel.b, pixel.a];
+        final channels = decoded.pixel(0, y);
         if (reference != null) {
-          final expected = reference.getPixel(0, y);
-          final targets = [expected.r, expected.g, expected.b, expected.a];
+          final targets = reference.pixel(0, y);
           for (var channel = 0; channel < 4; channel++) {
             expect(channels[channel], closeTo(targets[channel], 1), reason: 'blur matches the full raster at row $y');
           }

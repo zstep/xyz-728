@@ -6,8 +6,6 @@
   "catalogArtifactsSummary": "미리보기, 공유 및 저장",
   "catalogFiles": "파일",
   "catalogFilesSummary": "탐색 및 미리보기",
-  "catalogTerminal": "터미널",
-  "catalogTerminalSummary": "워크스페이스 터미널",
   "catalogExport": "채팅 로그 내보내기",
   "catalogExportSummary": "ZIP 파일로 저장",
   "catalogJobs": "백그라운드 작업",

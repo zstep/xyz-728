@@ -36,14 +36,14 @@ class RoomTalkStylePick extends ConsumerWidget {
         spacing: 10,
         children: [
           Text(
-            l10n.companionAppearanceTalk,
+            l10n.hiveTalkStyle,
             style: theme.textTheme.labelLarge?.copyWith(color: DshColors.of(context).textTertiary),
           ),
           SegmentedPill<HiveTalkStyle>(
             key: const ValueKey('room-talk-style'),
             segments: [
-              PillSegment(HiveTalkStyle.bubbles, l10n.companionTalkBubbles),
-              PillSegment(HiveTalkStyle.page, l10n.companionTalkPage),
+              PillSegment(HiveTalkStyle.bubbles, l10n.hiveTalkBubbles),
+              PillSegment(HiveTalkStyle.page, l10n.hiveTalkPage),
             ],
             selected: ref.watch(hiveTalkStyleProvider),
             onChanged: (style) => unawaited(ref.read(hiveTalkStyleProvider.notifier).set(style)),

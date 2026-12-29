@@ -232,5 +232,8 @@
   "roomMemberSave": "설정 저장",
   "roomMemberRemoveFromDraft": "목록에서 제거",
   "hiveNewRoomAddAnother": "{name} 하나 더 추가",
-  "hiveRoomSeatLimitReached": "룸당 최대 {count}명까지 추가할 수 있어요"
+  "hiveRoomSeatLimitReached": "룸당 최대 {count}명까지 추가할 수 있어요",
+  "hiveTalkStyle": "대화 스타일",
+  "hiveTalkBubbles": "말풍선",
+  "hiveTalkPage": "플랫"
 }

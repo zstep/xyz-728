@@ -1,4 +1,4 @@
-// 投稿: send your current companion or one of your themes to the workshop
+// 投稿: send one of your themes to the workshop
 // for review (docs/design/workshop.md).
 //
 // A form page that is a different step depending on what the state layer says, in this order:
@@ -260,9 +260,7 @@ class _WorkshopPublishPageState extends ConsumerState<WorkshopPublishPage> {
         !publish.working &&
         workshopTakesPreview(ref.read(workshopAccessProvider), source.kind)) {
       try {
-        final input = source.kind == 'theme'
-            ? WorkshopPreviewInput.themePng(bytes)
-            : WorkshopPreviewInput.companionPng(bytes);
+        final input = WorkshopPreviewInput.themePng(bytes);
         if (ref.read(workshopPublishProvider.notifier).setPreview(input)) cover = (input: input, bytes: bytes);
       } on WorkshopException {
         // A generated image can fail the same checks as a picked cover.

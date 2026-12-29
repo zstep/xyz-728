@@ -10,12 +10,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/app_info.dart';
-import '../../state/star_prompt.dart' show starLinkOpenerProvider;
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
+
+typedef RelayCreditOpener = Future<bool> Function(Uri url);
+
+final relayCreditOpenerProvider = Provider<RelayCreditOpener>(
+  (ref) => (url) => launchUrl(url, mode: LaunchMode.externalApplication),
+);
 
 /// 「服务由 liguobao/ds-harness-remote 提供」. Only the project name and its
 /// glyph open the project page, in the browser app as 给项目点 Star does
@@ -61,7 +67,7 @@ class _RelayCreditState extends ConsumerState<RelayCredit> {
     final url = Uri.parse(AppInfo.remoteProjectUrl);
     var opened = false;
     try {
-      opened = await ref.read(starLinkOpenerProvider)(url);
+      opened = await ref.read(relayCreditOpenerProvider)(url);
     } catch (_) {
       // No browser: handled below.
     }

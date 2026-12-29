@@ -24,7 +24,6 @@ import android.util.Log
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
-import io.github.ccch1mneyyy.dsh_app.pet.PetOverlay
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneNotificationMarker
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.IconPainter
@@ -250,8 +249,6 @@ object LiveActivity {
     private var holdScheduled = false
     private var phoneTask = 0L
     private var phoneSince = 0L
-    private var portraitKey: String? = null
-    private var portrait: Bitmap? = null
 
     // Shared across main (BroadcastReceiver) and live thread.
     private val approvalLock = Any()
@@ -314,22 +311,6 @@ object LiveActivity {
         forceNext = false
         handler.removeCallbacks(applyNow)
         handler.post { apply(explicitClear = true) }
-    }
-
-    /**
-     * A brought pet's files changed (imported again, removed): its cached portrait is stale though
-     * its id isn't. Drawn again from the files, and a post showing it is redone. Any thread.
-     */
-    fun forgetPack(context: Context, pack: String) {
-        val ctx = attach(context)
-        handler.post {
-            if (portraitKey?.startsWith("$pack/") != true) return@post
-            portraitKey = null
-            portrait = null
-            // The post carries the old picture; the same content would not be posted again.
-            shownKey = null
-            refresh(ctx)
-        }
     }
 
     /** Something it shows changed: post the latest within [MIN_GAP_MS] of the last post (or now if [immediate]). Any thread. */
@@ -698,9 +679,8 @@ object LiveActivity {
     ) {
         val nm = nm(ctx)
         ensureChannel(ctx, nm, localeOverride = c.locale)
-        // Phone control shows the app DSH works in; otherwise the pet doing what the activity says.
+        // Phone control shows the app DSH works in.
         val picture = c.iconApp?.let { app -> phoneIcon?.takeIf { it.first == app }?.second }
-            ?: c.packId?.let { portraitOf(ctx, it, c.mood) }
         val bodyText = if (processingApproval) {
             AppStrings.getForLocale(ctx, c.locale, R.string.notify_action_processing)
         } else {
@@ -891,13 +871,4 @@ object LiveActivity {
         runCatching { ctx.applicationContext.unregisterReceiver(receiver) }
     }
 
-    /** The pet doing what the activity says, in the shade and in HyperOS's island. */
-    private fun portraitOf(ctx: Context, pack: String, mood: String): Bitmap? {
-        val key = "$pack/$mood"
-        if (key == portraitKey) return portrait
-        val px = (PORTRAIT_DP * ctx.resources.displayMetrics.density).toInt().coerceIn(96, 256)
-        portrait = PetOverlay.portrait(pack, mood, px)
-        portraitKey = key
-        return portrait
-    }
 }

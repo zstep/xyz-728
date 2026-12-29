@@ -282,7 +282,6 @@
   "phoneRomStock": "標準 Android / その他",
   "phoneRestrictedAccessibility": "ユーザー補助",
   "phoneRestrictedOpenAccessibility": "ユーザー補助を開く",
-  "phoneRestrictedOverlay": "フローティングウィンドウ",
   "phoneRestrictedOpenOverlay": "フローティングウィンドウを開く",
   "phoneRestrictedTryAccessibility": "まず「ユーザー補助」で DSH のスイッチを一度タップし、「制限付き設定」の表示が出たら「OK」をタップしてください（この手順を行わないと下の項目が表示されません）。",
   "phoneRestrictedOpenInfoStep": "ここに戻り、「アプリ情報を開く」をタップします。",

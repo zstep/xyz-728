@@ -9,7 +9,7 @@ import 'package:dsh_app/app.dart';
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/state/locale_state.dart';
-import 'package:dsh_app/ui/shell/home_shell.dart';
+import 'package:dsh_app/ui/pengbao/pengbao_home.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -116,8 +116,8 @@ void main() {
     await settle(tester);
 
     expect(jsonDecode(server.requests.first.body), {'email': 'phone@example.com', 'password': 'secret'});
-    expect(find.byType(DshApp), findsOneWidget);
-    expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.byType(DshApp), findsNothing);
+    expect(find.byType(PengbaoHome), findsOneWidget);
   });
 
   testWidgets('failed sign-in shows the error banner and leaves the form usable', (tester) async {
@@ -186,7 +186,7 @@ void main() {
     await settle(tester);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await settle(tester);
-    expect(find.byType(DshApp), findsOneWidget);
+    expect(find.byType(PengbaoHome), findsOneWidget);
   });
 
   testWidgets('keyboard insets keep the form scrollable and clear of the notch', (tester) async {

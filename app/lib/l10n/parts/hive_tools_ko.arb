@@ -1,0 +1,22 @@
+{
+  "@@locale": "ko",
+  "hiveToolHiveLook": "하이브 확인",
+  "hiveToolHiveStart": "하이브 방 만들기",
+  "hiveToolHiveSay": "방에 메시지 보내기",
+  "hiveToolHiveAnswer": "결정 전달",
+  "hiveToolHiveStop": "방 작업 중지",
+  "hiveToolHiveInvite": "멤버 초대",
+  "hiveToolHiveKick": "멤버 내보내기",
+  "hiveToolHiveConfig": "멤버 설정 변경",
+  "hiveToolHiveTask": "방 작업 관리",
+  "hiveToolHiveDelete": "하이브 방 삭제",
+  "hiveToolRemember": "기억하기",
+  "hiveToolRecall": "기억 찾기",
+  "hiveToolForget": "기억 지우기",
+  "hiveToolReminder": "알림 설정",
+  "hiveToolPhotos": "사진 보기",
+  "hiveToolMapOpen": "지도 열기",
+  "hiveToolHiveLookCounts": "기기 {devices}대 · 방 {rooms}개",
+  "hiveToolBadgeResetSession": "새 세션",
+  "hiveToolBadgeDefault": "기본값"
+}

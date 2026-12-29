@@ -232,5 +232,8 @@
   "roomMemberSave": "Сохранить",
   "roomMemberRemoveFromDraft": "Убрать из списка",
   "hiveNewRoomAddAnother": "Добавить ещё {name}",
-  "hiveRoomSeatLimitReached": "До {count} участников в комнате"
+  "hiveRoomSeatLimitReached": "До {count} участников в комнате",
+  "hiveTalkStyle": "Вид переписки",
+  "hiveTalkBubbles": "Облачка",
+  "hiveTalkPage": "Простой"
 }

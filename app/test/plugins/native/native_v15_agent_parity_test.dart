@@ -26,7 +26,6 @@ import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_app/state/risk_notice_store.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
-import 'package:dsh_app/state/terminal_state.dart';
 import 'package:dsh_app/state/workspaces_state.dart';
 import 'package:dsh_app/ui/chat/agent/agent_docks.dart';
 import 'package:dsh_app/ui/chat/agent/agent_empty_state.dart';
@@ -45,7 +44,6 @@ import 'package:dsh_app/ui/plugins/native/message_plugin_menu.dart';
 import 'package:dsh_app/ui/plugins/native/native_fence_block.dart';
 import 'package:dsh_app/ui/plugins/native/native_taps.dart';
 import 'package:dsh_app/ui/session/agent_conversation_panel.dart';
-import 'package:dsh_app/ui/terminal/terminal_page.dart';
 import 'package:dsh_app/ui_config/ui_config.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
@@ -1137,7 +1135,6 @@ void main() {
           overrides: [
             ...nativeOverrides(bridge),
             currentSessionProvider.overrideWith(() => sessions),
-            hostTerminalsProvider.overrideWith((ref) async => true),
           ],
           Scaffold(
             body: Consumer(
@@ -1177,21 +1174,7 @@ void main() {
       await pumpFrames(tester, 2);
       expect(find.byType(SnackBar), findsOneWidget);
 
-      // 4) openNativePage('terminal') with ext: opens host terminal (sessionId: hostTerminalOwner), never ext:.
-      unawaited(
-        openNativePage(
-          ctx,
-          ref,
-          'terminal',
-          sessionId: 'ext:claude:s5',
-          backend: 'claude',
-          params: const {'cwd': '/repo/ext'},
-        ),
-      );
-      await pumpFrames(tester, 6);
-      final termPage = tester.widget<TerminalPage>(find.byType(TerminalPage));
-      expect(termPage.sessionId, hostTerminalOwner);
-      expect(termPage.cwd, '/repo/ext');
+
     });
 
     testWidgets('ChangeCard & AgentConversationPanel isolate external diffs, mount overview.cards and session.tab canvases', (

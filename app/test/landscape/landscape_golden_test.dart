@@ -18,7 +18,6 @@ import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/ui/share/share_image_page.dart';
 import 'package:dsh_app/ui/share/share_panel.dart';
 import 'package:dsh_app/ui/shell/session_search_page.dart';
-import 'package:dsh_app/ui/terminal/terminal_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -29,7 +28,6 @@ import '../search/support.dart';
 import '../share/support.dart' show firstReply, shareChatState;
 import '../shell/adaptive/support.dart' hide useWindow;
 import '../shell/golden_harness.dart' show FakeCurrentSession, FakeRuntime, FakeSettings, goldenApp, runningStatus;
-import '../terminal/support.dart';
 import 'support.dart';
 
 List<Override> _shell() => [
@@ -199,16 +197,5 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await pumpFrames(tester, 3);
     },
-  );
-  _golden(
-    'w1280_terminal',
-    w1280,
-    (b) => goldenApp(
-      home: const TerminalPage(sessionId: 's1'),
-      brightness: b,
-      overrides: terminalOverrides(FakeTerminalBackend()..createdScreen = sampleScreen),
-    ),
-    only: const [Brightness.light],
-    before: settleTerminal,
   );
 }

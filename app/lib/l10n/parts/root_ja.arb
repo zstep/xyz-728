@@ -24,7 +24,6 @@
   },
   "rootSettingsBridge": "プラグインの Root 要求を許可",
   "rootSettingsBridgeHint": "オフにするとプラグインは Root 要求を一切送れません。オンでも各要求は上の方法で確認されます。",
-  "rootSettingsOpenTerminal": "Root ターミナルを開く",
   "rootSettingsRevokeAll": "すべての Root プロセスを終了",
   "rootSettingsRevoked": "すべての Root プロセスを終了しました",
   "rootSettingsFailed": "完了しませんでした（{code}）",

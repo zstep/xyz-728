@@ -1,33 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:dsh_app/app.dart';
-import 'package:dsh_app/companion/companion_hive.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/pengbao/pengbao_voice.dart';
 import 'package:dsh_app/speech/read_aloud.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/state/hive_state.dart';
-import 'package:dsh_app/state/sessions_state.dart';
-import 'package:dsh_app/ui/account/account_page.dart';
 import 'package:dsh_app/ui/chat/chat_chrome.dart';
 import 'package:dsh_app/ui/chat/chat_header.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
-import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart';
+import 'package:dsh_app/ui/features/feature_catalog.dart';
+import 'package:dsh_app/ui/pengbao/pengbao_home.dart';
+import 'package:dsh_client/dsh_client.dart' show SessionSummary;
 import 'package:dsh_app/ui/chat/model_sheet.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart';
 import 'package:dsh_app/ui/chat/widgets/read_only_bar.dart';
-import 'package:dsh_app/ui/common/capsule_chip.dart';
-import 'package:dsh_app/ui/features/feature_catalog.dart';
-import 'package:dsh_app/ui/hive/hive_key.dart';
-import 'package:dsh_app/ui/onboarding/onboarding_flow.dart';
-import 'package:dsh_app/ui/settings/settings_screen.dart';
-import 'package:dsh_app/ui/shell/home_shell.dart';
-import 'package:dsh_app/ui/shell/root_gate.dart';
-import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
-import 'package:dsh_client/dsh_client.dart' show SessionProjections, SessionSummary;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -208,13 +197,6 @@ class _Picker extends DeviceAttachmentPicker {
   Future<PickedAttachments> pickFiles({int limit = maxAttachments, int heldBytes = 0}) async => PickedAttachments([
     DraftAttachment(name: 'demo.txt', bytes: Uint8List.fromList([65])),
   ]);
-}
-
-class _LocalSessions extends SessionsController {
-  _LocalSessions(this.rows);
-  final List<SessionSummary> rows;
-  @override
-  Future<List<SessionSummary>> build() async => rows;
 }
 
 void main() {
@@ -442,14 +424,11 @@ void main() {
     service = server.service();
     await pumpMobile(tester, service);
     expect(server.requested, contains('/api/v1/desktop/devices'));
-    expect(find.byType(OnboardingFlow), findsNothing);
-    expect(find.byType(HomeShell), findsOneWidget);
-    expect(find.byType(HeaderHiveKey), findsNothing);
-    final scope = ProviderScope.containerOf(tester.element(find.byType(HomeShell)), listen: false);
+    expect(find.byType(PengbaoHome), findsOneWidget);
+    final scope = ProviderScope.containerOf(tester.element(find.byType(PengbaoHome)), listen: false);
     expect(scope.read(readAloudProvider.notifier), isA<PengbaoReadAloud>());
     expect(scope.exists(hiveAcrossBridgeProvider), isFalse);
     expect(scope.read(hiveSourcesProvider), isEmpty);
-    expect(scope.read(companionHiveProvider.notifier).reachable, isFalse);
     expect(scope.read(featureSectionsProvider).expand((s) => s.items).any((item) => item.id == 'hive'), isFalse);
     expect(requests, isEmpty);
     await tapMobile(tester, find.byIcon(AppIcons.voice));
@@ -467,66 +446,66 @@ void main() {
     expect(find.text('reply'), findsOneWidget);
   });
 
-  testWidgets('sign in enters the native mobile shell, engine, settings and expires over pushed routes', (
-    tester,
-  ) async {
+  testWidgets('sign in enters the lightweight mobile shell with settings and devices', (tester) async {
     await service.signOut();
     final requests = denyPermissions(tester);
     await pumpMobile(tester, service);
-    expect(find.byType(DshApp), findsNothing);
+    expect(find.byType(PengbaoHome), findsNothing);
     await tester.enterText(find.byType(TextField).first, 'phone@example.com');
     await tester.enterText(find.byType(TextField).last, 'test');
     await tapMobile(tester, find.text('登录'));
-    expect(find.byType(DshApp), findsOneWidget);
-    expect(find.byType(RootGate), findsOneWidget);
+    expect(find.byType(PengbaoHome), findsOneWidget);
     expect(requests, isEmpty);
-    expect(find.byType(OnboardingFlow), findsNothing);
     expect(find.byKey(const ValueKey('usage-privacy-notice')), findsNothing);
-    expect(find.byType(HomeShell), findsOneWidget);
     expect(find.byType(ChatHeader), findsOneWidget);
-    expect(find.text('新对话'), findsOneWidget);
+    expect(find.text('新对话'), findsWidgets);
     expect(find.byType(ChatEmptyState), findsOneWidget);
     expect(
       find.byWidgetPredicate((w) => w is Image && w.image == const AssetImage('assets/brand/pengbao.png')),
       findsWidgets,
     );
     expect(find.textContaining('在「本机」中'), findsOneWidget);
-    expect(find.text('Bot'), findsOneWidget);
     expect(find.text('历史会话'), findsOneWidget);
     expect(find.byType(ModelChip), findsOneWidget);
     expect(find.byType(AttachButton), findsOneWidget);
     expect(find.byIcon(AppIcons.voice), findsOneWidget);
     expect(editor, findsOneWidget);
-    await tapMobile(tester, find.byKey(const ValueKey('workspace')));
-    expect(find.text('使用本机'), findsOneWidget);
-    await tapMobile(tester, find.text('使用本机'));
-    expect((await (await service.cloud()).devices()).local, isTrue);
     await tapMobile(tester, find.byType(ModelChip));
     expect(find.text('选择模型'), findsOneWidget);
     expect(find.byType(ModelCardGrid<PengbaoModel>), findsOneWidget);
     await tapMobile(tester, find.text('Model').last);
+    await openDevices(tester);
+    expect(find.byKey(const ValueKey('device-local')), findsOneWidget);
+    await tapMobile(tester, find.text('使用本机'));
+    expect((await (await service.cloud()).devices()).local, isTrue);
     await drawer(tester);
-    expect(find.text('搜索对话'), findsOneWidget);
-    expect(find.text('会话'), findsOneWidget);
+    expect(find.text('搜索会话'), findsOneWidget);
+    expect(find.text('云端会话'), findsOneWidget);
+    expect(find.text('本地会话'), findsOneWidget);
+    expect(find.text('同账号电脑'), findsOneWidget);
+    expect(find.text('Web'), findsOneWidget);
     expect(find.text('直连鹏宝'), findsOneWidget);
-    expect(find.byType(SessionTile), findsOneWidget);
-    expect(find.byType(IdentityBar), findsOneWidget);
-    await tapMobile(
-      tester,
-      find.descendant(of: find.byType(SessionsDrawer), matching: find.widgetWithText(CapsuleChoiceChip, '引擎')),
-    );
-    expect(find.byType(DrawerSessionList), findsOneWidget);
-    expect(find.byType(ChatScreen), findsOneWidget);
-    await tapMobile(tester, find.byTooltip('设置'));
-    expect(find.byType(SettingsScreen), findsOneWidget);
-    await tapMobile(tester, find.text('鹏宝 AI').last);
-    expect(find.byType(AccountPage), findsOneWidget);
-    expect(find.text('退出登录'), findsOneWidget);
+    expect(find.text('引擎'), findsNothing);
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-all-features')));
+    expect(find.text('全部功能'), findsOneWidget);
+    expect(find.byKey(const ValueKey('all-features-library')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all-features-bot-market')), findsOneWidget);
+    expect(find.byKey(const ValueKey('all-features-settings')), findsOneWidget);
+    await tester.tapAt(const Offset(200, 80));
+    await settle(tester);
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-settings')));
+    expect(find.text('账号与设置'), findsOneWidget);
+    expect(find.text('鹏宝账号 · first'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pengbao-theme-system')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pengbao-sign-out')), findsOneWidget);
     expect(find.textContaining('登录 DeepSeek'), findsNothing);
+    await tester.tapAt(const Offset(200, 80));
+    await settle(tester);
     server.expired = server.denyRefresh = true;
     await expectLater(service.models(), throwsA(isA<PengbaoFailure>()));
     await settle(tester);
-    expect(find.byType(DshApp), findsNothing);
+    expect(find.byType(PengbaoHome), findsNothing);
     expect(find.text('登录'), findsOneWidget);
   });
 
@@ -539,9 +518,14 @@ void main() {
     service.close();
     service = server.service();
     await pumpMobile(tester, service);
+    expect(find.text('answer'), findsNothing);
+    expect(find.text('local only'), findsNothing);
+    await switchTab(tester, 'Bots');
     expect(find.text('local only'), findsOneWidget);
     expect(find.text('answer'), findsNothing);
-    await chooseBackend(tester, '会话');
+    await switchTab(tester, '会话');
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('cloud-session-c')));
     await settle(tester);
     expect(find.text('answer'), findsOneWidget);
     expect(find.text('local only'), findsNothing);
@@ -550,22 +534,31 @@ void main() {
     expect(jsonEncode(server.completions.single), isNot(contains('web-file')));
   });
 
-  testWidgets('session drawer lists local engine chats beside cloud chats', (tester) async {
-    final rows = [
-      SessionSummary(
-        sessionId: 'local-1',
-        updatedAt: DateTime(2026, 12, 28, 12),
-        running: true,
-        blank: false,
-        agentAvailable: true,
-        projections: const SessionProjections(1, {'title': '本机引擎会话'}),
-      ),
-    ];
-    await pumpMobile(tester, service, overrides: [sessionsProvider.overrideWith(() => _LocalSessions(rows))]);
+  testWidgets('session drawer lists cached local chats beside cloud chats', (tester) async {
+    const localRaw = {
+      'id': 'local-1',
+      'title': '本机缓存会话',
+      'chat': {
+        'history': {
+          'messages': {
+            'm1': {'id': 'm1', 'role': 'user', 'content': 'cached question'},
+          },
+          'currentId': 'm1',
+        },
+      },
+    };
+    await pumpMobile(
+      tester,
+      service,
+      seedCache: (cache) async {
+        cache.saveChat('first', 'local-1', localRaw);
+        cache.saveTitles('first', const [(id: 'c', title: 'Web')]);
+      },
+    );
     await drawer(tester);
     expect(find.text('云端会话'), findsOneWidget);
     expect(find.text('本地会话'), findsOneWidget);
-    expect(find.text('本机引擎会话'), findsOneWidget);
+    expect(find.text('本机缓存会话'), findsOneWidget);
     expect(find.text('Web'), findsOneWidget);
   });
 
@@ -608,19 +601,19 @@ void main() {
       {'role': 'assistant', 'content': 'old answer'},
     ]);
     await pumpMobile(tester, service);
-    await tapMobile(tester, find.byKey(const ValueKey('workspace')));
+    await openDevices(tester);
     expect(find.text('Studio'), findsOneWidget);
     expect(find.text('Laptop'), findsOneWidget);
     expect(find.textContaining('在线'), findsWidgets);
     expect(find.textContaining('离线'), findsWidgets);
-    await tapMobile(tester, find.text('Laptop'));
+    await tapMobile(tester, find.text('Laptop').last);
     await settle(tester);
     expect(find.byType(ReadOnlyBar), findsOneWidget);
     expect(find.textContaining('Laptop 已离线'), findsOneWidget);
     expect(find.byType(Composer), findsNothing);
     await drawer(tester);
     expect(find.text('Cached task'), findsOneWidget);
-    await tapMobile(tester, find.text('Cached task'));
+    await tapMobile(tester, find.text('Cached task').last);
     await settle(tester);
     expect(find.text('old question'), findsOneWidget);
     expect(find.text('old answer'), findsOneWidget);

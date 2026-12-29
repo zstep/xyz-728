@@ -282,7 +282,6 @@
   "phoneRomStock": "Чистый Android / Другое",
   "phoneRestrictedAccessibility": "Специальные возможности",
   "phoneRestrictedOpenAccessibility": "Открыть спецвозможности",
-  "phoneRestrictedOverlay": "Поверх других окон",
   "phoneRestrictedOpenOverlay": "Открыть «Поверх других окон»",
   "phoneRestrictedTryAccessibility": "Сначала нажмите переключатель DSH в «Специальных возможностях», а когда появится окно «Ограниченная настройка», нажмите «ОК» — только после этого появится нужный пункт ниже.",
   "phoneRestrictedOpenInfoStep": "Вернитесь сюда и нажмите «О приложении».",

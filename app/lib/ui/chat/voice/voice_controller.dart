@@ -16,7 +16,6 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../feel/feel.dart';
-import '../../../voice/live_words.dart';
 import '../../../l10n/l10n.dart';
 import '../../../speech/voice_cloud.dart';
 import '../../../state/voice_settings.dart';
@@ -86,7 +85,6 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     this._cloud,
     this._cloudLikely,
     this._signedIn,
-    this._liveWords,
     this.onRecognized,
     this.requiredProviderId,
     bool observeLifecycle = true,
@@ -146,14 +144,8 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
   /// Signed in to a DeepSeek account (for saying why DeepSeek cannot listen).
   final bool Function()? _signedIn;
 
-  /// Words as they are spoken, from the phone's streaming recognizer (null
-  /// when its model is not downloaded): shown as provisional text while a
-  /// recording runs; the recording's own text replaces them when it is done.
-  final Future<LiveWords?> Function(void Function(String words) onWords)? _liveWords;
-  LiveWords? _live;
 
   /// Live words are in the draft, not yet replaced by the recording's text.
-  bool _liveShown = false;
   VoiceCloud? _cloudRun;
   final bool _observing;
   void Function(VoiceMessage message)? onMessage;
@@ -468,7 +460,6 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       await cancel();
       return;
     }
-    unawaited(_startLive(operation));
     Feel.moment(Haptic.micOn, Cue.micOn);
     _setPhase(VoicePhase.listening);
     if (fallback) _say(VoiceMessage(appL10n.voiceFallbackStarted));
@@ -488,30 +479,9 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     if (!_current(operation) || _phase != VoicePhase.starting) return;
-    unawaited(_startLive(operation));
     Feel.moment(Haptic.micOn, Cue.micOn);
     _setPhase(VoicePhase.listening);
     if (_runMode == VoiceMode.auto) unawaited(_cloudNoticeOnce());
-  }
-
-  Future<void> _startLive(int operation) async {
-    final live = await _liveWords?.call((words) {
-      if (_current(operation) && _phase == VoicePhase.listening && words.isNotEmpty) {
-        if (_apply(words, provisional: true)) _liveShown = true;
-      }
-    });
-    if (live == null) return;
-    if (_current(operation)) {
-      _live = live;
-    } else {
-      unawaited(live.stop());
-    }
-  }
-
-  void _stopLive() {
-    final live = _live;
-    _live = null;
-    if (live != null) unawaited(live.stop());
   }
 
   static const cloudNoticeKey = 'speech_cloud_notice_shown';
@@ -609,7 +579,6 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     final operation = _operation;
     Feel.moment(Haptic.micOff, Cue.micOff);
     _setPhase(VoicePhase.transcribing);
-    _stopLive();
     if (_engine == VoiceEngine.system) {
       _finalTimeout = Timer(const Duration(seconds: 6), () {
         if (!_current(operation) || _engine != VoiceEngine.system) return;
@@ -785,7 +754,6 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
   bool _apply(String heard, {required bool provisional}) {
     final base = _base;
     if (base == null || input.text != _draftText) return false;
-    if (!provisional) _liveShown = false;
     final text = base.text;
     final spoken = heard.trim();
     final before = text.substring(0, _anchorStart);
@@ -821,10 +789,6 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _finish() {
-    _stopLive();
-    // Not heard after all (failed, empty, too short): the draft goes back.
-    if (_liveShown) _restoreDraft();
-    _liveShown = false;
     _operation++;
     _holding = false;
     _requestingPermission = false;
@@ -879,7 +843,6 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _operation++;
     _disposed = true;
-    _stopLive();
     _finalTimeout?.cancel();
     unawaited(_events?.cancel());
     if (_observing) WidgetsBinding.instance.removeObserver(this);

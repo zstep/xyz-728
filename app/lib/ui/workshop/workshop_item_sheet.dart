@@ -150,11 +150,9 @@ class _WorkshopItemSheetState extends ConsumerState<WorkshopItemSheet> {
           context,
           now.refreshError != null
               ? l10n.workshopInstallDoneRefreshIssue
-              : switch (now.entry?.metadata.kind) {
-                  'companion' => l10n.workshopInstallDoneCompanion,
-                  'theme' => l10n.workshopInstallDoneTheme,
-                  _ => l10n.workshopInstallDone,
-                },
+              : now.entry?.metadata.kind == 'theme'
+              ? l10n.workshopInstallDoneTheme
+              : l10n.workshopInstallDone,
         );
       case WorkshopInstallPhase.cancelled:
         showBriefNotice(context, l10n.workshopInstallCancelled);
@@ -377,7 +375,6 @@ class _WorkshopHero extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
                   ),
-                  if (authorIslandNo case final no?) WorkshopWhaleIslandMark(no),
                 ],
               ),
               if (badges.isNotEmpty) ...[const SizedBox(height: 8), Wrap(spacing: 6, runSpacing: 6, children: badges)],

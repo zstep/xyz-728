@@ -35,8 +35,5 @@
   "engineCapKeepsRunning": "実行を継続",
   "engineCapYes": "利用可",
   "engineCapNone": "利用不可",
-  "marketInstallRefused": "このエンジンではマーケットプラグインをインストールできません",
-  "localEnvChooseUseTitle": "鹏宝 AIをどのように使いますか？",
-  "localEnvTavernTitle": "キャラクターと話す",
-  "localEnvTavernDetail": "DeepSeekのチャット引き継ぎもこちら · インストール不要"
+  "marketInstallRefused": "このエンジンではマーケットプラグインをインストールできません"
 }

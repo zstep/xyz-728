@@ -45,7 +45,6 @@ import '../features/schedule_editor/schedule_pickers.dart' show SelectedMark;
 import '../providers/provider_widgets.dart';
 import '../providers/providers_page.dart' show LoginCapsule;
 import '../shell/page_frame.dart';
-import '../terminal/terminal_open.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agent_api_keys_page.dart';
@@ -1040,11 +1039,6 @@ class AgentCommandBox extends ConsumerWidget {
               ),
             ),
           ),
-        ),
-        // Typed into the terminal for them; Enter is theirs to press.
-        FormSmallButton(
-          label: context.l10n.terminalRunThere,
-          onPressed: () => unawaited(openTerminal(context, ref, command: command)),
         ),
       ],
     );

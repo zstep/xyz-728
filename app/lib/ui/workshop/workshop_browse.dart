@@ -134,7 +134,6 @@ class _WorkshopBrowseSliverState extends ConsumerState<WorkshopBrowseSliver> {
                         children: [
                           for (final (kind, label) in [
                             (WorkshopKindFilter.all, l10n.workshopKindAll),
-                            (WorkshopKindFilter.companion, l10n.workshopKindCompanion),
                             (WorkshopKindFilter.theme, l10n.workshopKindTheme),
                           ])
                             Padding(

@@ -1,30 +1,148 @@
-// The live activity (native: android/.../notify/LiveActivity.kt): one ongoing
-// notification Android 16 promotes to a Live Update — the status bar chip, the
-// top of the shade, the lock screen — and HyperOS, ColorOS and MagicOS draw in
-// their islands.
-//
-// What it says is the pet's mood (pet_mood.dart) put into words, from the same
-// reducer, so the island and the pet never disagree; it shows the pet's own
-// picture for that state. Phone control is added natively and outranks this.
-//
-// | 宠物状态 | 实时活动 |
-// |---|---|
-// | thinking / working / juggling / sweeping | running: the clock in the chip |
-// | notification | waiting: 「待确认」/「待回答」 |
-// | attention | done: 「完成」 for the pet's moment, app in the background only |
-// | error | failed: 「出错」, same |
-// | anything else | running while something runs, else nothing |
-
-import 'dart:math' as math;
+// The live activity shown by the system (Android promoted notification / iOS
+// ActivityKit): driven by the generic session state — conversations that run,
+// requests waiting on the person and the conversation on screen.
 
 import 'package:flutter/foundation.dart';
 
 import '../l10n/l10n.dart';
-import '../pets/pet_mood.dart';
-import '../pets/pet_state.dart';
+import '../state/hosts_state.dart';
+import '../state/run_activity.dart';
 import 'chat_alerts.dart' show alertTitle;
 
 enum LiveKind { running, waiting, done, failed }
+
+@immutable
+class LiveTarget {
+  const LiveTarget(this.host, this.sessionId);
+  final HostRef host;
+  final String sessionId;
+
+  Map<String, Object?> toMap() => {'host': host.encode(), 'sessionId': sessionId};
+
+  @override
+  bool operator ==(Object other) => other is LiveTarget && other.host == host && other.sessionId == sessionId;
+
+  @override
+  int get hashCode => Object.hash(host, sessionId);
+
+  @override
+  String toString() => 'LiveTarget(${host.kind.name}:${host.id}/$sessionId)';
+}
+
+@immutable
+class LiveRun {
+  const LiveRun(this.host, this.sessionId, {this.subagent = false, String? root, this.since, this.title})
+    : root = root ?? sessionId;
+  final HostRef host;
+  final String sessionId;
+  final bool subagent;
+  final String root;
+  final DateTime? since;
+  final String? title;
+
+  String get id => '${host.kind.name}:${host.id}|$sessionId|${subagent ? 'sub' : 'root'}';
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveRun &&
+      other.host == host &&
+      other.sessionId == sessionId &&
+      other.subagent == subagent &&
+      other.root == root &&
+      other.since == since &&
+      other.title == title;
+
+  @override
+  int get hashCode => Object.hash(host, sessionId, subagent, root, since, title);
+}
+
+@immutable
+class LivePending {
+  const LivePending({
+    required this.host,
+    required this.sessionId,
+    required this.key,
+    this.question = false,
+    this.approvable = true,
+    this.syntheticKey = false,
+    this.detail,
+  });
+
+  final HostRef host;
+  final String sessionId;
+  final String key;
+  final bool question;
+  final bool approvable;
+  final bool syntheticKey;
+  final String? detail;
+
+  String? get realEventId => syntheticKey || key.isEmpty ? null : key;
+  String get id => '${host.kind.name}:${host.id}|$sessionId|$key';
+  LiveTarget get target => LiveTarget(host, sessionId);
+
+  @override
+  bool operator ==(Object other) =>
+      other is LivePending &&
+      other.host == host &&
+      other.sessionId == sessionId &&
+      other.key == key &&
+      other.question == question &&
+      other.approvable == approvable &&
+      other.syntheticKey == syntheticKey &&
+      other.detail == detail;
+
+  @override
+  int get hashCode => Object.hash(host, sessionId, key, question, approvable, syntheticKey, detail);
+}
+
+@immutable
+class LiveFocus {
+  const LiveFocus({
+    required this.host,
+    required this.sessionId,
+    this.title,
+    this.activity,
+    this.compacting = false,
+    this.waitingKey,
+    this.waitingQuestion = false,
+    this.waitingApprovable = true,
+  });
+
+  final HostRef host;
+  final String sessionId;
+  final String? title;
+  final ActivityKind? activity;
+  final bool compacting;
+  final String? waitingKey;
+  final bool waitingQuestion;
+  final bool waitingApprovable;
+
+  LiveTarget get target => LiveTarget(host, sessionId);
+
+  @override
+  bool operator ==(Object other) =>
+      other is LiveFocus &&
+      other.host == host &&
+      other.sessionId == sessionId &&
+      other.title == title &&
+      other.activity == activity &&
+      other.compacting == compacting &&
+      other.waitingKey == waitingKey &&
+      other.waitingQuestion == waitingQuestion &&
+      other.waitingApprovable == waitingApprovable;
+
+  @override
+  int get hashCode =>
+      Object.hash(host, sessionId, title, activity, compacting, waitingKey, waitingQuestion, waitingApprovable);
+}
+
+@immutable
+class LiveSignals {
+  const LiveSignals({this.focus, this.runs = const [], this.pending = const []});
+  final LiveFocus? focus;
+  final List<LiveRun> runs;
+  final List<LivePending> pending;
+}
 
 /// What the live activity says. Equal values are not pushed again.
 @immutable
@@ -38,8 +156,8 @@ class LiveActivity {
     required this.mood,
     this.since,
     this.target,
-    this.eventId,
     this.focusChip,
+    this.eventId,
     this.requestId,
     this.approveLabel,
     this.declineLabel,
@@ -48,41 +166,21 @@ class LiveActivity {
   });
 
   final LiveKind kind;
-
-  /// The conversation's title, masked.
   final String title;
   final String text;
-
-  /// A word or two for the chip and the island.
   final String chip;
-
-  /// Ultra-short 2–5 char label for HyperOS Super Island bigIslandArea.
   final String? focusChip;
-
-  /// The lock screen's line when it hides sensitive content.
   final String publicText;
 
-  /// The pet state whose picture goes with it.
-  final PetStateName mood;
-
-  /// When the run started: the chip counts up from it.
+  /// Kept in the wire shape the native activity reads; a generic state name.
+  final String mood;
   final DateTime? since;
-
-  /// The conversation a tap opens.
-  final PetTarget? target;
-
-  /// The request it waits on (real host eventId only; never synthetic).
+  final LiveTarget? target;
   final String? eventId;
-
-  /// Pending approval request ID when inline Allow/Deny actions are safe to offer.
   final String? requestId;
   final String? approveLabel;
   final String? declineLabel;
-
-  /// True whenever ANY session is still running across connected hosts.
   final bool? hasActiveRuns;
-
-  /// Extra concurrent active runs or pending items beyond the primary one (0 when single).
   final int? badgeCount;
 
   Map<String, Object?> toMap() => {
@@ -91,7 +189,7 @@ class LiveActivity {
     'text': text,
     'chip': chip,
     'publicText': publicText,
-    'mood': mood.name,
+    'mood': mood,
     'sinceMs': ?since?.millisecondsSinceEpoch,
     if (target case final target?) ...target.toMap(),
     'eventId': ?eventId,
@@ -145,27 +243,36 @@ class LiveActivity {
   String toString() => 'LiveActivity(${kind.name} "$title" · $text)';
 }
 
-/// What the live activity shows for [pet] (the global pet state); null: nothing.
-///
-/// [titles] holds the titles of conversations seen running (unmasked), so a
-/// finished one keeps its name for its moment. [showDone] / [showFailed]
-/// follow the 「一轮完成」 / 「出错或被停下」 notification switches.
+/// The activity for [signals]; null when nothing runs or waits.
 LiveActivity? liveActivityOf({
-  required PetState pet,
-  required List<PetRun> runs,
-  required List<PetPending> pending,
-  PetFocus? focus,
-  Map<PetTarget, String> titles = const {},
+  required LiveSignals signals,
+  required bool foreground,
+  Map<LiveTarget, String> titles = const {},
   bool showDone = true,
   bool showFailed = true,
 }) {
   final l10n = appL10n;
-  final roots = {for (final r in runs) PetTarget(r.host, r.root)};
-  final running = roots.isNotEmpty;
-  final fallbackTarget = pet.target ?? (running ? roots.first : null);
-  if (fallbackTarget == null) return null;
+  final runs = signals.runs;
+  final pending = signals.pending;
+  final focus = signals.focus;
+  final roots = {for (final r in runs) LiveTarget(r.host, r.root)};
+  LiveTarget? targetOf(LiveRun r) => LiveTarget(r.host, r.root);
 
-  DateTime? started(PetTarget t) {
+  String titleFor(LiveTarget target) {
+    var title = titles[target];
+    for (final r in runs) {
+      final candidate = r.title;
+      if (r.host == target.host && r.root == target.sessionId && candidate != null && candidate.trim().isNotEmpty) {
+        title = candidate;
+        break;
+      }
+    }
+    final focusedTitle = focus?.title;
+    if (focus?.target == target && focusedTitle != null && focusedTitle.trim().isNotEmpty) title = focusedTitle;
+    return alertTitle(title);
+  }
+
+  DateTime? started(LiveTarget t) {
     DateTime? first;
     for (final r in runs) {
       final since = r.since;
@@ -175,53 +282,36 @@ LiveActivity? liveActivityOf({
     return first;
   }
 
-  // Its own title while it runs, else the one it last had.
-  String titleFor(PetTarget t) {
-    var title = titles[t];
-    for (final r in runs) {
-      final candidate = r.title;
-      if (r.host == t.host && r.root == t.sessionId && candidate != null && candidate.trim().isNotEmpty) {
-        title = candidate;
-        break;
-      }
-    }
-    // The open chat already follows title changes that an older list misses.
-    final focusedTitle = focus?.title;
-    if (focus?.target == t && focusedTitle != null && focusedTitle.trim().isNotEmpty) {
-      title = focusedTitle;
-    }
-    return alertTitle(title);
+  int badgeFor(LiveKind kind) => switch (kind) {
+    LiveKind.done || LiveKind.failed => roots.length.clamp(0, 99),
+    LiveKind.waiting => (pending.length - 1).clamp(0, 99),
+    LiveKind.running => (roots.length - 1).clamp(0, 99),
+  };
+
+  String counted(String line) => roots.length > 1 ? '$line · ${l10n.liveRunsCount(roots.length)}' : line;
+
+  LiveTarget fallbackTarget() {
+    if (focus != null) return focus.target;
+    if (roots.isNotEmpty) return roots.first;
+    return pending.first.target;
   }
 
-  /// Picks an actually running conversation when [pet.target] points at a
-  /// finished/unseen conversation whose done/failed card was suppressed.
-  PetTarget? runningTarget() {
-    if (!running) return null;
-    if (pet.target != null && roots.contains(pet.target)) return pet.target;
-    PetRun? recent;
+  LiveTarget? runningTarget() {
+    if (roots.isEmpty) return null;
+    if (focus != null && roots.contains(focus.target)) return focus.target;
+    LiveRun? recent;
     for (final r in runs) {
       if (r.subagent) continue;
       if (recent == null || (r.since != null && (recent.since == null || r.since!.isAfter(recent.since!)))) {
         recent = r;
       }
     }
-    return recent != null ? PetTarget(recent.host, recent.root) : roots.first;
+    return recent != null ? targetOf(recent) : roots.first;
   }
-
-  int badgeCountFor(LiveKind kind) => switch (kind) {
-    LiveKind.done || LiveKind.failed => roots.length.clamp(0, 99),
-    LiveKind.waiting => math
-        .max(pending.length - 1, {...roots, for (final p in pending) p.target}.length - 1)
-        .clamp(0, 99),
-    LiveKind.running => (roots.length - 1).clamp(0, 99),
-  };
-
-  // More conversations than the one it names: 「· 3 个对话在跑」.
-  String counted(String line) => roots.length > 1 ? '$line · ${l10n.liveRunsCount(roots.length)}' : line;
 
   LiveActivity make(
     LiveKind kind,
-    PetTarget target,
+    LiveTarget target,
     String text,
     String chip,
     String focusChip,
@@ -235,82 +325,65 @@ LiveActivity? liveActivityOf({
     chip: chip,
     focusChip: focusChip,
     publicText: publicText,
-    mood: pet.state,
+    mood: switch (kind) {
+      LiveKind.running => 'working',
+      LiveKind.waiting => 'notification',
+      LiveKind.done => 'attention',
+      LiveKind.failed => 'error',
+    },
     since: kind == LiveKind.running || kind == LiveKind.waiting ? started(target) : null,
     target: target,
     eventId: eventId,
     requestId: requestId,
     approveLabel: requestId != null ? l10n.liveApprove : null,
     declineLabel: requestId != null ? l10n.liveDecline : null,
-    hasActiveRuns: running,
-    badgeCount: badgeCountFor(kind),
+    hasActiveRuns: roots.isNotEmpty,
+    badgeCount: badgeFor(kind),
   );
 
-  LiveActivity? runningAs(PetStateName state) {
-    final target = runningTarget();
-    if (target == null) return null;
-    final (text, chip, focusChip) = switch (state) {
-      PetStateName.working => (l10n.liveWorking, l10n.liveChipWorking, l10n.liveFocusChipWorking),
-      PetStateName.juggling => (l10n.liveJuggling, l10n.liveChipJuggling, l10n.liveFocusChipJuggling),
-      PetStateName.sweeping => (l10n.liveSweeping, l10n.liveChipSweeping, l10n.liveFocusChipSweeping),
-      _ => (l10n.liveThinking, l10n.liveChipThinking, l10n.liveFocusChipThinking),
-    };
-    return make(LiveKind.running, target, counted(text), chip, focusChip, l10n.livePublicRunning);
+  if (pending.isNotEmpty) {
+    final request = pending.firstWhere((p) => p.target == fallbackTarget(), orElse: () => pending.first);
+    final question = request.question;
+    final realEventId = request.realEventId;
+    final requestId = !question && request.approvable ? realEventId : null;
+    final detail = request.detail;
+    final line = detail != null && detail.isNotEmpty
+        ? detail
+        : (question ? l10n.commonWaitingAnswer : l10n.commonWaitingApproval);
+    return make(
+      LiveKind.waiting,
+      request.target,
+      counted(line),
+      question ? l10n.liveChipQuestion : l10n.liveChipApproval,
+      question ? l10n.liveFocusChipQuestion : l10n.liveFocusChipApproval,
+      l10n.livePublicWaiting,
+      eventId: realEventId,
+      requestId: requestId,
+    );
   }
 
-  switch (pet.state) {
-    case PetStateName.notification:
-      final request = pending.where((p) => p.target == fallbackTarget).firstOrNull ?? pending.firstOrNull;
-      final target = request?.target ?? fallbackTarget;
-      final question = request?.question ?? false;
-      final realEventId = request?.realEventId;
-      final requestId = !question && (request?.approvable ?? false) ? realEventId : null;
-      final detail = request?.detail;
-      final line = detail != null && detail.isNotEmpty
-          ? detail
-          : (question ? l10n.commonWaitingAnswer : l10n.commonWaitingApproval);
-      return make(
-        LiveKind.waiting,
-        target,
-        counted(line),
-        question ? l10n.liveChipQuestion : l10n.liveChipApproval,
-        question ? l10n.liveFocusChipQuestion : l10n.liveFocusChipApproval,
-        l10n.livePublicWaiting,
-        eventId: realEventId,
-        requestId: requestId,
-      );
-    case PetStateName.attention when !pet.foreground && showDone:
-      return make(
-        LiveKind.done,
-        fallbackTarget,
-        l10n.statePetDone,
-        l10n.liveChipDone,
-        l10n.liveFocusChipDone,
-        l10n.livePublicDone,
-      );
-    case PetStateName.error when !pet.foreground && showFailed:
-      return make(
-        LiveKind.failed,
-        fallbackTarget,
-        l10n.statePetFailed,
-        l10n.liveChipFailed,
-        l10n.liveFocusChipFailed,
-        l10n.livePublicFailed,
-      );
-    case PetStateName.thinking || PetStateName.working || PetStateName.juggling || PetStateName.sweeping:
-      return runningAs(pet.state);
-    default:
-      return runningAs(PetStateName.thinking);
+  if (runs.isNotEmpty) {
+    final target = runningTarget()!;
+    final waitingFocus = focus != null && focus.target == target && focus.waitingKey != null;
+    final focusActivity = focus?.activity;
+    final (text, chip, focusChip) = focusActivity == ActivityKind.writing || focusActivity == ActivityKind.tool
+        ? (l10n.liveWorking, l10n.liveChipWorking, l10n.liveFocusChipWorking)
+        : focusActivity == ActivityKind.compaction || (focus?.compacting ?? false)
+        ? (l10n.liveSweeping, l10n.liveChipSweeping, l10n.liveFocusChipSweeping)
+        : (l10n.liveThinking, l10n.liveChipThinking, l10n.liveFocusChipThinking);
+    if (waitingFocus && foreground) return null;
+    return make(LiveKind.running, target, counted(text), chip, focusChip, l10n.livePublicRunning);
   }
+  return null;
 }
 
 /// Remembers titles from [runs] and then the current [focus], newest last,
 /// keeping at most [max].
-void learnLiveTitles(Map<PetTarget, String> titles, List<PetRun> runs, {PetFocus? focus, int max = 32}) {
+void learnLiveTitles(Map<LiveTarget, String> titles, List<LiveRun> runs, {LiveFocus? focus, int max = 32}) {
   for (final r in runs) {
     final title = r.title;
     if (title == null || title.trim().isEmpty) continue;
-    final key = PetTarget(r.host, r.root);
+    final key = LiveTarget(r.host, r.root);
     titles.remove(key);
     titles[key] = title;
   }

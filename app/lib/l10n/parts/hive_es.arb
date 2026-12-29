@@ -232,5 +232,8 @@
   "roomMemberSave": "Guardar cambios",
   "roomMemberRemoveFromDraft": "Quitar de la lista",
   "hiveNewRoomAddAnother": "Añadir otro {name}",
-  "hiveRoomSeatLimitReached": "Hasta {count} miembros por sala"
+  "hiveRoomSeatLimitReached": "Hasta {count} miembros por sala",
+  "hiveTalkStyle": "Estilo del chat",
+  "hiveTalkBubbles": "Burbujas",
+  "hiveTalkPage": "Plano"
 }
