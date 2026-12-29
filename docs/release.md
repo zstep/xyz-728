@@ -4,6 +4,14 @@ App 以 APK 分发、不上商店，更新靠 App 自己查 GitHub Releases、�
 
 > **正式发版前必须先换成固定的发布密钥**（见「签名」）。存在 `app/android/key.properties` 时 release 使用其中的发布密钥；缺少配置时仅为本地构建回落到 debug key，不可用于正式发布。
 
+## 鹏宝 AI Android 正式发布
+
+- **包名**：applicationId 为 `net.ecombus.pengbao`（Kotlin namespace 保持 `io.github.ccch1mneyyy.dsh_app`，以兼容原生类名与 SDK）；`--side`/`--run` 构建追加 `.test`/`.run` 后缀。清单、快捷方式 `targetPackage`、FileProvider/DocumentsProvider 授权与安全规则均使用新包名。
+- **签名**：发布密钥只保存在离线位置与 GitHub Secrets（`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`），禁止提交仓库或写入文档。`app/android/app/build.gradle.kts` 从环境变量读取并把 base64 解码到被忽略的 `app/build/signing/`；设置 `PENGBAO_REQUIRE_RELEASE_SIGNING=1` 时缺少签名会直接失败，本地未配置时 release 仅回落到 debug（不可发布）。**后续版本升级必须沿用同一 keystore**，否则系统会拒绝覆盖安装。
+- **流水线**：`.github/workflows/pengbao-mobile.yml` 在 `prod` 推送或手动触发（`workflow_dispatch`，可选 `note`）时执行分析、测试、debug APK 与正式 release APK。versionName 取 `app/pubspec.yaml` 的 `version:`，versionCode 由 `tooling/build_number.py` 按 UTC+8 构建分钟生成（每次构建递增，详见「构建号」）；用 `aapt2` 校验包名与版本、`apksigner verify --verbose --print-certs --min-sdk-version 21` 校验 v1/v2/v3 签名和证书主题（拒绝 debug 证书），输出 `pengbao-ai-android-<version>.apk` 与 `.sha256` 作为构建工件。
+- **下载源**：`publish-android` 任务运行 `tooling/mirror-android-to-oss.py`，把 APK 与 `catalog.json` 上传到 OSS `pengbao/android/`（先上传并回读校验 APK，再切换 catalog；凭据 `OSS_ACCESS_KEY_ID`、`OSS_SECRET_ACCESS_KEY`）。网页端 `GET /api/mobile/android/downloads` 与 App 应用内更新读取同一目录。
+- **应用内更新**：`app/lib/pengbao/pengbao_update.dart` 请求 `PENGBAO_SITE_ORIGIN`（默认 `https://pengbao.ecombus.net`）的 `/api/mobile/android/downloads`，按 ABI 选包并比较 versionCode；下载到应用缓存后校验大小、SHA-256、包名与签名，再经 FileProvider（`${applicationId}.files`，`res/xml/dsh_file_paths.xml` 的 `updates/`）打开系统安装器。入口为启动后的非阻断横幅与鹏宝 AI 账号页「检查更新」；`REQUEST_INSTALL_PACKAGES` 已声明。
+
 ## 资产约定
 
 每个版本一个 GitHub Release，仓库 `ccch1mneyyy/dsh-go`，必须公开（私有仓库匿名访问一律 404，App 只会显示「暂时检查不了」）。同一组文件也放在公开下载桶：`https://dl.chimneys.ai/download/<版本>/<文件>`，最新版的清单在 `https://dl.chimneys.ai/update.json`（见「公开下载桶 dl」）。

@@ -99,7 +99,7 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
     await _confirmed.future.timeout(
       const Duration(seconds: 70),
       onTimeout: () {
-        _finish('电脑确认超时');
+        _finish('连接电脑超时');
         throw _lost;
       },
     );
@@ -145,7 +145,7 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
         case 'disconnected':
           _finish(switch (frame['code'] ?? frame['reason']) {
             'rejected' => '电脑拒绝了连接',
-            'expired' || 'unauthorized' => '授权过期，请重新连接',
+            'expired' || 'unauthorized' => '登录已过期，请重新连接',
             'offline' => '电脑已离线',
             _ => '电脑已断开，请重试',
           });

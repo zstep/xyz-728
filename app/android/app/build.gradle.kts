@@ -1,5 +1,6 @@
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -7,6 +8,10 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Application id (net.ecombus.pengbao); the Java/Kotlin namespace above stays
+// io.github.ccch1mneyyy.dsh_app so existing sources and native SDK class names keep working.
+val appPackage = "net.ecombus.pengbao"
 
 val keyProps = Properties().apply {
     rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
@@ -18,6 +23,47 @@ val keyProps = Properties().apply {
 val hasWholeReleaseKey = listOf("storeFile", "keyAlias").all { !keyProps.getProperty(it).isNullOrBlank() } &&
     listOf("storePassword", "keyPassword").all { !keyProps.getProperty(it).isNullOrEmpty() } &&
     file(keyProps.getProperty("storeFile")).exists()
+
+// Release signing from CI secrets. The workflow exports the four Android secrets;
+// the keystore is base64 in ANDROID_KEYSTORE_BASE64 (never committed) and decoded
+// into the ignored build directory at configuration time.
+val envKeyStoreBase64 = providers.environmentVariable("ANDROID_KEYSTORE_BASE64").orNull?.trim().orEmpty()
+val envKeyStorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull?.trim().orEmpty()
+val envStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+val envKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val envKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+val anyEnvReleaseKey = envKeyStoreBase64.isNotEmpty() || envKeyStorePath.isNotEmpty() ||
+    !envStorePassword.isNullOrEmpty() || !envKeyAlias.isNullOrEmpty() || !envKeyPassword.isNullOrEmpty()
+val hasEnvReleaseKey = (envKeyStoreBase64.isNotEmpty() || envKeyStorePath.isNotEmpty()) &&
+    !envStorePassword.isNullOrEmpty() && !envKeyAlias.isNullOrEmpty() && !envKeyPassword.isNullOrEmpty()
+check(!(anyEnvReleaseKey && !hasEnvReleaseKey)) {
+    "Incomplete Android release signing environment: set ANDROID_KEYSTORE_BASE64 (or ANDROID_KEYSTORE_PATH), " +
+        "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD"
+}
+val requireReleaseSigning = providers.environmentVariable("PENGBAO_REQUIRE_RELEASE_SIGNING").orNull == "1"
+check(!requireReleaseSigning || hasEnvReleaseKey || hasWholeReleaseKey) {
+    "Release signing is required (PENGBAO_REQUIRE_RELEASE_SIGNING=1) but no release keystore is configured"
+}
+val hasReleaseSigning = hasEnvReleaseKey || hasWholeReleaseKey
+
+fun envReleaseKeyStore(): File {
+    if (envKeyStorePath.isNotEmpty()) {
+        return file(envKeyStorePath).takeIf { it.isFile }
+            ?: throw GradleException("ANDROID_KEYSTORE_PATH does not name a file: $envKeyStorePath")
+    }
+    val dir = rootProject.layout.buildDirectory.dir("signing").get().asFile
+    val out = File(dir, "release.p12")
+    val bytes = Base64.getMimeDecoder().decode(envKeyStoreBase64)
+    if (!out.isFile || out.length() != bytes.size.toLong()) {
+        dir.mkdirs()
+        out.writeBytes(bytes)
+        out.setReadable(false, false)
+        out.setReadable(true, true)
+        out.setWritable(false, false)
+        out.setWritable(true, true)
+    }
+    return out
+}
 
 // Side-by-side builds:
 // - `--side` (DSH_SIDE_BUILD=1): local dev/test build (.test, "DSH Go 测试").
@@ -42,14 +88,14 @@ abstract class VariantResources : DefaultTask() {
 
     @TaskAction
     fun write() {
-        val main = "android:targetPackage=\"io.github.ccch1mneyyy.dsh_app\""
+        val main = "android:targetPackage=\"net.ecombus.pengbao\""
         val text = sourceShortcuts.get().asFile.readText()
         check(main in text) { "shortcuts.xml no longer names the package as $main" }
         val root = outputDir.get().asFile
         val xmlDir = root.resolve("xml")
         xmlDir.mkdirs()
         xmlDir.resolve("shortcuts.xml").writeText(
-            text.replace(main, "android:targetPackage=\"io.github.ccch1mneyyy.dsh_app${suffix.get()}\""))
+            text.replace(main, "android:targetPackage=\"net.ecombus.pengbao${suffix.get()}\""))
         if (generateRunIconBackground.get()) {
             val drawableDir = root.resolve("drawable")
             drawableDir.mkdirs()
@@ -119,7 +165,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.ccch1mneyyy.dsh_app"
+        applicationId = appPackage
         if (variantSuffix.isNotEmpty()) applicationIdSuffix = variantSuffix
         manifestPlaceholders["appLabel"] = when {
             runBuild -> "Pengbao AI"
@@ -196,12 +242,19 @@ android {
     }
 
     signingConfigs {
-        if (!keyProps.isEmpty) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = keyProps.getProperty("storeFile")?.let { file(it) }
-                storePassword = keyProps.getProperty("storePassword")
-                keyAlias = keyProps.getProperty("keyAlias")
-                keyPassword = keyProps.getProperty("keyPassword")
+                if (hasEnvReleaseKey) {
+                    storeFile = envReleaseKeyStore()
+                    storePassword = envStorePassword
+                    keyAlias = envKeyAlias
+                    keyPassword = envKeyPassword
+                } else {
+                    storeFile = keyProps.getProperty("storeFile")?.let { file(it) }
+                    storePassword = keyProps.getProperty("storePassword")
+                    keyAlias = keyProps.getProperty("keyAlias")
+                    keyPassword = keyProps.getProperty("keyPassword")
+                }
                 // All three schemes: AGP drops v1 for minSdk 24+, but some installers and
                 // security scanners on Chinese ROMs still read the JAR signature.
                 enableV1Signing = true
@@ -218,8 +271,9 @@ android {
             if (hasWholeReleaseKey) signingConfig = signingConfigs.getByName("release")
         }
         release {
-            // Use the release key when configured; local builds without key.properties fall back to debug.
-            signingConfig = signingConfigs.getByName(if (keyProps.isEmpty) "debug" else "release")
+            // Formal releases require the release key (PENGBAO_REQUIRE_RELEASE_SIGNING=1).
+            // A local build without a signing setup falls back to debug; it is not publishable.
+            signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
             // Ours on top of Flutter's: phone control's privileged process and
             // its TLS libraries are reached by class name (see the file).
             proguardFiles("proguard-rules.pro")

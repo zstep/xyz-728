@@ -1,4 +1,5 @@
 import 'package:dsh_app/pengbao/pengbao_service.dart';
+import 'package:dsh_app/pengbao/pengbao_update.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/common/capsule_chip.dart';
@@ -15,6 +16,7 @@ Future<void> pumpMobile(
   WidgetTester tester,
   PengbaoService service, {
   AttachmentPicker? picker,
+  PengbaoUpdateController? updater,
   List<Override> overrides = const [],
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -37,7 +39,9 @@ Future<void> pumpMobile(
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 844);
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(PengbaoMobile(service: service, picker: picker, overrides: overrides));
+  final update = updater ?? PengbaoUpdateController.disabled();
+  if (updater == null) addTearDown(update.dispose);
+  await tester.pumpWidget(PengbaoMobile(service: service, picker: picker, updater: update, overrides: overrides));
   await settle(tester);
 }
 

@@ -340,6 +340,7 @@ extension _PengbaoViews on _PengbaoWorkspaceState {
                   ),
           ),
           composer: [
+            if (_ready) PengbaoUpdateBanner(updater: widget.session.updater),
             if (_busy || desk?.loading == true) const LinearProgressIndicator(),
             if ((remote ? desk!.problem ?? _error : _error) case final error?)
               Text(

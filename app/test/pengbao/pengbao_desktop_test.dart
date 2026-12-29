@@ -325,7 +325,7 @@ void main() {
       final computer = PengbaoComputer(cloud);
       await computer.discover(auto: true);
       await _until(
-        () => computer.ready && !computer.loading || computer.notice == '连接失败，请检查桌面授权后重试',
+        () => computer.ready && !computer.loading || computer.notice == '连接失败，请检查电脑是否在线后重试',
         () => '${computer.notice} ${desk.hellos} ${desk.methods} ${desk.opened} ${desk.sockets}',
       );
       expect(
@@ -371,7 +371,7 @@ void main() {
       await again.connect(second);
       final later = PengbaoComputer(cloud);
       await later.discover(auto: true);
-      await _until(() => later.ready || later.notice == '连接失败，请检查桌面授权后重试');
+      await _until(() => later.ready || later.notice == '连接失败，请检查电脑是否在线后重试');
       expect(later.device?.name, 'Laptop');
       computer.dispose();
       again.dispose();

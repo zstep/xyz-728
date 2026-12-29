@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -10,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../launch/launch_state.dart';
 import '../../launch/startup_trace.dart';
 import '../../pengbao/pengbao_service.dart';
+import '../../pengbao/pengbao_update.dart';
 import '../../pengbao/pengbao_voice.dart';
 import '../../speech/read_aloud.dart';
 import '../../state/app_info.dart';
@@ -25,9 +27,12 @@ import 'pengbao_session.dart';
 /// Keep the whole navigator behind sign-in. Losing the session also removes
 /// routes pushed over home and disposes the account's drafts and relay.
 class PengbaoMobile extends StatefulWidget {
-  const PengbaoMobile({super.key, this.service, this.picker, this.overrides = const []});
+  const PengbaoMobile({super.key, this.service, this.picker, this.updater, this.overrides = const []});
   final PengbaoService? service;
   final AttachmentPicker? picker;
+
+  /// Android in-app updater; tests inject a disabled/scripted one.
+  final PengbaoUpdateController? updater;
 
   /// Extra provider overrides for widget tests of the authenticated shell.
   final List<Override> overrides;
@@ -38,6 +43,8 @@ class PengbaoMobile extends StatefulWidget {
 
 class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserver {
   late final _service = widget.service ?? PengbaoService();
+  late final _updater = widget.updater ?? PengbaoUpdateController(enabled: Platform.isAndroid);
+  bool get _ownsUpdater => widget.updater == null;
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _code = TextEditingController();
@@ -71,6 +78,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     _service.onSessionLost = null;
     _service.close();
+    if (_ownsUpdater) _updater.dispose();
     _email.dispose();
     _password.dispose();
     _code.dispose();
@@ -168,6 +176,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
       return PengbaoSession(
         service: _service,
         cloud: cloud,
+        updater: _updater,
         picker: widget.picker,
         signOut: () => _run(_service.signOut),
         child: ProviderScope(

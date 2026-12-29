@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../pengbao/pengbao_service.dart';
+import '../../pengbao/pengbao_update.dart';
 import '../../state/attachments.dart';
 
 /// The authenticated mobile tree, including routes pushed over the shell.
@@ -9,6 +10,7 @@ class PengbaoSession extends InheritedWidget {
     super.key,
     required this.service,
     required this.cloud,
+    required this.updater,
     required this.signOut,
     this.picker,
     required super.child,
@@ -16,6 +18,7 @@ class PengbaoSession extends InheritedWidget {
 
   final PengbaoService service;
   final PengbaoCloud cloud;
+  final PengbaoUpdateController updater;
   final AttachmentPicker? picker;
   final VoidCallback signOut;
 

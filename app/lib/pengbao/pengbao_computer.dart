@@ -208,7 +208,7 @@ class PengbaoComputer extends ChangeNotifier {
       if (resume != null && ready && sessions.any((s) => s.sessionId == resume)) open(resume);
     } catch (_) {
       if (_relay != relay) return;
-      await _markOffline(relay, '连接失败，请检查桌面授权后重试', wasReady: false);
+      await _markOffline(relay, '连接失败，请检查电脑是否在线后重试', wasReady: false);
     }
   }
 

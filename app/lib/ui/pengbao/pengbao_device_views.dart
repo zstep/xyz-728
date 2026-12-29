@@ -72,7 +72,7 @@ extension _DeviceViews on _PengbaoWorkspaceState {
           children: [
             ListTile(
               title: Text(desk.offline ? '电脑会话 · 离线缓存' : '电脑会话'),
-              subtitle: Text(desk.offline ? '设备离线，仅可查看已缓存的历史会话' : '只显示通过鹏宝移动端创建的会话'),
+              subtitle: Text(desk.offline ? '设备离线，仅可查看已缓存的历史会话' : '可查看并继续这台电脑上的会话'),
             ),
             if (desk.sessions.isEmpty)
               Padding(padding: const EdgeInsets.all(16), child: Text(desk.offline ? '该设备暂无已缓存会话' : '暂无电脑会话')),

@@ -2,6 +2,7 @@
 // with the real controller against an in-memory Host.
 
 import 'package:dsh_app/pengbao/pengbao_service.dart';
+import 'package:dsh_app/pengbao/pengbao_update.dart';
 import 'package:dsh_app/state/account_state.dart';
 import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/onboarding_state.dart';
@@ -203,9 +204,17 @@ void main() {
 
         final service = PengbaoService();
         addTearDown(service.close);
+        final updater = PengbaoUpdateController.disabled();
+        addTearDown(updater.dispose);
         var signedOut = false;
         await tester.pumpWidget(
-          PengbaoSession(service: service, cloud: _Cloud(), signOut: () => signedOut = true, child: app),
+          PengbaoSession(
+            service: service,
+            cloud: _Cloud(),
+            updater: updater,
+            signOut: () => signedOut = true,
+            child: app,
+          ),
         );
         await _settle(tester);
         expect(find.text('鹏宝 AI'), findsWidgets);

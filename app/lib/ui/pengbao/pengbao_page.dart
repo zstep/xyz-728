@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart';
 import '../../pengbao/pengbao_service.dart';
+import '../../pengbao/pengbao_update.dart';
 import '../../pengbao/pengbao_voice.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/attachments.dart';
@@ -43,6 +44,7 @@ import '../shell/drawer/session_tile.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_session.dart';
+import 'pengbao_update_sheet.dart';
 
 part 'pengbao_bot_views.dart';
 part 'pengbao_device_views.dart';
@@ -96,6 +98,8 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
     if (state == AppLifecycleState.resumed) {
       final computer = _computer;
       if (computer != null && _service.signedIn) unawaited(computer.discover());
+      final updater = widget.session.updater;
+      if (updater.enabled && updater.phase == PengbaoUpdatePhase.idle) unawaited(updater.check());
     }
   }
 
@@ -139,6 +143,8 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
   bool _conflict = false;
   Completer<void>? _cancel;
 
+  Timer? _updateCheck;
+
   @override
   void initState() {
     super.initState();
@@ -147,6 +153,12 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
     _botVoice = chatVoiceInput(ref, _botPrompt, () => mounted);
     _remoteVoice = chatVoiceInput(ref, _remotePrompt, () => mounted);
     unawaited(_run(_connect));
+    final updater = widget.session.updater;
+    if (updater.enabled) {
+      _updateCheck = Timer(const Duration(seconds: 6), () {
+        if (mounted) unawaited(updater.check());
+      });
+    }
   }
 
   bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty;
@@ -428,6 +440,7 @@ class _PengbaoWorkspaceState extends ConsumerState<PengbaoWorkspace> with Widget
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _updateCheck?.cancel();
     _voice?.cancel();
     _cloudVoice.dispose();
     _botVoice.dispose();

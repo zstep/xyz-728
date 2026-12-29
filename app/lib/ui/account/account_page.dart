@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../pengbao/pengbao_update.dart';
+import '../../state/app_info.dart';
 import '../../state/account_state.dart';
 import '../../state/settings_state.dart';
 import '../chat/balance_widgets.dart' show BalanceSettingsLine;
@@ -20,6 +22,7 @@ import '../theme/theme.dart';
 import 'account_widgets.dart';
 import '../common/brief_notice.dart';
 import '../pengbao/pengbao_session.dart';
+import '../pengbao/pengbao_update_sheet.dart';
 
 /// 账号: the DeepSeek account of the on-device engine (profile, wallets, top-up,
 /// sign-out; the browser sign-in otherwise) and the API Key, the other way in.
@@ -125,6 +128,35 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           const SettingsSection(children: [
             SettingsTile(icon: AppIcons.voice, title: '语音输入与朗读', subtitle: '鹏宝会话使用网页端语音配置'),
           ]),
+          SettingsSection(
+            children: [
+              ListenableBuilder(
+                listenable: session.updater,
+                builder: (context, _) {
+                  final updater = session.updater;
+                  final version = updater.installedVersionName ?? AppInfo.version.split('+').first;
+                  final value = switch (updater.phase) {
+                    PengbaoUpdatePhase.checking => '检查中…',
+                    PengbaoUpdatePhase.downloading => '下载中…',
+                    PengbaoUpdatePhase.verifying => '校验中…',
+                    PengbaoUpdatePhase.needsPermission => '待授权',
+                    PengbaoUpdatePhase.ready => '待安装',
+                    PengbaoUpdatePhase.available => '发现新版本',
+                    _ => null,
+                  };
+                  return SettingsTile(
+                    icon: AppIcons.checkUpdate,
+                    title: '检查更新',
+                    subtitle: '当前版本 $version',
+                    value: value == null ? null : Text(value),
+                    onTap: updater.busy || updater.phase == PengbaoUpdatePhase.checking
+                        ? null
+                        : () => unawaited(checkPengbaoUpdate(context, updater)),
+                  );
+                },
+              ),
+            ],
+          ),
           const ApiKeySection(),
           SettingsTile(
             icon: AppIcons.logout,
