@@ -141,6 +141,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                     PengbaoUpdatePhase.verifying => '校验中…',
                     PengbaoUpdatePhase.needsPermission => '待授权',
                     PengbaoUpdatePhase.ready => '待安装',
+                    PengbaoUpdatePhase.installing => '安装中',
+                    PengbaoUpdatePhase.installed => '已安装',
                     PengbaoUpdatePhase.available => '发现新版本',
                     _ => null,
                   };

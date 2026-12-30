@@ -24,7 +24,7 @@ final _sha256 = RegExp(r'^[0-9a-fA-F]{64}$');
 /// Why a check, download or install stopped.
 enum PengbaoUpdateProblem { network, unavailable, checksum, storage, permission, invalid, installer }
 
-enum PengbaoUpdatePhase { idle, checking, upToDate, available, downloading, verifying, ready, needsPermission, installing, failed }
+enum PengbaoUpdatePhase { idle, checking, upToDate, available, downloading, verifying, ready, needsPermission, installing, installed, failed }
 
 class PengbaoAndroidArtifact {
   const PengbaoAndroidArtifact({
@@ -200,7 +200,8 @@ class PengbaoAndroidUpdateFeed {
 
 /// Checks the Pengbao Android catalog, downloads the signed update into the
 /// app cache, verifies size + SHA-256 + package/signer, then hands it to the
-/// system installer through the native FileProvider channel (`dsh/update`).
+/// native PackageInstaller session (`dsh/update`), falling back to the system
+/// installer over the app's FileProvider when the session can't run.
 class PengbaoUpdateController extends ChangeNotifier {
   PengbaoUpdateController({
     UpdateHttp? http,
@@ -327,6 +328,9 @@ class PengbaoUpdateController extends ChangeNotifier {
         case PengbaoUpdateLatest(:final release):
           _release = release;
           _artifact = null;
+          // The session install replaces this process before its result reaches Dart, so
+          // the verified package is cleared here on the next launch instead.
+          await _deleteInstalledCache(release?.artifactForAbi(app.androidAbi ?? app.abi), app.versionCode);
           _set(phase: PengbaoUpdatePhase.upToDate, message: () => '已是最新版本');
           return false;
         case PengbaoUpdateFailed(:final problem):
@@ -433,7 +437,64 @@ class PengbaoUpdateController extends ChangeNotifier {
       _set(phase: PengbaoUpdatePhase.needsPermission, problem: () => PengbaoUpdateProblem.permission, progress: () => null, message: () => _problemText(PengbaoUpdateProblem.permission));
       return;
     }
-    _set(phase: PengbaoUpdatePhase.installing, progress: () => null);
+    _set(phase: PengbaoUpdatePhase.installing, progress: () => null, message: () => '请在系统弹窗中确认安装');
+    InstallResult? session;
+    try {
+      session = await _installer.install(file.path);
+    } on Object {
+      // No session installer on this build/channel: try the system installer below.
+      session = null;
+    }
+    if (run != _downloadRun) return;
+    if (session != null) {
+      switch (session.status) {
+        case InstallStatus.success:
+          // The system normally replaces this process before returning; if it doesn't,
+          // the package is installed and the cache copy is no longer needed.
+          await _deleteQuietly(file);
+          if (run != _downloadRun) return;
+          _installedVersionCode = artifact.versionCode;
+          _installedVersionName = inspection.versionName ?? _installedVersionName;
+          _dismissed = true;
+          _set(phase: PengbaoUpdatePhase.installed, message: () => '安装完成，请重新打开应用');
+          return;
+        case InstallStatus.aborted:
+          _set(phase: PengbaoUpdatePhase.ready, message: () => '已取消安装，可重试');
+          return;
+        case InstallStatus.signature:
+          await _deleteQuietly(file);
+          if (run != _downloadRun) return;
+          _set(phase: PengbaoUpdatePhase.failed, problem: () => PengbaoUpdateProblem.invalid, message: () => '安装包签名不一致，无法安装');
+          return;
+        case InstallStatus.downgrade:
+          await _deleteQuietly(file);
+          if (run != _downloadRun) return;
+          _set(phase: PengbaoUpdatePhase.failed, problem: () => PengbaoUpdateProblem.invalid, message: () => '安装包版本低于当前版本，无法安装');
+          return;
+        case InstallStatus.incompatible:
+          await _deleteQuietly(file);
+          if (run != _downloadRun) return;
+          _set(phase: PengbaoUpdatePhase.failed, problem: () => PengbaoUpdateProblem.installer, message: () => '安装包与当前设备不兼容');
+          return;
+        case InstallStatus.invalid:
+          await _deleteQuietly(file);
+          if (run != _downloadRun) return;
+          _set(phase: PengbaoUpdatePhase.failed, problem: () => PengbaoUpdateProblem.invalid, message: () => '安装包无效，请重试');
+          return;
+        case InstallStatus.storage:
+          _set(phase: PengbaoUpdatePhase.failed, problem: () => PengbaoUpdateProblem.storage, message: () => _problemText(PengbaoUpdateProblem.storage));
+          return;
+        case InstallStatus.blocked:
+          _set(phase: PengbaoUpdatePhase.failed, problem: () => PengbaoUpdateProblem.installer, message: () => '系统安全策略阻止了安装，请检查后重试');
+          return;
+        case InstallStatus.conflict:
+          _set(phase: PengbaoUpdatePhase.failed, problem: () => PengbaoUpdateProblem.installer, message: () => '安装发生冲突，请稍后重试');
+          return;
+        case InstallStatus.failure:
+          // Some OEM builds stop the session before asking; open the system installer instead.
+          break;
+      }
+    }
     bool opened;
     try {
       opened = await _installer.openWithSystemInstaller(file.path);
@@ -446,6 +507,17 @@ class PengbaoUpdateController extends ChangeNotifier {
       return;
     }
     _set(phase: PengbaoUpdatePhase.ready, message: () => '已打开系统安装器，请按提示完成安装');
+  }
+
+  Future<void> _deleteInstalledCache(PengbaoAndroidArtifact? artifact, int? installedVersionCode) async {
+    if (installedVersionCode == null || artifact == null || artifact.versionCode > installedVersionCode) return;
+    try {
+      final directory = await _directory();
+      await _deleteQuietly(File('${directory.path}/${artifact.filename}'));
+      await _deleteQuietly(File('${directory.path}/${artifact.filename}.part'));
+    } on Object {
+      // Best effort: a stale cache file does not block the next check.
+    }
   }
 
   Future<bool> openInstallPermission() async {

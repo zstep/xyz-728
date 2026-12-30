@@ -10,6 +10,7 @@ import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_app/update/installer.dart';
 import 'package:dsh_app/update/update_http.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -110,9 +111,12 @@ class _FakeInstaller implements UpdateInstaller {
     samePackage: true,
     signatureMatches: true,
   );
-  bool systemOpened = false;
+  InstallResult installResult = const InstallResult(InstallStatus.success);
+  Object? installError;
+  Completer<InstallResult>? installGate;
   bool systemResult = true;
   final calls = <String>[];
+  final installed = <String>[];
   final opened = <String>[];
 
   @override
@@ -134,13 +138,18 @@ class _FakeInstaller implements UpdateInstaller {
   }
 
   @override
-  Future<InstallResult> install(String path) async => const InstallResult(InstallStatus.success);
+  Future<InstallResult> install(String path) async {
+    calls.add('install');
+    installed.add(path);
+    if (installGate case final gate?) return gate.future;
+    if (installError case final error?) throw error;
+    return installResult;
+  }
 
   @override
   Future<bool> openWithSystemInstaller(String path) async {
     calls.add('open');
     opened.add(path);
-    systemOpened = systemResult;
     return systemResult;
   }
 }
@@ -216,7 +225,7 @@ void main() {
     setUp(() async => temp = await Directory.systemTemp.createTemp('pengbao-update-'));
     tearDown(() async => temp.delete(recursive: true));
 
-    test('downloads into cache, verifies sha256/size, inspects and opens the system installer', () async {
+    test('downloads into cache, verifies sha256/size, inspects and installs through the session API', () async {
       final http = _catalogHttp();
       final installer = _FakeInstaller();
       final controller = _controller(temp, http: http, installer: installer);
@@ -227,11 +236,15 @@ void main() {
       expect(controller.installedVersionCode, 100);
 
       await controller.install();
-      expect(controller.phase, PengbaoUpdatePhase.ready);
+      expect(controller.phase, PengbaoUpdatePhase.installed);
       expect(controller.problem, isNull);
-      expect(installer.calls, ['inspect', 'open']);
-      expect(installer.opened.single, endsWith('/updates/$_filename'));
-      expect(await File(installer.opened.single).readAsBytes(), _apk);
+      expect(controller.message, '安装完成，请重新打开应用');
+      expect(controller.installedVersionCode, 101);
+      expect(controller.bannerVisible, isFalse);
+      expect(installer.calls, ['inspect', 'install']);
+      expect(installer.installed.single, endsWith('/updates/$_filename'));
+      expect(installer.opened, isEmpty);
+      expect(File('${temp.path}/updates/$_filename').existsSync(), isFalse);
       expect(http.calls.map((u) => u.path), [_catalogPath, '$_catalogPath/$_filename']);
     });
 
@@ -282,9 +295,140 @@ void main() {
 
       installer.canInstall = true;
       await controller.install();
-      expect(controller.phase, PengbaoUpdatePhase.ready);
-      expect(installer.calls, ['inspect', 'permission', 'inspect', 'open']);
+      expect(controller.phase, PengbaoUpdatePhase.installed);
+      expect(installer.calls, ['inspect', 'permission', 'inspect', 'install']);
       expect(http.calls.map((u) => u.path), [_catalogPath, '$_catalogPath/$_filename']);
+    });
+
+    test('a cancelled session keeps the verified package so retry needs no download', () async {
+      final http = _catalogHttp();
+      final installer = _FakeInstaller()..installResult = const InstallResult(InstallStatus.aborted);
+      final controller = _controller(temp, http: http, installer: installer);
+      addTearDown(controller.dispose);
+
+      await controller.check(manual: true);
+      await controller.install();
+      expect(controller.phase, PengbaoUpdatePhase.ready);
+      expect(controller.message, '已取消安装，可重试');
+      expect(installer.calls, ['inspect', 'install']);
+      expect(installer.opened, isEmpty);
+      expect(File('${temp.path}/updates/$_filename').readAsBytesSync(), _apk);
+
+      installer.installResult = const InstallResult(InstallStatus.success);
+      await controller.install();
+      expect(controller.phase, PengbaoUpdatePhase.installed);
+      expect(installer.calls, ['inspect', 'install', 'inspect', 'install']);
+      expect(http.calls.map((u) => u.path), [_catalogPath, '$_catalogPath/$_filename']);
+    });
+
+    test('definitive session failures report a retryable error and skip the system installer', () async {
+      final cases = <(InstallStatus, PengbaoUpdateProblem, String, bool)>[
+        (InstallStatus.signature, PengbaoUpdateProblem.invalid, '安装包签名不一致，无法安装', false),
+        (InstallStatus.downgrade, PengbaoUpdateProblem.invalid, '安装包版本低于当前版本，无法安装', false),
+        (InstallStatus.incompatible, PengbaoUpdateProblem.installer, '安装包与当前设备不兼容', false),
+        (InstallStatus.invalid, PengbaoUpdateProblem.invalid, '安装包无效，请重试', false),
+        (InstallStatus.storage, PengbaoUpdateProblem.storage, '存储空间不足或无法写入缓存', true),
+        (InstallStatus.blocked, PengbaoUpdateProblem.installer, '系统安全策略阻止了安装，请检查后重试', true),
+        (InstallStatus.conflict, PengbaoUpdateProblem.installer, '安装发生冲突，请稍后重试', true),
+      ];
+      for (final (status, problem, message, keepsFile) in cases) {
+        final installer = _FakeInstaller()..installResult = InstallResult(status, 'from session');
+        final controller = _controller(temp, http: _catalogHttp(), installer: installer);
+        await controller.check(manual: true);
+        await controller.install();
+        expect(controller.phase, PengbaoUpdatePhase.failed, reason: '$status');
+        expect(controller.problem, problem, reason: '$status');
+        expect(controller.message, message, reason: '$status');
+        expect(installer.calls, ['inspect', 'install'], reason: '$status');
+        expect(installer.opened, isEmpty, reason: '$status');
+        expect(File('${temp.path}/updates/$_filename').existsSync(), keepsFile, reason: '$status');
+        controller.dispose();
+        if (!keepsFile) {
+          // The next case starts from a fresh cache directory.
+          await Directory('${temp.path}/updates').delete(recursive: true);
+        } else {
+          await File('${temp.path}/updates/$_filename').delete();
+        }
+      }
+    });
+
+    test('a generic session failure falls back to the system installer and keeps the package', () async {
+      final installer = _FakeInstaller()..installResult = const InstallResult(InstallStatus.failure, 'session stopped');
+      final controller = _controller(temp, http: _catalogHttp(), installer: installer);
+      addTearDown(controller.dispose);
+
+      await controller.check(manual: true);
+      await controller.install();
+      expect(controller.phase, PengbaoUpdatePhase.ready);
+      expect(controller.message, '已打开系统安装器，请按提示完成安装');
+      expect(installer.calls, ['inspect', 'install', 'open']);
+      expect(installer.opened.single, endsWith('/updates/$_filename'));
+      expect(File('${temp.path}/updates/$_filename').existsSync(), isTrue);
+    });
+
+    test('a missing session channel falls back to the system installer', () async {
+      final installer = _FakeInstaller()..installError = MissingPluginException('no install method');
+      final controller = _controller(temp, http: _catalogHttp(), installer: installer);
+      addTearDown(controller.dispose);
+
+      await controller.check(manual: true);
+      await controller.install();
+      expect(controller.phase, PengbaoUpdatePhase.ready);
+      expect(installer.calls, ['inspect', 'install', 'open']);
+      expect(installer.opened, hasLength(1));
+    });
+
+    test('a failed system-installer fallback reports an installer failure', () async {
+      final installer = _FakeInstaller()
+        ..installResult = const InstallResult(InstallStatus.failure)
+        ..systemResult = false;
+      final controller = _controller(temp, http: _catalogHttp(), installer: installer);
+      addTearDown(controller.dispose);
+
+      await controller.check(manual: true);
+      await controller.install();
+      expect(controller.phase, PengbaoUpdatePhase.failed);
+      expect(controller.problem, PengbaoUpdateProblem.installer);
+      expect(controller.message, '无法打开系统安装器');
+      expect(installer.calls, ['inspect', 'install', 'open']);
+    });
+
+    test('a pending session confirmation blocks duplicate installs and reports progress', () async {
+      final gate = Completer<InstallResult>();
+      final installer = _FakeInstaller()..installGate = gate;
+      final http = _catalogHttp();
+      final controller = _controller(temp, http: http, installer: installer);
+      addTearDown(controller.dispose);
+
+      await controller.check(manual: true);
+      final first = controller.install();
+      while (controller.phase != PengbaoUpdatePhase.installing) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(controller.busy, isTrue);
+      expect(controller.message, '请在系统弹窗中确认安装');
+
+      await controller.install();
+      expect(await controller.check(manual: true), isTrue);
+      expect(installer.installed, hasLength(1));
+      expect(http.calls.map((u) => u.path), [_catalogPath, '$_catalogPath/$_filename']);
+
+      gate.complete(const InstallResult(InstallStatus.success));
+      await first;
+      expect(controller.phase, PengbaoUpdatePhase.installed);
+      expect(installer.calls.where((call) => call == 'install'), hasLength(1));
+    });
+
+    test('a package left from a process-replaced install is cleared on the next launch', () async {
+      final updates = Directory('${temp.path}/updates')..createSync(recursive: true);
+      final stale = File('${updates.path}/$_filename')..writeAsBytesSync(_apk);
+      final installer = _FakeInstaller()..app = const InstalledApp(versionName: '2.3.4', versionCode: 101, abi: 'arm64');
+      final controller = _controller(temp, http: _catalogHttp(), installer: installer);
+      addTearDown(controller.dispose);
+
+      expect(await controller.check(manual: true), isFalse);
+      expect(controller.phase, PengbaoUpdatePhase.upToDate);
+      expect(stale.existsSync(), isFalse);
     });
 
     test('cancelling a download returns to the available state without installing', () async {
@@ -353,12 +497,17 @@ void main() {
 
     await tester.runAsync(() async {
       tester.widget<FilledButton>(find.widgetWithText(FilledButton, '下载并安装')).onPressed!();
-      for (var i = 0; i < 200 && installer.opened.isEmpty; i++) {
+      for (var i = 0; i < 200 && installer.installed.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      for (var i = 0; i < 200 && controller.phase != PengbaoUpdatePhase.installed; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
     });
     await tester.pumpAndSettle();
-    expect(installer.opened, hasLength(1));
-    expect(find.text('重新打开系统安装器'), findsOneWidget);
+    expect(installer.installed, hasLength(1));
+    expect(installer.opened, isEmpty);
+    expect(find.text('安装完成，请重新打开应用'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '完成'), findsOneWidget);
   });
 }

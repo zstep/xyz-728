@@ -1,6 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.update
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -196,15 +197,31 @@ class UpdatePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
     /**
      * The package in the system's own installer: some OEM builds stop the session install before
      * the person is asked (it reads as cancelled), while opening the file goes through.
+     * MIUI's installer opens the `content://` URI from its own process and ignores the intent
+     * grant, so read access is granted explicitly to the known installer packages and the URI
+     * also travels in ClipData.
      */
     private fun openWithSystem(apk: File): Boolean = runCatching {
         val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.files", apk)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        for (pkg in SYSTEM_INSTALLER_PACKAGES) {
+            runCatching { appContext.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
         val host = activity
-        if (host != null) host.startActivity(intent) else appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.isSuccess
+        listOf(Intent.ACTION_VIEW, Intent.ACTION_INSTALL_PACKAGE).any { action ->
+            val intent = Intent(action)
+                .setDataAndType(uri, APK_MIME_TYPE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            intent.clipData = ClipData.newRawUri("apk", uri)
+            if (action == Intent.ACTION_INSTALL_PACKAGE) intent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            runCatching {
+                if (host != null && !host.isFinishing && !host.isDestroyed) {
+                    host.startActivity(intent)
+                } else {
+                    appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }.isSuccess
+        }
+    }.getOrDefault(false)
 
     private fun apkArgument(call: MethodCall, result: MethodChannel.Result): File? {
         val path = call.argument<String>("path")
@@ -222,5 +239,25 @@ class UpdatePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
         return runCatching {
             if (host != null) host.startActivity(intent) else appContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.isSuccess
+    }
+
+    companion object {
+        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+
+        /** Installer packages whose process opens the APK URI directly (MIUI, AOSP and OEMs). */
+        private val SYSTEM_INSTALLER_PACKAGES = listOf(
+            "com.miui.packageinstaller",
+            "com.miui.securitycenter",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.sec.android.app.packagemanager",
+            "com.huawei.packageinstaller",
+            "com.coloros.packageinstaller",
+            "com.oplus.packageinstaller",
+            "com.oppo.packageinstaller",
+            "com.vivo.packageinstaller",
+            "com.iqoo.packageinstaller",
+            "com.zui.packageinstaller",
+        )
     }
 }

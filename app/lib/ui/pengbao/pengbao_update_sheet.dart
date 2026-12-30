@@ -165,10 +165,15 @@ class PengbaoUpdateSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            FilledButton(onPressed: updater.install, child: const Text('重新打开系统安装器')),
+            FilledButton(onPressed: updater.install, child: const Text('重新安装')),
             const SizedBox(height: 8),
             TextButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('完成')),
           ],
+        );
+      case PengbaoUpdatePhase.installed:
+        return FilledButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('完成'),
         );
       default:
         return FilledButton(
