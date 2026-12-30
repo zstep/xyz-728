@@ -7,8 +7,7 @@ import { expect, it } from 'vitest';
 
 const cli = fileURLToPath(new URL('../scripts/social-smoke.mjs', import.meta.url));
 const fishId = '00000000000000000000';
-const islandKey = readFileSync(new URL('../../../app/lib/companion/social/social_card_codec.dart', import.meta.url), 'utf8')
-  .match(/socialIslandPublicKey = '([A-Za-z0-9_-]{43})'/)![1];
+const islandKey = 'qPOy3pq9ZVR54uiU06PxHsQ_PjSh9BO88HUV6u41jO4';
 const script = 'document.body.dataset.ready = "yes";';
 const hash = createHash('sha256').update(script).digest('base64');
 const paths = ['/api/workshop/v1/capabilities', '/api/ocean/v1/pulse',

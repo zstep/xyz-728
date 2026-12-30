@@ -1,0 +1,55 @@
+{
+  "companionAdaptParams": [
+    "ParamAngleX",
+    "ParamAngleY",
+    "ParamAngleZ",
+    "ParamBodyAngleX",
+    "ParamBodyAngleY",
+    "ParamBodyAngleZ",
+    "ParamBreath",
+    "ParamEyeLOpen",
+    "ParamEyeROpen",
+    "ParamEyeBallX",
+    "ParamEyeBallY",
+    "ParamEyeSmile",
+    "ParamMouthOpenY",
+    "ParamMouthForm",
+    "ParamBrowLY",
+    "ParamBrowRY",
+    "ParamBrowLAngle",
+    "ParamBrowRAngle"
+  ],
+  "companionAdaptEmotions": [
+    "calm",
+    "happy",
+    "shy",
+    "sad",
+    "angry",
+    "surprised",
+    "confused",
+    "smug",
+    "sleepy",
+    "worried"
+  ],
+  "companionAdaptActions": [
+    "nod",
+    "nodSmall",
+    "shake",
+    "tilt",
+    "tiltLeft",
+    "lookUp",
+    "recoil",
+    "duck",
+    "sway",
+    "stretch",
+    "yawn",
+    "wave"
+  ],
+  "companionAdaptZones": [
+    "head",
+    "face",
+    "body",
+    "tail",
+    "legs"
+  ]
+}

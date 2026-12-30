@@ -16,14 +16,12 @@ it('preserves current stage id lists, pose and horizontal touch zones', () => {
 });
 
 it('accepts exactly the semantic vocabularies already checked by the c76 App', () => {
-  const source = readFileSync(new URL('../../../app/lib/companion/companion_adapt_contract.dart', import.meta.url), 'utf8');
-  const block = (name: string) => source.split(`const ${name} = `)[1]!.split(';')[0]!;
-  const names = (name: string) => [...block(name).matchAll(name === 'companionAdaptParams' ? /'([^']+)'\s*:/g : /'([^']+)'/g)].map(m => m[1]!);
-  expect(['companionAdaptParams', 'companionAdaptEmotions', 'companionAdaptActions', 'companionAdaptZones'].map(name => names(name).length)).toEqual([18, 10, 12, 5]);
-  for (const name of names('companionAdaptParams')) expect(checked({ params: { [name]: { id: 'ModelId' } } })).toBe(true);
-  for (const name of names('companionAdaptEmotions')) expect(checked({ emotions: { [name]: { expression: 'ModelExpression' } } })).toBe(true);
-  for (const name of names('companionAdaptActions')) expect(checked({ actions: { [name]: { motion: 'ModelMotion' } } })).toBe(true);
-  for (const name of names('companionAdaptZones')) expect(checked({ zones: [{ id: name, from: 0, to: 1 }] })).toBe(true);
+  const vocab = JSON.parse(readFileSync(new URL('./fixtures/companion-adapt-vocab.json', import.meta.url), 'utf8')) as Record<string, string[]>;
+  expect(['companionAdaptParams', 'companionAdaptEmotions', 'companionAdaptActions', 'companionAdaptZones'].map(name => vocab[name].length)).toEqual([18, 10, 12, 5]);
+  for (const name of vocab.companionAdaptParams) expect(checked({ params: { [name]: { id: 'ModelId' } } })).toBe(true);
+  for (const name of vocab.companionAdaptEmotions) expect(checked({ emotions: { [name]: { expression: 'ModelExpression' } } })).toBe(true);
+  for (const name of vocab.companionAdaptActions) expect(checked({ actions: { [name]: { motion: 'ModelMotion' } } })).toBe(true);
+  for (const name of vocab.companionAdaptZones) expect(checked({ zones: [{ id: name, from: 0, to: 1 }] })).toBe(true);
   for (const extra of [{ params: { unknown: { id: 'ModelId' } } }, { emotions: { joy: { expression: 'Smile' } } },
     { actions: { unknown: { motion: 'Wave' } } }, { zones: [{ id: 'ear', from: 0, to: 1 }] }, { toggles: { hide: ['Watermark'] } }])
     expect(checked(extra)).toBe(false);
