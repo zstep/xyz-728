@@ -6,13 +6,18 @@ import 'package:dsh_app/pengbao/pengbao_chat_cache.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:dsh_app/secrets/secure_storage.dart';
+import 'package:dsh_app/ui/chat/dsh_ui/dsh_ui_app_session.dart' show debugDshAppWebView;
+import 'package:dsh_app/ui/pengbao/pengbao_library_reader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
+import '../plugins/islands/support/fakes.dart';
 import 'mobile_harness.dart';
 
 http.Response _json(Object data, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(data)), status);
@@ -741,6 +746,23 @@ Future<void> _scrollTap(WidgetTester tester, Finder finder) async {
   await tapMobile(tester, finder);
 }
 
+class _RecordingWebPlatform extends FakeWebViewPlatform {
+  @override
+  PlatformWebViewController createPlatformWebViewController(PlatformWebViewControllerCreationParams params) {
+    final controller = _RecordingWebController(params);
+    controllers.add(controller);
+    return controller;
+  }
+}
+
+class _RecordingWebController extends FakeWebViewController {
+  _RecordingWebController(super.params);
+  final html = <String>[];
+
+  @override
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async => this.html.add(html);
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dsh/secrets');
@@ -1110,6 +1132,61 @@ void main() {
     expect(await cloud.fetchLibrary(section: LibrarySection.shared), isEmpty);
     expect(await cloud.setDocuments('s2'), isEmpty);
     expect(server.chats, hasLength(1));
+  });
+
+  test('HTML classification handles indexed rows, empty top-level labels and MIME parameters', () async {
+    final (_, _) = await connect();
+    final indexed = LibraryItem.fromJson({
+      'id': 'web-indexed',
+      'resource_type': 'document',
+      'title': '会员活动网页',
+      'artifact_kind': '',
+      'filename': '',
+      'content_type': 'application/octet-stream',
+      'metadata': {
+        'source': 'web_artifact',
+        'preview_kind': 'html',
+        'artifact_kind': 'html',
+        'mime_type': 'text/html; charset=UTF-8',
+        'filename': '会员活动网页',
+        'content_type': 'text/html; charset=UTF-8',
+      },
+      'updated_at': '2026-12-30T00:00:00Z',
+    });
+    expect(indexed.metadata['artifact_kind'], 'html');
+    expect(indexed.metadata['filename'], '会员活动网页');
+    expect(libraryTypeKey(indexed), 'webpage');
+    final byPreview = LibraryItem.fromJson({
+      'id': 'web-preview',
+      'resource_type': 'document',
+      'title': '会话网页',
+      'metadata': const {'source': 'web_artifact', 'preview_kind': 'html'},
+      'updated_at': '2026-12-30T00:00:00Z',
+    });
+    expect(libraryTypeKey(byPreview), 'webpage');
+    final byMime = LibraryItem.fromJson({
+      'id': 'web-mime',
+      'resource_type': 'document',
+      'title': '无扩展网页',
+      'metadata': const {'mime_type': 'TEXT/HTML; charset=utf-8'},
+      'updated_at': '2026-12-30T00:00:00Z',
+    });
+    expect(libraryTypeKey(byMime), 'webpage');
+    final byAlias = LibraryItem.fromJson({
+      'id': 'web-alias',
+      'resource_type': 'web-page',
+      'title': '别名网页',
+      'updated_at': '2026-12-30T00:00:00Z',
+    });
+    expect(libraryTypeKey(byAlias), 'webpage');
+    final pdf = LibraryItem.fromJson({
+      'id': 'web-pdf',
+      'resource_type': 'webpage',
+      'title': '导出.pdf',
+      'metadata': const {'artifact_kind': 'pdf', 'mime_type': 'application/pdf'},
+      'updated_at': '2026-12-30T00:00:00Z',
+    });
+    expect(libraryTypeKey(pdf), 'pdf');
   });
 
   test('library detail and raw use the unified endpoint including resource-only web artifacts', () async {
@@ -1652,6 +1729,63 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('discover keeps cached sections and refreshes silently on return', (tester) async {
+    await mobile(tester);
+    tester.view.physicalSize = const Size(390, 800);
+    await switchTab(tester, '发现');
+    expect(find.text('政策页.html'), findsOneWidget);
+    await _tapVisible(tester, find.text('团队资料'));
+    await settle(tester);
+    expect(find.text('测试知识集'), findsOneWidget);
+
+    // Returning to a cached section shows it immediately while its refresh is pending.
+    server.gate = Completer<void>();
+    await tapMobile(tester, find.text('最近'));
+    expect(find.text('政策页.html'), findsOneWidget);
+    expect(find.text('测试知识集'), findsNothing);
+    expect(find.text('正在加载…'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    server.gate!.complete();
+    server.gate = null;
+    await settle(tester);
+    expect(find.text('政策页.html'), findsOneWidget);
+
+    // Opening and returning from the preview page also keeps the list and does not flash.
+    await tapMobile(tester, find.text('政策页.html'));
+    expect(find.textContaining('个人信息保护政策'), findsWidgets);
+    server.gate = Completer<void>();
+    await tapMobile(tester, find.byKey(const ValueKey('library-detail-back')));
+    expect(find.text('政策页.html'), findsOneWidget);
+    expect(find.text('正在加载…'), findsNothing);
+    server.gate!.complete();
+    server.gate = null;
+    await settle(tester);
+
+    // A failed silent refresh keeps the old rows and only shows the retry notice.
+    server.failLibrary = true;
+    await switchTab(tester, '会话');
+    await switchTab(tester, '发现');
+    expect(find.text('政策页.html'), findsOneWidget);
+    await settle(tester);
+    expect(find.text('政策页.html'), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-notice')), findsOneWidget);
+    expect(find.text('正在加载…'), findsNothing);
+    server.failLibrary = false;
+    await tapMobile(tester, find.text('重试'));
+    expect(find.text('政策页.html'), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-notice')), findsNothing);
+
+    // Pull-to-refresh remains wired to the same silent reload.
+    await tester.fling(
+      find.byKey(const PageStorageKey<String>('library-list-section:recent')),
+      const Offset(0, 300),
+      1000,
+    );
+    await settle(tester);
+    expect(find.text('政策页.html'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [320.0, 390.0, 600.0, 768.0]) {
     testWidgets('mobile library navigation, preview, pin, picker and chat at $width', (tester) async {
       await mobile(tester);
@@ -1696,4 +1830,74 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('HTML library documents use sanitized WebView and safe text fallback', (tester) async {
+    final (_, _) = await connect();
+    final web = _RecordingWebPlatform();
+    WebViewPlatform.instance = web;
+    debugDshAppWebView = true;
+    try {
+      final item = LibraryItem.fromJson({
+        'id': 'web-html',
+        'resource_type': 'document',
+        'title': '会员活动网页',
+        'artifact_kind': '',
+        'filename': '',
+        'metadata': const {
+          'source': 'web_artifact',
+          'preview_kind': 'html',
+          'mime_type': 'text/html',
+          'filename': '会员活动网页',
+        },
+        'updated_at': '2026-12-30T00:00:00Z',
+      });
+      final source =
+          '<!doctype html><html><head><style>.hero{color:red}</style></head><body><h1>会员专享礼遇</h1><script>alert(1)</script></body></html>';
+      final widget = await tester.runAsync(
+        () => readLibraryFile(
+          item,
+          LibraryRaw(contentType: 'application/octet-stream; charset=binary', bytes: utf8.encode(source)),
+        ),
+      );
+      expect(widget, isA<WebViewWidget>());
+      final controller = web.controllers.last as _RecordingWebController;
+      final html = controller.html.single;
+      expect(html, contains('Content-Security-Policy'));
+      expect(html, contains('会员专享礼遇'));
+      expect(html, isNot(contains('<script')));
+      expect(html, isNot(contains('alert(1)')));
+
+      // Unlabelled HTML from a legacy document row still routes to the HTML reader.
+      final legacy = LibraryItem.fromJson({
+        'id': 'web-legacy',
+        'resource_type': 'document',
+        'title': '网页',
+        'updated_at': '2026-12-30T00:00:00Z',
+      });
+      final legacyWidget = await tester.runAsync(
+        () => readLibraryFile(
+          legacy,
+          LibraryRaw(contentType: 'text/plain; charset=utf-8', bytes: utf8.encode(source)),
+        ),
+      );
+      expect(legacyWidget, isA<WebViewWidget>());
+
+      // Without a WebView the fallback shows rendered text, never HTML source.
+      debugDshAppWebView = false;
+      final fallback = await tester.runAsync(
+        () => readLibraryFile(
+          item,
+          LibraryRaw(contentType: 'text/html; charset=utf-8', bytes: utf8.encode(source)),
+        ),
+      );
+      expect(fallback, isNotNull);
+      expect(fallback, isNot(isA<WebViewWidget>()));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: fallback)));
+      expect(find.text('会员专享礼遇'), findsOneWidget);
+      expect(find.textContaining('<h1>'), findsNothing);
+      expect(find.textContaining('alert(1)'), findsNothing);
+    } finally {
+      debugDshAppWebView = false;
+    }
+  });
 }

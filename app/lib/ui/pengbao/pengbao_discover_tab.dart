@@ -41,11 +41,15 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
   LibrarySection _section = LibrarySection.recent;
   LibraryItem? _set;
   List<LibraryItem> _items = [];
+  final _cache = <String, List<LibraryItem>>{};
   String _type = '', _source = '';
   String? _notice;
   int _seq = 0;
   bool _searching = false, _loading = false, _visible = false;
   bool get _picker => widget.selection != null;
+  String get _sectionKey => _cacheKey(_section, _set);
+  String _cacheKey(LibrarySection section, LibraryItem? group) =>
+      group == null ? 'section:${section.name}' : 'set:${group.setId.isNotEmpty ? group.setId : group.key}';
   StreamSubscription<List<ConnectivityResult>>? _network;
 
   @override
@@ -61,13 +65,13 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
   void didChangeDependencies() {
     super.didChangeDependencies();
     final visible = TickerMode.valuesOf(context).enabled;
-    if (visible && !_visible) unawaited(refresh(reset: true));
+    if (visible && !_visible) unawaited(refresh());
     _visible = visible;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _visible) unawaited(refresh(reset: true));
+    if (state == AppLifecycleState.resumed && _visible) unawaited(refresh());
   }
 
   @override
@@ -80,30 +84,48 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
 
   Future<void> refresh({bool reset = false}) async {
     final seq = ++_seq;
+    final section = _section;
     final group = _set;
+    final key = _cacheKey(section, group);
+    final cached = _cache[key];
     setState(() {
-      _loading = true;
       _notice = null;
-      if (reset) _items = group == null ? _cloud.localItems(section: _section) : [];
+      if (cached == null && _items.isEmpty) {
+        // First visit with nothing to show yet: show local originals at once,
+        // and a loading state only while there is no content at all.
+        _items = group == null ? _cloud.localItems(section: section) : [];
+        _loading = _items.isEmpty;
+      } else {
+        _loading = false;
+      }
     });
     try {
       final items = group == null
-          ? await _cloud.fetchLibrary(section: _section)
+          ? await _cloud.fetchLibrary(section: section)
           : await _cloud.setDocuments(group.setId);
-      if (!mounted || seq != _seq) return;
-      setState(() => _items = items);
-    } catch (error) {
-      if (!mounted || seq != _seq) return;
+      if (!mounted) return;
+      _cache[key] = items;
+      if (seq != _seq || key != _sectionKey) return;
       setState(() {
-        _items = group == null ? _cloud.localItems(section: _section) : [];
+        _items = items;
+        _notice = null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted || seq != _seq || key != _sectionKey) return;
+      setState(() {
         _notice = libraryError(error);
+        _loading = false;
         if (libraryDenied(error)) {
+          _cache.remove(key);
           if (group != null) _set = null;
           _picked.removeWhere((_, ref) => ref.type != 'local');
+          _items = group == null ? _cloud.localItems(section: section) : [];
+        } else {
+          // Keep the last good list; only surface the retry notice.
+          _items = _cache[key] ?? _items;
         }
       });
-    } finally {
-      if (mounted && seq == _seq) setState(() => _loading = false);
     }
   }
 
@@ -113,7 +135,14 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
     _source = _type = '';
     _search.clear();
     _searching = false;
-    unawaited(refresh(reset: true));
+    final key = _sectionKey;
+    final cached = _cache[key];
+    setState(() {
+      _items = cached ?? (group == null ? _cloud.localItems(section: section) : const []);
+      _loading = cached == null && _items.isEmpty;
+      _notice = null;
+    });
+    unawaited(refresh());
   }
 
   void _toggle(LibraryItem item) {
@@ -135,7 +164,7 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
         builder: (_) => PengbaoLibraryPreviewPage(cloud: _cloud, item: item),
       ),
     );
-    if (mounted) await refresh(reset: true);
+    if (mounted) await refresh();
   }
 
   Future<void> _markViewed(LibraryItem item) async {
@@ -148,7 +177,7 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
 
   Future<void> _menu(LibraryItem item) async {
     await libraryActions(context, _cloud, item, add: (ref) => widget.add!([ref]), openChat: widget.openChat!);
-    if (mounted) await refresh(reset: true);
+    if (mounted) await refresh();
   }
 
   Future<void> _pick() async {
@@ -168,7 +197,7 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
       showPengbaoBrief(context, libraryError(error));
       if (libraryDenied(error)) {
         _picked.removeWhere((_, ref) => ref.type != 'local');
-        await refresh(reset: true);
+        await refresh();
       }
     }
   }
@@ -234,7 +263,7 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
           icon: const Icon(AppIcons.share),
           onPressed: () async {
             await showLibraryLinks(context, _cloud);
-            if (mounted) await refresh(reset: true);
+            if (mounted) await refresh();
           },
         ),
       ],
@@ -435,6 +464,7 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
     return RefreshIndicator(
       onRefresh: refresh,
       child: ListView.builder(
+        key: PageStorageKey('library-list-$_sectionKey'),
         physics: const AlwaysScrollableScrollPhysics(),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         itemCount: items.isEmpty ? 1 : groups?.length ?? items.length,

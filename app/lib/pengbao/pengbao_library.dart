@@ -149,7 +149,19 @@ class LibraryItem {
       'client',
     ]) {
       final value = map[key];
-      if (value != null) metadata[key] = value;
+      if (value == null) continue;
+      // Empty top-level labels from older/indexed platform rows must not wipe
+      // real metadata (artifact_kind/mime_type/filename). A generic octet-stream
+      // top-level type is likewise weaker than an existing specific one.
+      if (value is String && value.trim().isEmpty) continue;
+      if (const {'mime_type', 'content_type', 'filename', 'artifact_kind'}.contains(key) &&
+          value is String &&
+          value.trim().toLowerCase() == 'application/octet-stream' &&
+          metadata[key] is String &&
+          (metadata[key] as String).trim().isNotEmpty) {
+        continue;
+      }
+      metadata[key] = value;
     }
     final content = map['content'];
     final viewerUrl = map['viewer_url'] is String && (map['viewer_url'] as String).isNotEmpty
@@ -456,6 +468,9 @@ String libraryExtension(String name) {
   return dot <= 0 ? '' : base.substring(dot + 1);
 }
 
+/// Header/metadata MIME without parameters or case noise (`Text/HTML; charset`).
+String libraryMimeType(Object? value) => (value ?? '').toString().split(';').first.trim().toLowerCase();
+
 final _libraryModelRe = RegExp(
   r'(?:^|[^a-z0-9])(?:semantic|voice|audio)[ _.-]?models?(?:$|[^a-z0-9])|semanticModel|voiceModel|audioModel',
   caseSensitive: false,
@@ -515,7 +530,7 @@ String _normalizeLibraryType(String raw) {
   if (isHiddenLibraryType(t)) return 'model';
   if (t == 'image' || _libraryImageExts.contains(t)) return 'image';
   if (t == 'pdf') return 'pdf';
-  if (t == 'html' || t == 'htm' || t == 'webpage' || t == 'web_page' || t == 'web') return 'webpage';
+  if (t == 'html' || t == 'htm' || t == 'webpage' || t == 'web_page' || t == 'web-page' || t == 'web') return 'webpage';
   if (t == 'report' || t == 'html_report') return 'report';
   if (t == 'analysis') return 'analysis';
   if (t.startsWith('dashboard')) return 'dashboard';
@@ -527,23 +542,35 @@ String _normalizeLibraryType(String raw) {
 
 String libraryTypeKey(LibraryItem item) {
   final meta = item.metadata;
-  final rt = item.resourceType.toLowerCase();
-  final artifactKind = (meta['artifact_kind'] ?? meta['asset_kind'] ?? '').toString().toLowerCase();
+  final rt = item.resourceType.trim().toLowerCase();
+  final artifactKind = (meta['artifact_kind'] ?? meta['asset_kind'] ?? '').toString().trim().toLowerCase();
+  final previewKind = (meta['preview_kind'] ?? meta['previewKind'] ?? '').toString().trim().toLowerCase();
   final filename = item.filename ?? item.title;
   final ext = libraryExtension(filename);
-  final mime = (meta['mime_type'] ?? meta['content_type'] ?? '').toString().toLowerCase();
+  final mime = libraryMimeType(meta['mime_type'] ?? meta['content_type'] ?? meta['mime']);
   if(item.isSet) return 'knowledge_set';
   if(const {'xls','xlsx','csv','tsv','ods','xlsm'}.contains(ext)) return 'spreadsheet';
   if (rt == 'image' || artifactKind == 'image' || _libraryImageExts.contains(ext) || mime.startsWith('image/')) return 'image';
+  if (artifactKind == 'pdf' || rt == 'pdf' || ext == 'pdf' || mime == 'application/pdf') return 'pdf';
   if (rt == 'webpage' ||
+      rt == 'web_page' ||
+      rt == 'web-page' ||
+      rt == 'html' ||
+      rt == 'htm' ||
       artifactKind == 'html' ||
+      artifactKind == 'htm' ||
       artifactKind == 'webpage' ||
+      artifactKind == 'web_page' ||
+      artifactKind == 'web-page' ||
+      previewKind == 'html' ||
+      previewKind == 'webpage' ||
       ext == 'html' ||
       ext == 'htm' ||
-      mime.startsWith('text/html')) {
+      mime == 'text/html' ||
+      mime == 'application/xhtml+xml' ||
+      mime == 'text/xhtml') {
     return 'webpage';
   }
-  if (artifactKind == 'pdf' || ext == 'pdf' || mime == 'application/pdf') return 'pdf';
   if (artifactKind == 'report' || _libraryOfficeExts.contains(ext)) return 'report';
   if (rt == 'note') return 'note';
   if (rt == 'analysis') return 'analysis';

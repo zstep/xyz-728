@@ -52,31 +52,66 @@ Future<Widget> _web(String source) async {
   for (final node in tree.querySelectorAll('script,iframe,frame,object,embed,base,meta,link,form')) {
     node.remove();
   }
-  if (!dshAppWebViewSupported) return _text(tree.body?.text ?? '');
+  final fallback = tree.body?.text ?? '';
+  if (!dshAppWebViewSupported) return _text(fallback);
   // Never give a generated page the platform origin, cookies, a JS bridge
   // or network access. Live dashboards stay on the authenticated gateway.
-  final controller = WebViewController();
-  await controller.setJavaScriptMode(JavaScriptMode.disabled);
-  await controller.setNavigationDelegate(
-    NavigationDelegate(
-      onNavigationRequest: (request) => request.url == 'about:blank' || request.url.startsWith('data:text/html')
-          ? NavigationDecision.navigate
-          : NavigationDecision.prevent,
-    ),
-  );
-  await controller.loadHtmlString('''<!doctype html>
+  try {
+    final controller = WebViewController();
+    await controller.setJavaScriptMode(JavaScriptMode.disabled);
+    await controller.setNavigationDelegate(
+      NavigationDelegate(
+        onNavigationRequest: (request) => request.url == 'about:blank' || request.url.startsWith('data:text/html')
+            ? NavigationDecision.navigate
+            : NavigationDecision.prevent,
+      ),
+    );
+    await controller.loadHtmlString('''<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{overflow-wrap:anywhere;padding:12px}img{max-width:100%}pre{white-space:pre-wrap}</style>
 ${tree.head?.innerHtml ?? ''}${tree.body?.innerHtml ?? ''}''');
-  return WebViewWidget(controller: controller);
+    return WebViewWidget(key: const ValueKey('library-preview-web'), controller: controller);
+  } catch (_) {
+    return _text(fallback);
+  }
+}
+
+bool _looksLikeHtmlBytes(Uint8List bytes, String ext, String mime) {
+  if (ext == 'html' || ext == 'htm' || mime == 'text/html' || mime == 'application/xhtml+xml' || mime == 'text/xhtml') {
+    return true;
+  }
+  // Known non-HTML containers and text formats keep their own reader.
+  if (const {'pdf', 'docx', 'xlsx', 'xls', 'xlsm', 'csv', 'tsv', 'md', 'markdown', 'txt', 'json'}.contains(ext) ||
+      mime == 'application/pdf' ||
+      mime.startsWith('image/')) {
+    return false;
+  }
+  if (mime.isNotEmpty && !const {'application/octet-stream', 'binary/octet-stream', 'text/plain'}.contains(mime)) {
+    return false;
+  }
+  final head = utf8
+      .decode(bytes.sublist(0, bytes.length > 4096 ? 4096 : bytes.length), allowMalformed: true)
+      .replaceFirst('\ufeff', '')
+      .trimLeft()
+      .replaceFirst(RegExp(r'^(?:<!--.*?-->\s*)+', dotAll: true), '')
+      .trimLeft()
+      .toLowerCase();
+  if (head.isEmpty) return false;
+  return head.startsWith('<!doctype html') ||
+      head.startsWith('<html') ||
+      head.startsWith('<body') ||
+      head.startsWith('<head') ||
+      RegExp(r'^<(?:div|main|section|article|table|thead|tbody|ul|ol|li|h[1-6]|p|span|a|img|svg|style|title|meta)[\s>]')
+          .hasMatch(head) ||
+      (head.startsWith('<?xml') && head.contains('<html'));
 }
 
 Future<Widget?> readLibraryFile(LibraryItem item, LibraryRaw raw) async {
   final bytes = raw.bytes;
   if (bytes.isEmpty) throw const PengbaoFailure('文件内容为空');
   final ext = libraryExtension(item.filename ?? item.title);
-  final mime = raw.contentType.split(';').first;
+  final mime = libraryMimeType(raw.contentType);
   final kind = libraryTypeKey(item);
   if (mime == 'application/pdf' || kind == 'pdf') {
     final file = await _temporaryFile(bytes);
@@ -104,7 +139,9 @@ Future<Widget?> readLibraryFile(LibraryItem item, LibraryRaw raw) async {
       child: Center(child: Image.memory(bytes, fit: BoxFit.contain)),
     );
   }
-  if (mime == 'text/html' || kind == 'webpage') return _web(utf8.decode(bytes, allowMalformed: true));
+  if (kind == 'webpage' || _looksLikeHtmlBytes(bytes, ext, mime)) {
+    return _web(utf8.decode(bytes, allowMalformed: true));
+  }
   if (ext == 'docx') {
     final text = await compute(_docx, bytes);
     return text.trim().isEmpty ? null : _text(text);
