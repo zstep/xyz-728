@@ -384,6 +384,27 @@ class _LibraryServer {
         return _json({'devices': []});
       case '/api/v1/chats/list':
         return _json(<Object?>[]);
+      case '/api/v1/chat/completions':
+        return http.Response.bytes(
+          utf8.encode(
+            'data: ${jsonEncode({
+              'type': 'chat:message:files',
+              'data': {
+                'files': [
+                  {'type': 'image', 'url': '/api/v1/files/f-img/content', 'name': '生成图.png'},
+                ],
+              },
+            })}\n\n'
+            'data: ${jsonEncode({
+              'choices': [
+                {
+                  'delta': {'content': 'reply'},
+                },
+              ],
+            })}\n\ndata: [DONE]\n\n',
+          ),
+          200,
+        );
       case '/api/v1/files/f-img/content':
         return http.Response.bytes(_png, 200, headers: {'content-type': 'image/png'});
       default:
@@ -735,6 +756,18 @@ void main() {
     expect(again.synced, 0);
     expect(again.pending, 0);
     expect(again.failed, 0);
+  });
+
+  test('stream image files attach to the cloud turn and become task artifacts', () async {
+    final (_, cloud) = await connect();
+    final turn = cloud.start(null, 'm', '画一张图', []);
+    final text = await cloud.generate(turn, Completer<void>().future).join();
+    expect(text, 'reply');
+    expect(messageFiles(turn.assistant).single['url'], '/api/v1/files/f-img/content');
+    final artifacts = await cloud.taskArtifactsFromMessage(turn.assistant);
+    expect(artifacts.single.name, '生成图.png');
+    expect(artifacts.single.mediaType, 'image/png');
+    expect(artifacts.single.bytes, _png);
   });
 
   test('desktop bot task records with inline deliverables queue as desktop artifacts', () async {

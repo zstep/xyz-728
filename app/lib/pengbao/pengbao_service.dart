@@ -239,6 +239,7 @@ class PengbaoService {
     Future<void>? abortTrigger,
     List<CloudJson>? tools,
     void Function(List<dynamic>)? onToolCalls,
+    void Function(List<Map<String, dynamic>> files)? onFiles,
   }) async* {
     final session = _session;
     final body = jsonEncode({
@@ -264,11 +265,28 @@ class PengbaoService {
       if (value == '[DONE]') return;
       try {
         final decoded = jsonDecode(value);
+        if (decoded is Map) {
+          if (decoded['type'] == 'chat:message:files') {
+            final data = decoded['data'];
+            final list = data is Map ? data['files'] : null;
+            if (list is List) {
+              final files = [for (final entry in list) if (entry is Map) Map<String, dynamic>.from(entry)];
+              if (files.isNotEmpty) onFiles?.call(files);
+            }
+          }
+        }
         final choices = decoded is Map ? decoded['choices'] : null;
         final delta = choices is List && choices.isNotEmpty && choices.first is Map ? choices.first['delta'] : null;
         final text = delta is Map ? delta['content'] : null;
         if (text is String) yield text;
         if (delta is Map && delta['tool_calls'] is List) onToolCalls?.call(delta['tool_calls']);
+        if (delta is Map && delta['images'] is List) {
+          final images = [
+            for (final image in delta['images'] as List)
+              if (image is String && image.isNotEmpty) {'type': 'image', 'url': image},
+          ];
+          if (images.isNotEmpty) onFiles?.call(images);
+        }
         final error = decoded is Map ? decoded['error'] : null;
         if (error != null) {
           throw _failure(response.statusCode, jsonEncode(error));

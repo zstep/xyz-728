@@ -218,11 +218,21 @@ class PengbaoCloud {
     }
     final context = await _localContext();
     _check();
+    final received = <String, Map<String, dynamic>>{};
+    void addFiles(List<Map<String, dynamic>> incoming) {
+      for (final file in incoming) {
+        final key = file['id'] ?? file['url'] ?? file['name'];
+        if (key is String && key.isNotEmpty) received[key] = file;
+      }
+      if (received.isNotEmpty) turn.assistant['files'] = [for (final file in received.values) Map<String, dynamic>.from(file)];
+    }
+
     yield* _service.chat(
       turn.model,
       [context, ...chain.map(_contextMessage)],
       files: [...files.values, ...references.values],
       abortTrigger: abort,
+      onFiles: addFiles,
     );
   }
 
