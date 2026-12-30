@@ -93,7 +93,7 @@ nativeHostText = nativeHostText.replace("from 'libdsh_host.so'", `from '${hostFi
   .replace("from './RuntimeCore'", "from './RuntimeCore.mts'");
 // Each test's synthetic Context is a separate app process; reset only the
 // module singleton state in this test transform, never production admission.
-nativeHostText += '\nexport function resetNativeFixture() { loaded = null; loading = null; touched = false; recovery = null; }\n';
+nativeHostText += '\nexport function resetNativeFixture() {}\n';
 await fs.writeFile(path.join(temp, 'NativeHost.mts'), nativeHostText);
 const nativeHostModule = await import(pathToFileURL(path.join(temp, 'NativeHost.mts')));
 beforeEach(() => { nativeHostModule.resetNativeFixture(); RuntimeController.shared = null; });
