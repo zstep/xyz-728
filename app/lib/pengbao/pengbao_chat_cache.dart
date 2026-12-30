@@ -145,25 +145,33 @@ class PengbaoChatCache {
     }
   }
 
-  /// Removes every cached value of [account] from both layers.
+  // Local originals belong to the account on this installation, even after logout.
+  bool _localLibraryKey(String key) => key.endsWith('\u0000library\u0000queue') || key.endsWith('\u0000library\u0000local');
+  static const _transient = "NOT (kind = 'library' AND key IN ('queue','local'))";
+
+  void clearLibraryViews(String account) {
+    final prefix = '$account\u0000library\u0000';
+    _lru.removeWhere((key, _) => key.startsWith(prefix) && !_localLibraryKey(key));
+    _db?.execute("DELETE FROM cache WHERE account = ? AND kind = 'library' AND $_transient", [account]);
+  }
+
   void clearAccount(String account) {
-    _lru.removeWhere((key, _) => key.startsWith('$account\u0000'));
+    _lru.removeWhere((key, _) => key.startsWith('$account\u0000') && !_localLibraryKey(key));
     final db = _db;
     if (db == null) return;
     try {
-      db.execute('DELETE FROM cache WHERE account = ?', [account]);
+      db.execute('DELETE FROM cache WHERE account = ? AND $_transient', [account]);
     } on Object {
       // Ignored.
     }
   }
 
-  /// Removes everything (sign-out).
   void clearAll() {
-    _lru.clear();
+    _lru.removeWhere((key, _) => !_localLibraryKey(key));
     final db = _db;
     if (db == null) return;
     try {
-      db.execute('DELETE FROM cache');
+      db.execute('DELETE FROM cache WHERE $_transient');
     } on Object {
       // Ignored.
     }
@@ -317,6 +325,10 @@ class PengbaoChatCache {
   void saveLibrarySpaces(String account, CloudJson value) {
     _writeRaw(account, 'library', 'spaces', jsonEncode(value));
   }
+
+  CloudJson localLibrary(String account) => _map(_readRaw(account, 'library', 'local')) ?? {};
+
+  void saveLocalLibrary(String account, CloudJson value) => _writeRaw(account, 'library', 'local', jsonEncode(value));
 
   CloudJson? libraryQueue(String account) => _map(_readRaw(account, 'library', 'queue'));
 

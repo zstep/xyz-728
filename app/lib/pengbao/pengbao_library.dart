@@ -3,7 +3,7 @@ part of 'pengbao_service.dart';
 /// The unified resource library, backed by the Pengbao platform knowledge
 /// contract (`data.ecombus.net/api/v1/knowledge`) shared with Desktop.
 
-enum LibrarySection { recent, tasks, mine, team, connect }
+enum LibrarySection { recent, tasks, mine, team, shared, pinned }
 
 class LibrarySpace {
   const LibrarySpace({
@@ -88,8 +88,6 @@ class LibrarySpace {
   };
 }
 
-/// One item of the platform knowledge library (or an unsynced task artifact
-/// waiting in the phone's queue).
 class LibraryItem {
   const LibraryItem({
     required this.id,
@@ -111,6 +109,8 @@ class LibraryItem {
     this.metadata = const {},
     this.access,
     this.canManage = false,
+    this.canDownload = false,
+    this.pinOrder,
     this.lastViewedAt,
     this.createdAt,
     required this.updatedAt,
@@ -120,14 +120,15 @@ class LibraryItem {
   });
 
   factory LibraryItem.fromJson(Map<String, dynamic> map) {
-    final id = map['id'];
+    final id = map['id'] ?? map['item_id'];
     if (id is! String || id.isEmpty) throw _invalid;
     final metadata = map['metadata'] is Map ? Map<String, dynamic>.from(map['metadata'] as Map) : <String, dynamic>{};
     // The platform contract also promotes label/preview fields to the top
     // level; keep them in metadata so labels and previews work on both shapes.
     for (final key in const [
       'source',
-      'source_kind',
+      'source_kind','kind','location','location_label','owner_name','owner_id','set_id',
+      'parent_id','children_count','origin_session','raw_url','embed_url','size','task_group',
       'source_label',
       'storage_location',
       'storage_label',
@@ -141,12 +142,14 @@ class LibraryItem {
       'content_type',
       'filename',
       'visibility',
+      'principals',
       'shares',
       'preview_kind',
+      'index_status',
       'client',
     ]) {
       final value = map[key];
-      if (value != null && !metadata.containsKey(key)) metadata[key] = value;
+      if (value != null) metadata[key] = value;
     }
     final content = map['content'];
     final viewerUrl = map['viewer_url'] is String && (map['viewer_url'] as String).isNotEmpty
@@ -171,18 +174,20 @@ class LibraryItem {
       description: map['description'] is String ? map['description'] as String : '',
       sourceUrl: map['source_url'] is String ? map['source_url'] as String : '',
       viewerUrl: viewerUrl,
-      version: map['version'] is String ? map['version'] as String : null,
+      version: map['version']?.toString(),
       status: map['status'] is String ? map['status'] as String : '',
       error: map['error'] is String ? map['error'] as String : null,
       citationType: map['citation_type'] is String ? map['citation_type'] as String : 'document',
       metadata: metadata,
       access: map['access'] is String ? map['access'] as String : null,
       canManage: map['can_manage'] == true,
+      canDownload: map['can_download'] == true,
+      pinOrder: map['pinned'] == true ? (map['pin_order'] as num?)?.toInt() ?? 0 : null,
       lastViewedAt: map['last_viewed_at'] == null ? null : libraryTime(map['last_viewed_at']),
       createdAt: map['created_at'] == null ? null : libraryTime(map['created_at']),
       updatedAt: libraryTime(map['updated_at'] ?? map['updatedAt']),
       content: content is String ? content : null,
-      local: map['local'] == true,
+
       localStatus: map['local_status'] is String ? taskStatusOf(map['local_status'] as String) : null,
     );
   }
@@ -211,15 +216,34 @@ class LibraryItem {
   final DateTime updatedAt;
   final String? content;
 
-  /// True for a task artifact still waiting in the local sync queue.
   final bool local;
   final TaskArtifactStatus? localStatus;
+  final bool canDownload;
+  final int? pinOrder;
+  bool get pinned => pinOrder != null;
+  bool get isSet => resourceType == 'knowledge_set' || metadata['kind'] == 'knowledge_set' || id.startsWith('set:');
+  String get setId => _stringOf(metadata['set_id']) ?? (id.startsWith('set:') ? id.substring(4) : spaceId);
+  String get key => itemId ?? id;
+  bool get web => metadata['source'] == 'web_artifact' || metadata['source_kind'] == 'web_artifact';
+  List<CloudJson> get principals => [
+    for (final entry in metadata['principals'] is List ? metadata['principals'] as List : const [])
+      if (entry is Map) Map<String, dynamic>.from(entry),
+  ];
+  String get ownerLabel => _stringOf(metadata['owner_name']) ?? _stringOf(metadata['owner_id']) ?? '—';
+  String? get originChat {
+    final origin = metadata['origin_session'];
+    if (origin is Map && origin['client'] != 'desktop') return _stringOf(origin['chat_id']);
+    return local || metadata['client'] == 'mobile' ? _stringOf(metadata['session_id']) : null;
+  }
+  bool get mine => !isSet && (local || access == 'owner' || (spaceKind == 'personal' && access == null));
+  bool get teamSpace => isSet || spaceKind == 'team' || spaceKind == 'project';
+  bool get manageable => canManage || access == 'owner';
+  Map<String,dynamic> get identity => {'item_id':key, if(resourceId!=null)'resource_id':resourceId};
 
-  bool get mine => spaceKind == 'personal';
-  bool get teamSpace => spaceKind == 'team' || spaceKind == 'project';
   bool get isTaskArtifact => !isHiddenLibraryItem(this) && _isTaskArtifactItem(this);
 
   String? get taskId {
+    if (web || isSet) return null;
     final meta = metadata;
     for (final key in const ['task_id', 'session_id']) {
       final value = meta[key];
@@ -284,6 +308,7 @@ class LibraryItem {
       metadata: merged,
       access: access,
       canManage: canManage,
+      canDownload:canDownload, pinOrder:pinOrder,
       lastViewedAt: lastViewedAt,
       createdAt: createdAt,
       updatedAt: updatedAt,
@@ -312,7 +337,7 @@ class LibraryItem {
     'citation_type': citationType,
     'metadata': metadata,
     if (access != null) 'access': access,
-    'can_manage': canManage,
+    'can_manage': canManage,'can_download':canDownload,'pinned':pinned,'pin_order':pinOrder,
     if (lastViewedAt != null) 'last_viewed_at': lastViewedAt!.toIso8601String(),
     if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
@@ -379,19 +404,23 @@ class LibraryShare {
   };
 }
 
-/// What a cloud turn carries to `/api/v1/chat/completions`: open-webui's
-/// retrieval layer reads `collection` (knowledge base) and `webpage` entries
-/// from the request's top-level `files`.
+const libraryReferenceTypes = {'pengbao_item','pengbao_set','collection','webpage'};
+
 class LibraryReference {
-  const LibraryReference({required this.id, required this.type, required this.name});
+  const LibraryReference({required this.account,required this.id, required this.type, required this.name});
 
-  factory LibraryReference.of(LibraryItem item) => LibraryReference(id: item.id, type: item.resourceType, name: item.title);
+  factory LibraryReference.of(String account,LibraryItem item) => LibraryReference(
+    account:account,id:item.isSet ? item.setId : item.local ? item.artifactId! : item.key,
+    type:item.local ? 'local' : item.isSet?'pengbao_set':'pengbao_item', name:item.title,
+  );
 
+  final String account;
   final String id;
   final String type;
   final String name;
+  String get key => '$type:$id';
 
-  Map<String, dynamic> toFile() => {'id': id, 'type': type, 'name': name};
+  CloudJson toFile() => {'id': id, 'type': type, if(!type.startsWith('pengbao_')) 'name':name};
 }
 
 class LibraryTaskGroup {
@@ -443,7 +472,7 @@ bool _isTaskArtifactItem(LibraryItem item) {
     if (value is String && value.trim().isNotEmpty) return true;
   }
   if (RegExp(r'^(?:task_artifact|artifact):', caseSensitive: false).hasMatch(item.sourceRef)) return true;
-  return item.resourceType == 'image';
+  return false;
 }
 
 bool isHiddenLibraryItem(LibraryItem item) {
@@ -503,6 +532,8 @@ String libraryTypeKey(LibraryItem item) {
   final filename = item.filename ?? item.title;
   final ext = libraryExtension(filename);
   final mime = (meta['mime_type'] ?? meta['content_type'] ?? '').toString().toLowerCase();
+  if(item.isSet) return 'knowledge_set';
+  if(const {'xls','xlsx','csv','tsv','ods','xlsm'}.contains(ext)) return 'spreadsheet';
   if (rt == 'image' || artifactKind == 'image' || _libraryImageExts.contains(ext) || mime.startsWith('image/')) return 'image';
   if (rt == 'webpage' ||
       artifactKind == 'html' ||
@@ -524,6 +555,7 @@ String libraryTypeKey(LibraryItem item) {
 }
 
 const libraryTypeLabels = <String, String>{
+  'knowledge_set':'知识集',
   'image': '图片',
   'webpage': '网页',
   'pdf': 'PDF',
@@ -539,10 +571,53 @@ const libraryTypeLabels = <String, String>{
 
 String libraryTypeLabel(String key) => key.isEmpty ? '全部类型' : (libraryTypeLabels[key] ?? key);
 
+/// Platform share-link target for a library row. Ordinary items without a
+/// `resourceId` (notes, reference-only web artifacts) share by their item id;
+/// knowledge sets share by their space id.
+String libraryShareResourceType(LibraryItem item) {
+  if (item.isSet) return 'knowledge_set';
+  if (item.resourceType.trim().isNotEmpty) return item.resourceType.trim();
+  return switch (libraryTypeKey(item)) {
+    'webpage' => 'webpage',
+    'image' => 'image',
+    'pdf' => 'pdf',
+    'note' => 'note',
+    'dashboard' => 'dashboard.web',
+    _ => 'document',
+  };
+}
+
+String libraryShareResourceId(LibraryItem item) {
+  if (item.isSet) return item.setId;
+  final itemId = item.itemId;
+  if (itemId != null && itemId.isNotEmpty) return itemId;
+  final resourceId = item.resourceId;
+  if (resourceId != null && resourceId.isNotEmpty) return resourceId;
+  final key = item.key;
+  return key.startsWith('res:') ? key.substring(4) : key;
+}
+
+bool libraryLinkMatchesItem(CloudJson link, LibraryItem item) {
+  if (item.isSet) {
+    return link['space_id'] == item.setId ||
+        link['item_id'] == 'set:${item.setId}' ||
+        link['item_id'] == item.key;
+  }
+  final rid = item.resourceId;
+  if (rid != null && rid.isNotEmpty && link['resource_id'] == rid) return true;
+  final id = item.itemId;
+  if (id != null && id.isNotEmpty && link['item_id'] == id) return true;
+  final key = item.key;
+  if (!key.startsWith('res:') && link['item_id'] == key) return true;
+  if (key.startsWith('res:') && link['resource_id'] == key.substring(4)) return true;
+  return false;
+}
+
 String librarySourceLabel(LibraryItem item) {
   final label = item.metadata['source_label'];
   if (label is String && label.trim().isNotEmpty) return label.trim();
-  if (item.isTaskArtifact) return '产物';
+  if(item.web) return '网页版产物';
+  if (item.isTaskArtifact) return '任务产物';
   final source = (item.metadata['source'] ?? '').toString().toLowerCase();
   if (const {'upload', 'uploaded', 'manual', 'file_upload'}.contains(source)) return '手动上传';
   if (const {'image', 'analysis', 'webpage'}.contains(item.resourceType)) return '生成内容';
@@ -551,15 +626,9 @@ String librarySourceLabel(LibraryItem item) {
 
 String libraryStorageLabel(LibraryItem item) {
   final meta = item.metadata;
-  final label = meta['storage_label'];
-  if (label is String && label.trim().isNotEmpty) return label.trim();
-  final raw = (meta['storage_location'] ?? meta['storage'] ?? meta['host'] ?? meta['location'] ?? '')
-      .toString()
-      .toLowerCase();
-  if (const {'desktop', 'computer', 'this_computer', 'host', 'local'}.contains(raw)) return '这台电脑';
-  if (const {'phone', 'this_phone', 'device', 'mobile'}.contains(raw)) return '手机端';
-  if (item.local) return artifactStorageLabel(artifactStorageKey(meta['storage_location'] ?? meta['storage']));
-  return '云端';
+  if (item.local) return '这台手机';
+  if (item.web) return '鹏宝 AI 网页版 · 引用原件';
+  return _stringOf(meta['location_label']) ?? _stringOf(meta['storage_label']) ?? '云端';
 }
 
 /// Maps artifact queue storage keys to the platform contract storage keys.
@@ -577,15 +646,7 @@ String artifactStorageLabel(String key) => switch (key) {
 };
 
 String libraryStatusLabel(LibraryItem item) {
-  if (item.local) {
-    return switch (item.localStatus) {
-      TaskArtifactStatus.pending => '待同步',
-      TaskArtifactStatus.syncing => '同步中',
-      TaskArtifactStatus.failed => '同步失败',
-      TaskArtifactStatus.unsupported => '暂不支持同步',
-      TaskArtifactStatus.synced || null => '已同步',
-    };
-  }
+  if (item.local) return '仅本机';
   return switch (item.status) {
     'indexed' => '已索引',
     'indexing' => '索引中',
@@ -598,11 +659,12 @@ String libraryStatusLabel(LibraryItem item) {
 }
 
 bool _sectionMatches(LibraryItem item, LibrarySection section) => switch (section) {
-  LibrarySection.recent => true,
+  LibrarySection.recent => item.lastViewedAt != null,
   LibrarySection.tasks => item.taskId != null,
   LibrarySection.mine => item.mine,
   LibrarySection.team => item.teamSpace,
-  LibrarySection.connect => false,
+  LibrarySection.shared => !item.mine && !item.teamSpace,
+  LibrarySection.pinned => item.pinned,
 };
 
 bool _queryMatches(LibraryItem item, String q) =>
@@ -621,16 +683,22 @@ List<LibraryItem> filterLibraryItems(
   required LibrarySection section,
   String query = '',
   String type = '',
+  bool scoped = false,
 }) {
   final q = query.trim().toLowerCase();
   final out = [
     for (final item in items)
       if (!isHiddenLibraryItem(item) &&
-          _sectionMatches(item, section) &&
+          (scoped || _sectionMatches(item, section)) &&
           (type.isEmpty || libraryTypeKey(item) == type) &&
           (q.isEmpty || _queryMatches(item, q)))
         item,
-  ]..sort((a, b) => _sortTime(b).compareTo(_sortTime(a)));
+  ];
+  out.sort((a,b) => switch(section){
+    LibrarySection.recent => _sortTime(b).compareTo(_sortTime(a)),
+    LibrarySection.pinned => (a.pinOrder ?? 0).compareTo(b.pinOrder ?? 0),
+    _ => b.updatedAt.compareTo(a.updatedAt)
+  });
   return out;
 }
 
@@ -680,19 +748,19 @@ String formatLibraryTime(DateTime date) {
   return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
 }
 
-LibraryItem libraryItemFromArtifact(TaskArtifact artifact) {
+LibraryItem libraryItemFromArtifact(TaskArtifact artifact,{DateTime? viewed, int? pinned}) {
   final kind = artifact.contractArtifactKind;
   final resourceType = artifact.contractResourceType;
   return LibraryItem(
     id: 'local:${artifact.id}',
-    spaceName: '待同步',
+    spaceName: '这台手机',canDownload:true, lastViewedAt:viewed, pinOrder:pinned,
     spaceKind: 'personal',
     resourceType: resourceType,
     resourceId: artifact.id,
     sourceRef: 'task_artifact:${artifact.id}',
     title: artifact.name,
     description: artifact.description ?? '任务产物 · ${artifact.taskTitle}',
-    sourceUrl: artifact.sourceUrl ?? artifact.remoteViewerUrl ?? '',
+
     status: artifact.status.name,
     error: artifact.error,
     metadata: {
@@ -706,10 +774,9 @@ LibraryItem libraryItemFromArtifact(TaskArtifact artifact) {
       'filename': artifact.name,
       'mime_type': artifact.mediaType,
       'content_type': artifact.mediaType,
-      'visibility': artifact.visibility,
-      'shares': artifact.shares,
+      'visibility':'private',
       'storage_location': artifact.storage,
-      if (artifact.sourceUrl != null) 'source_url': artifact.sourceUrl,
+
       if (artifact.eventSeq != null) 'event_seq': artifact.eventSeq,
     },
     updatedAt: artifact.updatedAt,
@@ -717,54 +784,6 @@ LibraryItem libraryItemFromArtifact(TaskArtifact artifact) {
     local: true,
     localStatus: artifact.status,
   );
-}
-
-LibraryItem _attachArtifactMetadata(LibraryItem item, TaskArtifact artifact) {
-  final extra = <String, dynamic>{
-    'source': 'task_artifact',
-    'artifact_id': artifact.id,
-    'task_id': artifact.taskId,
-    'task_title': artifact.taskTitle,
-    'session_id': artifact.taskId,
-    'filename': item.filename ?? artifact.name,
-    'artifact_kind': artifact.contractArtifactKind,
-    'mime_type': item.metadata['mime_type'] ?? artifact.mediaType,
-    'visibility': artifact.visibility,
-    'shares': artifact.shares,
-    'storage_location': 'cloud',
-  };
-  return item.withMetadata(extra);
-}
-
-List<LibraryItem> mergeTaskArtifacts(List<LibraryItem> items, List<TaskArtifact> queue) {
-  final byRemote = {
-    for (final artifact in queue)
-      if (artifact.remoteItemId != null && artifact.remoteItemId!.isNotEmpty) artifact.remoteItemId!: artifact,
-  };
-  final byArtifact = {for (final artifact in queue) artifact.id: artifact};
-  final out = <LibraryItem>[];
-  final seen = <String>{};
-  final linkedRemote = <String>{};
-  for (final item in items) {
-    seen.add(item.id);
-    final artifactId = item.artifactId;
-    final linked =
-        byRemote[item.id] ?? (artifactId != null && artifactId.isNotEmpty ? byArtifact[artifactId] : null);
-    if (linked == null) {
-      out.add(item);
-    } else {
-      linkedRemote.add(linked.id);
-      out.add(_attachArtifactMetadata(item, linked));
-    }
-  }
-  for (final artifact in queue) {
-    if (artifact.status == TaskArtifactStatus.synced) continue;
-    if (artifact.remoteItemId != null && seen.contains(artifact.remoteItemId)) continue;
-    if (linkedRemote.contains(artifact.id)) continue;
-    final local = libraryItemFromArtifact(artifact);
-    if (seen.add(local.id)) out.add(local);
-  }
-  return out;
 }
 
 extension PengbaoLibrary on PengbaoCloud {
@@ -778,48 +797,7 @@ extension PengbaoLibrary on PengbaoCloud {
         if (row is Map) LibrarySpace.fromJson(Map<String, dynamic>.from(row)),
     ];
     _check();
-    PengbaoChatCache.instance?.saveLibrarySpaces(account, {
-      'spaces': [for (final space in spaces) space.toJson()],
-    });
     return spaces;
-  }
-
-  List<LibrarySpace>? cachedSpaces() {
-    final raw = PengbaoChatCache.instance?.librarySpaces(account);
-    final rows = raw?['spaces'];
-    if (rows is! List) return null;
-    try {
-      return [
-        for (final row in rows)
-          if (row is Map) LibrarySpace.fromJson(Map<String, dynamic>.from(row)),
-      ];
-    } on Object {
-      return null;
-    }
-  }
-
-  Future<List<LibraryItem>> _fetchItems({Future<void>? abort}) async {
-    final out = <LibraryItem>[];
-    final seen = <String>{};
-    for (var offset = 0; offset < 500; offset += 200) {
-      final data = _object(
-        await _service.platformJson(
-          'GET',
-          '/api/v1/knowledge/items',
-          query: {'sort': 'recent', 'limit': '200', 'offset': '$offset'},
-          abort: abort,
-        ),
-      );
-      final rows = data['items'];
-      if (rows is! List) throw _invalid;
-      for (final row in rows) {
-        if (row is! Map) continue;
-        final item = LibraryItem.fromJson(Map<String, dynamic>.from(row));
-        if (seen.add(item.id)) out.add(item);
-      }
-      if (rows.isEmpty || data['has_more'] != true) break;
-    }
-    return out;
   }
 
   List<TaskArtifact> taskArtifacts() {
@@ -842,63 +820,6 @@ extension PengbaoLibrary on PengbaoCloud {
     PengbaoChatCache.instance?.saveLibraryQueue(account, {
       'items': [for (final item in items) item.toJson()],
     });
-  }
-
-  /// Every visible library item, merged with task metadata and unsynced
-  /// artifacts, newest first, cached per account.
-  Future<List<LibraryItem>> fetchLibrary({Future<void>? abort}) async {
-    _check();
-    await fetchSpaces(abort: abort);
-    _check();
-    final items = await _fetchItems(abort: abort);
-    _check();
-    final visible = [for (final item in items) if (!isHiddenLibraryItem(item)) item];
-    final merged = mergeTaskArtifacts(visible, taskArtifacts());
-    PengbaoChatCache.instance?.saveLibrary(account, {
-      'items': [for (final item in merged) item.toJson()],
-    });
-    return merged;
-  }
-
-  List<LibraryItem>? cachedLibrary() {
-    final raw = PengbaoChatCache.instance?.library(account);
-    final rows = raw?['items'];
-    if (rows is! List) return null;
-    try {
-      return [
-        for (final row in rows)
-          if (row is Map) LibraryItem.fromJson(Map<String, dynamic>.from(row)),
-      ];
-    } on Object {
-      return null;
-    }
-  }
-
-  Future<LibraryItem> libraryDetail(String id) async {
-    _check();
-    final kid = _id(id);
-    final data = _object(await _service.platformJson('GET', '/api/v1/knowledge/items/$kid'));
-    final item = LibraryItem.fromJson(data);
-    PengbaoChatCache.instance?.saveLibraryDetail(account, kid, data);
-    return item;
-  }
-
-  LibraryItem? cachedLibraryDetail(String id) {
-    final raw = PengbaoChatCache.instance?.libraryDetail(account, id);
-    if (raw == null) return null;
-    try {
-      return LibraryItem.fromJson(raw);
-    } on Object {
-      return null;
-    }
-  }
-
-  Future<LibraryRaw> libraryRaw(String id) async {
-    _check();
-    final kid = _id(id);
-    final raw = await _service.platformRaw('/api/v1/knowledge/items/$kid/raw');
-    _check();
-    return LibraryRaw(contentType: raw.contentType, bytes: raw.bytes);
   }
 
   Future<List<LibraryShare>> listLibraryShares(String spaceId) async {

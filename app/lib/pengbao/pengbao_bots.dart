@@ -106,7 +106,7 @@ class BotWorkspace {
     _book = await _write(_bookKey(_index), {..._book, 'current': id});
   }
 
-  Future<void> _append(String prompt, String reply, String model) async {
+  Future<void> _append(String prompt, String reply, String model,List<CloudJson> files) async {
     final id = current ?? const Uuid().v4();
     final threads = {..._threads}..remove(id);
     _book = await _write(_bookKey(_index), {
@@ -115,7 +115,7 @@ class BotWorkspace {
       'threads': {
         id: [
           ...messages,
-          {'role': 'user', 'content': prompt},
+          {'role': 'user', 'content': prompt,if(files.isNotEmpty)'files':files},
           {'role': 'assistant', 'content': reply},
         ],
         ...threads,

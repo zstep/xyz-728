@@ -117,7 +117,7 @@ class PengbaoCloud {
     return {'role': 'system', 'content': pengbaoLocalContext(now: DateTime.now(), timeZone: zone, device: device)};
   }
 
-  CloudTurn start(CloudChat? chat, String model, String prompt, List<PengbaoUpload> uploads, {LibraryReference? reference}) {
+  CloudTurn start(CloudChat? chat, String model, String prompt, List<PengbaoUpload> uploads, {List<CloudJson> libraryFiles=const []}) {
     _check();
     if ((chat != null && chat.raw['user_id'] != account) ||
         uploads.any((item) => item._account != account || item.file == null)) {
@@ -125,7 +125,7 @@ class PengbaoCloud {
     }
     return CloudTurn._new(account, chat, model, prompt, [
       for (final item in uploads) item.file!,
-      ?reference?.toFile(),
+      ...libraryFiles,
     ]);
   }
 
@@ -200,10 +200,10 @@ class PengbaoCloud {
     final references = <String, CloudJson>{};
     for (final node in chain) {
       for (final file in messageFiles(node)) {
-        if ((file['type'] == 'collection' || file['type'] == 'webpage') && file['id'] != null) {
+        if (libraryReferenceTypes.contains(file['type']) && file['id'] != null) {
           final id = _id(file['id']);
           final type = file['type'] as String;
-          references['$type:$id'] = {'id': id, 'type': type, 'name': file['name'] ?? ''};
+          references['$type:$id'] = {'id': id, 'type': type, if(!type.startsWith('pengbao_')) 'name': file['name'] ?? ''};
         } else if (file['type'] == 'file' && !_image(file) && file['id'] != null) {
           final id = _id(file['id']);
           files[id] = {

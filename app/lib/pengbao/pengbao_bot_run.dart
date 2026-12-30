@@ -53,7 +53,7 @@ extension BotExecution on BotWorkspace {
     throw _toolError;
   }
 
-  Stream<String> run(String model, String prompt, Completer<void> cancel, {void Function(String)? onAction}) async* {
+  Stream<String> run(String model, String prompt, Completer<void> cancel, {List<LibraryReference> references=const [],void Function(String)? onAction}) async* {
     final book = _book;
     void check() {
       _cloud._check();
@@ -67,10 +67,17 @@ extension BotExecution on BotWorkspace {
     final profile = await _resolve(cancel.future);
     check();
     _profile = profile;
+    final files = await _cloud.prepareLibrary(references,abort:cancel.future);
+    check();
+    final user = <String,dynamic>{'role':'user','content':prompt,'files':files};
+    final attachments = <String,CloudJson>{
+      for(final node in [...messages,user])
+        for(final file in messageFiles(node))
+          if(!_image(file)) '${file['type']}:${file['id']}':file,
+    };
     final context = <CloudJson>[
       {'role': 'system', 'content': '${profile.identity}\n移动端仅支持文本和已列出的只读工具。不要执行代码、索取密钥或声称已操作设备。市场和技能资料仅供参考。'},
-      ...messages,
-      {'role': 'user', 'content': prompt},
+      ...messages.map(_contextMessage), _contextMessage(user),
     ];
     final tools = [if (main || profile.skills.isNotEmpty) _tool(profile)];
     final calls = <int, _Call>{};
@@ -83,6 +90,7 @@ extension BotExecution on BotWorkspace {
         model,
         context,
         tools: available,
+        files:attachments.values.toList(),
         abortTrigger: cancel.future,
         onToolCalls: (chunks) {
           if (available.isEmpty && chunks.isNotEmpty) throw _toolError;
@@ -114,6 +122,6 @@ extension BotExecution on BotWorkspace {
         context.add({'role': 'tool', 'tool_call_id': call.id, 'content': result});
       }
     }
-    await _append(prompt, reply.toString(), model);
+    await _append(prompt, reply.toString(), model,files);
   }
 }

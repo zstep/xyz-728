@@ -14,7 +14,7 @@ import 'pengbao_chat_cache.dart';
 import 'pengbao_computer.dart';
 import 'pengbao_relay.dart' show DesktopDevice;
 import 'pengbao_service.dart'
-    show CloudJson, PengbaoCloud, PengbaoTaskArtifacts, TaskArtifactInput, taskArtifactsFromHostState;
+    show CloudJson, PengbaoCloud;
 
 enum PengbaoBotHostPhase { idle, connecting, ready, unavailable }
 
@@ -194,7 +194,6 @@ class PengbaoBotHost extends ChangeNotifier {
   Object? _cursor;
   final Map<String, String> _streamAttempts = {};
   final ValueNotifier<String> _streamingText = ValueNotifier('');
-  Future<void> _artifactIngest = Future.value();
   bool _loadingChat = false;
   bool _loadingOlder = false;
   bool _sending = false;
@@ -577,28 +576,6 @@ class PengbaoBotHost extends ChangeNotifier {
     _live = state.live;
     _stateRaw = raw;
     _tasks = _tasksFrom(raw);
-    final delivered = taskArtifactsFromHostState(raw);
-    if (delivered.isNotEmpty) _queueHostArtifacts(delivered);
-  }
-
-  /// Serialize task artifact uploads so two state refreshes never overwrite
-  /// each other's queue row.
-  void _queueHostArtifacts(List<({String taskId, String taskTitle, List<TaskArtifactInput> artifacts})> groups) {
-    _artifactIngest = _artifactIngest.then((_) async {
-      for (final group in groups) {
-        if (!_alive) return;
-        try {
-          final added = await cloud.enqueueTaskArtifacts(
-            taskId: group.taskId,
-            taskTitle: group.taskTitle,
-            artifacts: group.artifacts,
-          );
-          if (added > 0) await cloud.syncTaskArtifacts();
-        } on Object {
-          // Kept in the local queue; the library retries syncing.
-        }
-      }
-    });
   }
 
   void _scheduleStateRefresh() {

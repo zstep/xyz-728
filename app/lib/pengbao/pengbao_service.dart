@@ -21,6 +21,8 @@ import 'pengbao_relay.dart';
 part 'pengbao_audio.dart';
 part 'pengbao_devices.dart';
 part 'pengbao_library.dart';
+part 'pengbao_library_api.dart';
+part 'pengbao_sharing.dart';
 part 'pengbao_platform.dart';
 part 'pengbao_task_artifacts.dart';
 part 'pengbao_market.dart';
@@ -38,7 +40,8 @@ final _quota = RegExp(
 );
 
 class PengbaoFailure implements Exception {
-  const PengbaoFailure(this.message, {this.statusCode});
+  const PengbaoFailure(this.message, {this.statusCode,this.code});
+  final String? code;
   final String message;
   final int? statusCode;
 
@@ -76,6 +79,7 @@ class PengbaoService {
   String? _access;
   String? _refresh;
   int _session = 0;
+  String? _account;
   Future<void>? _rotating;
   String? _rotationId;
 
@@ -376,9 +380,12 @@ class PengbaoService {
       await _clear();
       throw const PengbaoFailure('鹏宝账号尚未获准使用', statusCode: 403);
     }
-    final cloud = PengbaoCloud._(this, session, _id(account['id']));
+    final id = _id(account['id']);
+    if (_account != null && _account != id) _session++;
+    _account = id;
+    final cloud = PengbaoCloud._(this, _session, id);
     await rememberDeviceAccount(cloud.account);
-    _check(session);
+    cloud._check();
     return cloud;
   }
 

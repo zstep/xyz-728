@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../l10n/l10n.dart';
+import '../../links/link_router.dart' show AppLinks;
 import '../../launch/launch_state.dart';
 import '../../launch/startup_trace.dart';
 import '../../pengbao/pengbao_chat_cache.dart';
@@ -26,6 +27,7 @@ import '../launch/launch_overlay.dart';
 import '../theme/theme.dart';
 import 'pengbao_home.dart';
 import 'pengbao_login.dart';
+import 'pengbao_library_preview.dart';
 import 'pengbao_session.dart';
 
 /// Keep the whole navigator behind sign-in. Losing the session also removes
@@ -62,11 +64,38 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
   bool _mfa = false;
   bool _recovery = false;
   int _loginEpoch = 0;
+  final _links=AppLinks();
+  final _loginNavigator=GlobalKey<NavigatorState>();
+  final _homeNavigator=GlobalKey<NavigatorState>();
+  Uri? _pending;
+  late final StreamSubscription<Uri> _subscription;
+
+  void _openLink(){
+    if(!mounted || _pending==null || _restoring || _busy)return;
+    final signedIn=_cloud!=null;
+    final nav=(signedIn?_homeNavigator:_loginNavigator).currentState;
+    if(nav==null)return;
+    final uri=_pending!;
+    _pending=null;
+    nav.popUntil((route)=>route.isFirst);
+    unawaited(nav.push(MaterialPageRoute<void>(builder:(_)=>PengbaoLibraryPreviewPage.shared(
+      service:_service,link:uri,login:signedIn?null:(){
+        _pending=uri;
+        nav.pop();
+      },
+    ))));
+  }
+
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _subscription=_links.links.listen((uri){
+      if(libraryLinkToken(uri)==null)return;
+      _pending=uri;
+      _openLink();
+    });
     _service.onSessionLost = _lost;
     unawaited(_restore());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -81,6 +110,8 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _subscription.cancel();
+    _links.dispose();
     _service.onSessionLost = null;
     _service.close();
     if (_ownsUpdater) _updater.dispose();
@@ -100,6 +131,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
       if (_service.signedIn) _cloud = await _service.cloud();
     });
     if (mounted) setState(() => _restoring = false);
+    WidgetsBinding.instance.addPostFrameCallback((_)=>_openLink());
   }
 
   void _lost() {
@@ -107,6 +139,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
     _password.clear();
     _email.clear();
     _loginEpoch++;
+    _pending=null;
     setState(() {
       _mfa = _recovery = false;
       _cloud = null;
@@ -147,6 +180,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
       _error = error is PengbaoFailure ? error.message : appL10n.pengbaoLoginGenericError;
     } finally {
       if (mounted) setState(() => _busy = false);
+      if(_cloud!=null) WidgetsBinding.instance.addPostFrameCallback((_)=>_openLink());
     }
   }
 
@@ -196,7 +230,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
             readAloudProvider.overrideWith(() => PengbaoReadAloud(cloud)),
             ...widget.overrides,
           ],
-          child: PengbaoHome(key: ObjectKey(cloud)),
+          child: PengbaoHome(key: ObjectKey(cloud),navigatorKey:_homeNavigator),
         ),
       );
     }
@@ -239,7 +273,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
             locale: AppLocale.delegateLocale(locale),
             supportedLocales: AppLocale.supported,
             localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
-            initialRoute: '/',
+            initialRoute: '/', navigatorKey:_loginNavigator,
             builder: (context, child) => Stack(
               fit: StackFit.expand,
               children: [

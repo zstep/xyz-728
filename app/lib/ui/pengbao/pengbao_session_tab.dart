@@ -24,7 +24,7 @@ import '../chat/empty_state.dart' show ChatEmptyState, ChatSuggestion, defaultSu
 import '../chat/model_sheet.dart' show ComposerFootPill, ModelChip, shortModelName;
 import '../chat/voice/chat_voice.dart';
 import '../chat/voice/voice_controller.dart';
-import '../chat/widgets/attachments.dart' show AttachButton, AttachSource, showAttachMenu;
+import '../chat/widgets/attachments.dart' show AttachButton;
 import '../chat/secret_mask.dart';
 import '../chat/widgets/read_only_bar.dart';
 import '../common/app_sheet.dart';
@@ -36,6 +36,7 @@ import '../shell/brand_mark.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_widgets.dart';
+import 'pengbao_library_picker.dart';
 
 class PengbaoSessionTab extends ConsumerStatefulWidget {
   const PengbaoSessionTab({
@@ -74,7 +75,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   PengbaoVoice? _voice;
   CloudChat? _chat;
   CloudTurn? _turn;
-  LibraryReference? _reference;
+  final _references = <LibraryReference>[];
   List<PengbaoModel> _models = const [];
   List<CloudTitle> _titles = const [];
   List<CloudChat> _localChats = const [];
@@ -106,7 +107,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   PengbaoChatCache? get _cache => PengbaoChatCache.instance;
   String get _account => _cloud.account;
   bool get _remote => !_stayLocal && (_computer.ready || _computer.offline || _computer.pending);
-  bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty || _reference != null;
+  bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty || _references.isNotEmpty;
   bool get _editable => !_busy && (_remote || _turn == null);
   String get _conversationKey {
     if (_remote) {
@@ -464,7 +465,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _remotePrompt.clear();
     _restoringDraft = false;
     _uploads.clear();
-    _reference = null;
+    _references.clear();
     _chat = null;
     _turn = null;
     _model = null;
@@ -477,14 +478,20 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   void _remove(PengbaoUpload item) => setState(() => _uploads.remove(item));
 
   Future<void> _pick() => _run(() async {
-    final source = await showAttachMenu(context);
+    final source = await chooseMobileSource(context);
     if (!mounted || source == null) return;
+    if(source==MobileSource.library) {
+      final picked = await pickLibrary(context,selected:_references);
+      if(mounted && picked!=null) useLibrary(picked,replace:true);
+      return;
+    }
     final picker = _session.picker ?? createAttachmentPicker();
     final limit = maxAttachments - _uploads.length;
     final selected = switch (source) {
-      AttachSource.gallery => PickedAttachments(await picker.pickImages(limit: limit)),
-      AttachSource.camera => PickedAttachments([?await picker.takePhoto()]),
-      AttachSource.files => await picker.pickFiles(
+      MobileSource.library => throw StateError("library"),
+      MobileSource.gallery => PickedAttachments(await picker.pickImages(limit: limit)),
+      MobileSource.camera => PickedAttachments([?await picker.takePhoto()]),
+      MobileSource.files => await picker.pickFiles(
         limit: limit,
         heldBytes: _uploads.fold(0, (n, item) => n + item.bytes.length),
       ),
@@ -536,17 +543,25 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (_cancel != null) return;
     if (_turn == null) {
       final prompt = _prompt.text.trim();
-      if (prompt.isEmpty && _uploads.isEmpty && _reference == null) return;
+      if (prompt.isEmpty && _uploads.isEmpty && _references.isEmpty) return;
+      final List<CloudJson> files;
+      try {
+        files = await cloud.prepareLibrary(_references);
+      } on PengbaoFailure catch(error) {
+        if (const {403,404,410}.contains(error.statusCode)) _references.removeWhere((r)=>r.type.startsWith('pengbao_'));
+        rethrow;
+      }
+      if(!mounted) return;
       _turn = cloud.start(
         _chat,
         _model!,
-        prompt.isEmpty ? (_reference != null ? '请先阅读我引用的资料' : '请查看附件') : prompt,
+        prompt.isEmpty ? (_references.isNotEmpty ? '请先阅读我引用的资料' : '请查看附件') : prompt,
         _uploads,
-        reference: _reference,
+        libraryFiles:files,
       );
       _prompt.clear();
       _uploads.clear();
-      _reference = null;
+      _references.clear();
       _saveDraftNow();
       _rebuild();
     }
@@ -580,7 +595,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   Future<void> _save({bool branch = false}) async {
     final turn = _turn!;
     final chat = await _cloud.save(turn, branch: branch);
-    unawaited(_ingestTaskArtifacts(chat, turn));
+    unawaited(_archiveTaskArtifacts(chat, turn));
     if (!mounted) return;
     _chat = chat;
     _turn = null;
@@ -592,20 +607,16 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _bottom();
   }
 
-  /// Deliverables of a finished cloud turn enter the unified knowledge
-  /// library automatically. Failures stay in the local queue and never
-  /// affect the saved conversation.
-  Future<void> _ingestTaskArtifacts(CloudChat chat, CloudTurn turn) async {
+  Future<void> _archiveTaskArtifacts(CloudChat chat, CloudTurn turn) async {
     try {
       final node = chat.nodes[turn.assistant['id']];
       final message = node is Map ? Map<String, dynamic>.from(node) : turn.assistant;
       final artifacts = await _cloud.taskArtifactsFromMessage(message);
       if (artifacts.isEmpty) return;
       final title = chat.title.trim().isEmpty ? '云端任务' : chat.title.trim();
-      final added = await _cloud.enqueueTaskArtifacts(taskId: chat.id, taskTitle: title, artifacts: artifacts);
-      if (added > 0) await _cloud.syncTaskArtifacts();
+      await _cloud.enqueueTaskArtifacts(taskId: chat.id, taskTitle: title, artifacts: artifacts);
     } on Object {
-      // The local queue keeps the artifacts for a later retry.
+      if (mounted) showPengbaoBrief(context, '会话已保存，本机归档失败');
     }
   }
 
@@ -618,8 +629,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _prompt.text = turn.user['content'] as String? ?? '';
       for (final file in messageFiles(turn.user)) {
         final type = file['type'];
-        if ((type == 'collection' || type == 'webpage') && file['id'] is String) {
-          _reference = LibraryReference(id: file['id'] as String, type: type as String, name: file['name'] as String? ?? '');
+        if (libraryReferenceTypes.contains(type) && file['id'] is String) {
+          _references.add(LibraryReference(account:_account,id:file['id'] as String,type:type as String,name:file['name'] as String? ?? '引用资料'));
         } else {
           _uploads.add(PengbaoUpload.saved(turn, file));
         }
@@ -744,21 +755,26 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (mounted) unawaited(_devices());
   }
 
-  /// Starts a fresh cloud conversation that references a knowledge base or a
-  /// shared web page. Stays on the local cloud model without closing the
-  /// desktop relay the Bots tab shares.
-  void useLibrary(LibraryReference reference) {
-    if (!mounted || !_inited) return;
-    _saveDraftNow();
-    _saveScrollNow();
-    _stayLocal = true;
-    _resetDraft();
-    _reference = reference;
-    _selectModel(null);
-    _prompt.clear();
-    _rememberChat(null);
+  void useLibrary(List<LibraryReference> refs,{bool replace=false}) {
+    if (_turn!=null || (!replace && _busy)) {
+      showPengbaoBrief(context,'请先完成当前会话操作');
+      return;
+    }
+    if(_remote) {
+      _saveDraftNow();
+      _stayLocal = true;
+      _restoreDraftForCurrent();
+      unawaited(_computer.switchToLocal().catchError((Object _) {}));
+    }
+    if(replace) _references.clear();
+    for(final ref in refs) {
+      if(!_references.any((r)=>r.key==ref.key)) _references.add(ref);
+    }
     _rebuild();
-    _bottom();
+  }
+
+  Future<void> openLibraryChat(String id) async {
+    await _openLocal(id);
   }
 
   Future<void> _local() => _run(() async {
@@ -1269,23 +1285,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 if (!remote && !desk.pending && desk.notice != null && !desk.local && !_stayLocal)
                   TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
                 if (_ready && !remote && _model == null) const Text('当前账号没有可用的文本模型'),
-                if (_reference case final reference? when !remote)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: InputChip(
-                      key: const ValueKey('session-library-ref'),
-                      avatar: Icon(
-                        reference.type == 'collection' ? AppIcons.files : AppIcons.article,
-                        size: 16,
-                      ),
-                      label: Text(
-                        '已引用${reference.type == 'collection' ? '知识库' : '网页'}：${reference.name}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onDeleted: _busy ? null : () => setState(() => _reference = null),
-                    ),
-                  ),
+                if (!remote && _references.isNotEmpty)
+                  LibraryChips(_references,remove:_busy?null:(r)=>setState(()=>_references.remove(r))),
                 if (hasAttachments) _tray(),
                 if (offline)
                   ReadOnlyBar(text: '$deviceName 已离线，仅可查看已缓存的历史会话')
@@ -1317,7 +1318,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                             }
                           : _send,
                       onStop: remote ? desk.cancel : _stop,
-                      hasAttachments: hasAttachments,
+                      hasAttachments: hasAttachments || (!remote && _references.isNotEmpty),
                       leading: !remote
                           ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
                           : null,

@@ -129,6 +129,8 @@ class TaskArtifact {
   final bool sharingDirty;
   final int? eventSeq;
 
+  bool get onPhone => artifactStorageKey(storage) == 'mobile' && (bytes?.isNotEmpty == true || content?.isNotEmpty == true);
+
   Uint8List get uploadBytes {
     final raw = bytes;
     if (raw != null && raw.isNotEmpty) return raw;
@@ -177,7 +179,7 @@ class TaskArtifact {
     String? visibility,
     List<Map<String, dynamic>>? shares,
     bool? sharingDirty,
-    bool dropPayload = false,
+    Uint8List? replacement,
     DateTime? updatedAt,
   }) => TaskArtifact(
     id: id,
@@ -185,8 +187,8 @@ class TaskArtifact {
     taskTitle: taskTitle,
     name: name,
     mediaType: mediaType,
-    bytes: dropPayload ? null : bytes,
-    content: dropPayload ? null : content,
+    bytes: replacement ?? bytes,
+    content: replacement == null ? content : null,
     description: description,
     sourceUrl: sourceUrl,
     createdAt: createdAt,
@@ -210,8 +212,8 @@ class TaskArtifact {
     'task_title': taskTitle,
     'name': name,
     'media_type': mediaType,
-    if (bytes != null && status != TaskArtifactStatus.synced) 'bytes': base64Encode(bytes!),
-    if (content != null && status != TaskArtifactStatus.synced) 'content': content,
+    if (bytes != null) 'bytes': base64Encode(bytes!),
+    if (content != null) 'content': content,
     if (description != null) 'description': description,
     if (sourceUrl != null) 'source_url': sourceUrl,
     'created_at': createdAt.toIso8601String(),
@@ -228,14 +230,6 @@ class TaskArtifact {
     'sharing_dirty': sharingDirty,
     if (eventSeq != null) 'event_seq': eventSeq,
   };
-}
-
-class TaskArtifactSyncResult {
-  const TaskArtifactSyncResult({required this.synced, required this.failed, required this.pending});
-
-  final int synced;
-  final int failed;
-  final int pending;
 }
 
 const _artifactReportExts = {
@@ -347,16 +341,6 @@ String _taskArtifactId(String taskId, TaskArtifactInput input) {
   return 'ta_${sha256.convert(bytes).toString().substring(0, 32)}';
 }
 
-List<TaskArtifact> _trimTaskArtifacts(List<TaskArtifact> items) {
-  final active = [
-    for (final item in items)
-      if (item.status != TaskArtifactStatus.synced || item.sharingDirty) item,
-  ];
-  final synced = [for (final item in items) if (item.status == TaskArtifactStatus.synced && !item.sharingDirty) item]
-    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-  return [...active, ...synced.take(150)];
-}
-
 ({Uint8List bytes, String mediaType})? _decodeArtifactDataUri(String value) {
   if (!value.startsWith('data:')) return null;
   final comma = value.indexOf(',');
@@ -377,7 +361,7 @@ List<TaskArtifact> _trimTaskArtifacts(List<TaskArtifact> items) {
 
 String? _openWebuiFileId(String url) {
   final uri = Uri.tryParse(url.startsWith('/') ? '$_server$url' : url);
-  if (uri == null || uri.origin != _server) return null;
+  if (uri == null || uri.scheme != 'https' || !uri.hasAuthority || uri.origin != _server) return null;
   final segments = uri.pathSegments;
   if (segments.length < 4 || segments[0] != 'api' || segments[1] != 'v1' || segments[2] != 'files') return null;
   final id = segments[3];
@@ -386,8 +370,6 @@ String? _openWebuiFileId(String url) {
   return id;
 }
 
-/// Task artifacts waiting to reach the platform knowledge service, plus
-/// extraction from cloud replies and desktop Bot task records.
 extension PengbaoTaskArtifacts on PengbaoCloud {
   Future<({Uint8List bytes, String? contentType})?> _openWebuiFile(String id) async {
     try {
@@ -545,7 +527,7 @@ extension PengbaoTaskArtifacts on PengbaoCloud {
     return out;
   }
 
-  /// Queue artifacts as pending for one task; duplicates are ignored.
+
   Future<int> enqueueTaskArtifacts({
     required String taskId,
     required String taskTitle,
@@ -559,6 +541,7 @@ extension PengbaoTaskArtifacts on PengbaoCloud {
     final now = DateTime.now().toUtc();
     var added = 0;
     for (final input in artifacts) {
+      if (artifactStorageKey(input.storage) != "mobile") continue;
       if (input.bytes != null && input.bytes!.length > _maxTaskArtifactBytes) continue;
       if ((input.content == null || input.content!.trim().isEmpty) && (input.bytes == null || input.bytes!.isEmpty)) {
         continue;
@@ -583,7 +566,7 @@ extension PengbaoTaskArtifacts on PengbaoCloud {
       );
       added++;
     }
-    if (added > 0) saveTaskArtifacts(_trimTaskArtifacts(next));
+    if (added > 0) saveTaskArtifacts(next);
     return added;
   }
 
@@ -596,7 +579,7 @@ extension PengbaoTaskArtifacts on PengbaoCloud {
     final sha = sha256.convert(bytes).toString();
     final kind = artifact.contractArtifactKind;
     final resourceType = artifact.contractResourceType;
-    final storageLocation = artifact.storage == 'desktop' ? 'local' : 'cloud';
+    const storageLocation = 'cloud';
     final metadata = <String, dynamic>{
       'source': 'task_artifact',
       'artifact_id': artifact.id,
@@ -606,13 +589,10 @@ extension PengbaoTaskArtifacts on PengbaoCloud {
       'filename': artifact.name,
       'artifact_kind': kind,
       'mime_type': artifact.mediaType,
-      'visibility': artifact.visibility,
-      'shares': artifact.shares,
+      if (artifact.remoteItemId == null) 'visibility': 'private',
       'storage_location': storageLocation,
       'client': 'mobile',
-      if (artifact.sourceUrl != null && artifact.sourceUrl!.isNotEmpty) 'source_url': artifact.sourceUrl,
       if (artifact.eventSeq != null) 'event_seq': artifact.eventSeq,
-      if (artifact.description != null && artifact.description!.isNotEmpty) 'description': artifact.description,
     };
     final response = await _service.platformUpload(
       _artifactEndpoint,
@@ -620,20 +600,20 @@ extension PengbaoTaskArtifacts on PengbaoCloud {
       bytes: bytes,
       contentType: artifact.mediaType,
       fields: {
+        'upload_confirmed':'true',
         'artifact_id': artifact.id,
         'task_id': artifact.taskId,
         'task_title': artifact.taskTitle,
         'artifact_name': artifact.name,
         'filename': artifact.name,
         'title': artifact.name,
-        if (artifact.description != null && artifact.description!.isNotEmpty) 'description': artifact.description!,
         'resource_type': resourceType,
         'artifact_kind': kind,
         'mime_type': artifact.mediaType,
         'content_type': artifact.mediaType,
         'source': 'artifact',
-        'visibility': artifact.visibility,
-        'shares': jsonEncode(artifact.shares),
+        if (artifact.remoteItemId == null) 'visibility': 'private',
+        if (artifact.remoteItemId == null) 'shares': '[]',
         'sha256': sha,
         'size': '${bytes.length}',
         'created_at': artifact.createdAt.toIso8601String(),
@@ -648,188 +628,28 @@ extension PengbaoTaskArtifacts on PengbaoCloud {
     return _parseTaskArtifactResponse(response);
   }
 
-  /// Push pending/failed task artifacts through the platform contract
-  /// (`POST /task-artifacts`) and replay sharing updates. When the endpoint is
-  /// not live yet (404/405/501) rows stay in the local pending queue.
-  Future<TaskArtifactSyncResult> syncTaskArtifacts({Future<void>? abort}) async {
+  TaskArtifact localArtifact(String id) {
     _check();
-    final items = taskArtifacts();
-    final todo = [
-      for (final item in items)
-        if (item.status != TaskArtifactStatus.synced || item.sharingDirty) item,
-    ];
-    if (todo.isEmpty) return const TaskArtifactSyncResult(synced: 0, failed: 0, pending: 0);
-    final updated = [...items];
-    var synced = 0;
-    var failed = 0;
-    for (final artifact in todo) {
-      _check();
-      if (artifact.status == TaskArtifactStatus.unsupported) continue;
-      if (artifact.status == TaskArtifactStatus.synced && artifact.sharingDirty) {
-        try {
-          await _updateTaskArtifactSharingRemote(artifact);
-          _replaceTaskArtifact(updated, artifact.copyWith(sharingDirty: false, clearError: true, updatedAt: DateTime.now().toUtc()));
-        } on PengbaoFailure catch (error) {
-          if (error.statusCode == 401) {
-            saveTaskArtifacts(updated);
-            rethrow;
-          }
-          final unavailable = const {404, 405, 501}.contains(error.statusCode);
-          _replaceTaskArtifact(
-            updated,
-            artifact.copyWith(
-              sharingDirty: true,
-              error: unavailable ? '平台任务产物授权接口尚未上线，已保存在本机，稍后自动重试。' : '权限同步失败：${error.message}',
-            ),
-          );
-        } on Object {
-          _replaceTaskArtifact(updated, artifact.copyWith(sharingDirty: true, error: '权限同步失败，请稍后重试'));
-        }
-        saveTaskArtifacts(updated);
-        continue;
-      }
-      try {
-        final result = await _ingestTaskArtifact(artifact);
-        _replaceTaskArtifact(
-          updated,
-          artifact.copyWith(
-            status: TaskArtifactStatus.synced,
-            remoteItemId: result.itemId,
-            remoteSpaceId: result.spaceId,
-            remoteViewerUrl: result.viewerUrl,
-            sharingDirty: false,
-            clearError: true,
-            attempts: artifact.attempts + 1,
-            storage: 'cloud',
-            dropPayload: true,
-            updatedAt: DateTime.now().toUtc(),
-          ),
-        );
-        synced++;
-      } on PengbaoFailure catch (error) {
-        if (error.statusCode == 401) {
-          saveTaskArtifacts(updated);
-          rethrow;
-        }
-        if (error.statusCode == 413) {
-          _replaceTaskArtifact(
-            updated,
-            artifact.copyWith(
-              status: TaskArtifactStatus.unsupported,
-              error: error.message,
-              attempts: artifact.attempts + 1,
-            ),
-          );
-        } else if (const {404, 405, 501}.contains(error.statusCode)) {
-          _replaceTaskArtifact(
-            updated,
-            artifact.copyWith(
-              status: TaskArtifactStatus.pending,
-              error: '平台任务产物入库接口尚未上线，已加入本地待同步队列，稍后自动重试。',
-              attempts: artifact.attempts + 1,
-            ),
-          );
-        } else {
-          _replaceTaskArtifact(
-            updated,
-            artifact.copyWith(
-              status: TaskArtifactStatus.failed,
-              error: error.message,
-              attempts: artifact.attempts + 1,
-              updatedAt: DateTime.now().toUtc(),
-            ),
-          );
-          failed++;
-        }
-      } on Object {
-        _replaceTaskArtifact(
-          updated,
-          artifact.copyWith(
-            status: TaskArtifactStatus.failed,
-            error: '同步失败，请稍后重试',
-            attempts: artifact.attempts + 1,
-            updatedAt: DateTime.now().toUtc(),
-          ),
-        );
-        failed++;
-      }
-      saveTaskArtifacts(updated);
-    }
-    saveTaskArtifacts(updated);
-    final pending = updated
-        .where((item) => item.status == TaskArtifactStatus.pending || item.status == TaskArtifactStatus.syncing)
-        .length;
-    return TaskArtifactSyncResult(synced: synced, failed: failed, pending: pending);
+    return taskArtifacts().firstWhere((a) => a.id == id && a.onPhone, orElse: () => throw const PengbaoFailure('本机没有这份原件'));
   }
 
-  Future<void> _updateTaskArtifactSharingRemote(TaskArtifact artifact, {String? itemId}) async {
-    final remoteItemId = itemId ?? artifact.remoteItemId;
-    await _service.platformJson(
-      'PATCH',
-      '$_artifactEndpoint/${Uri.encodeComponent(artifact.id)}',
-      body: {
-        'visibility': artifact.visibility,
-        'shares': artifact.shares,
-        if (remoteItemId != null && remoteItemId.isNotEmpty) 'item_id': remoteItemId,
-      },
+  // Only the file confirmed in the sheet can cross this boundary. Never replay
+  // pending ACLs, URLs or descriptions saved by older clients.
+  Future<String> uploadArtifact(String id, {Uint8List? replacement}) async {
+    final original = localArtifact(id);
+    final artifact = original.copyWith(
+      visibility: 'private', shares: const [], sharingDirty: false, clearError: true,
+      replacement: replacement, updatedAt: replacement == null ? null : DateTime.now().toUtc(),
     );
-  }
-
-  /// Persist sharing for a queued artifact; synced ones also PATCH the
-  /// platform immediately, others replay on the next ingest. Returns the
-  /// updated queue row, or null when the artifact only exists remotely.
-  Future<TaskArtifact?> updateTaskArtifactSharing(
-    String artifactId, {
-    required String visibility,
-    required List<Map<String, dynamic>> shares,
-    String? itemId,
-  }) async {
+    final result = await _ingestTaskArtifact(artifact);
     _check();
-    final items = taskArtifacts();
-    final index = items.indexWhere((item) => item.id == artifactId);
-    if (index >= 0) {
-      var artifact = items[index].copyWith(visibility: visibility, shares: shares, updatedAt: DateTime.now().toUtc());
-      if (artifact.status == TaskArtifactStatus.synced) {
-        try {
-          await _updateTaskArtifactSharingRemote(artifact, itemId: itemId);
-          artifact = artifact.copyWith(sharingDirty: false, clearError: true);
-        } on PengbaoFailure catch (error) {
-          if (error.statusCode == 401) rethrow;
-          final unavailable = const {404, 405, 501}.contains(error.statusCode);
-          artifact = artifact.copyWith(
-            sharingDirty: true,
-            error: unavailable ? '平台任务产物授权接口尚未上线，已保存在本机，稍后自动重试。' : '权限同步失败：${error.message}',
-          );
-        } on Object {
-          artifact = artifact.copyWith(sharingDirty: true, error: '权限同步失败，请稍后重试');
-        }
-      } else {
-        artifact = artifact.copyWith(sharingDirty: true, clearError: true);
-      }
-      items[index] = artifact;
-      saveTaskArtifacts(items);
-      return artifact;
-    }
-    await _service.platformJson(
-      'PATCH',
-      '$_artifactEndpoint/${Uri.encodeComponent(artifactId)}',
-      body: {
-        'visibility': visibility,
-        'shares': shares,
-        if (itemId != null && itemId.isNotEmpty) 'item_id': itemId,
-      },
+    final latest = taskArtifacts();
+    final index = latest.indexWhere((a) => a.id == id);
+    latest[index] = artifact.copyWith(
+      status: TaskArtifactStatus.synced, remoteItemId: result.itemId, remoteSpaceId: result.spaceId,
     );
-    _check();
-    return null;
-  }
-
-  void _replaceTaskArtifact(List<TaskArtifact> items, TaskArtifact next) {
-    final index = items.indexWhere((item) => item.id == next.id);
-    if (index >= 0) {
-      items[index] = next;
-    } else {
-      items.add(next);
-    }
+    saveTaskArtifacts(latest);
+    return result.itemId;
   }
 }
 
@@ -868,60 +688,4 @@ String? _stringOf(Object? value) => value is String && value.isNotEmpty ? value 
   } on FormatException {
     return null;
   }
-}
-
-/// Inputs carried by desktop DS Bot task records when they declare made
-/// files inline (future host contract); records without inline data are
-/// skipped so the phone never invents bytes.
-List<({String taskId, String taskTitle, List<TaskArtifactInput> artifacts})> taskArtifactsFromHostState(CloudJson raw) {
-  final out = <({String taskId, String taskTitle, List<TaskArtifactInput> artifacts})>[];
-  final bots = raw['bots'];
-  if (bots is! List) return out;
-  for (final botEntry in bots) {
-    if (botEntry is! Map) continue;
-    final tasks = botEntry['tasks'];
-    if (tasks is! List) continue;
-    for (final taskEntry in tasks) {
-      if (taskEntry is! Map) continue;
-      final taskId = taskEntry['id'] is String ? taskEntry['id'] as String : '';
-      if (taskId.isEmpty) continue;
-      final title = taskEntry['title'] is String && (taskEntry['title'] as String).trim().isNotEmpty
-          ? taskEntry['title'] as String
-          : '未命名任务';
-      final artifacts = <TaskArtifactInput>[];
-      for (final key in const ['artifacts', 'made', 'outputs', 'files']) {
-        final rows = taskEntry[key];
-        if (rows is! List) continue;
-        for (final row in rows) {
-          if (row is! Map) continue;
-          final path = row['path'] is String ? row['path'] as String : '';
-          final rawName = row['name'] ?? row['filename'] ?? row['title'] ?? path;
-          final contentType = row['mediaType'] ?? row['content_type'] ?? row['mime'];
-          final mediaType = _artifactMediaTypeForName(rawName is String ? rawName : '', contentType is String ? contentType : null);
-          final name = _safeArtifactName(rawName is String ? rawName : null, mediaType, artifacts.length + 1);
-          final text = row['content'] ?? row['html'] ?? row['text'] ?? row['markdown'];
-          if (text is String && text.trim().isNotEmpty) {
-            artifacts.add(TaskArtifactInput(name: name, mediaType: mediaType, content: text, storage: 'desktop'));
-            continue;
-          }
-          final data = row['data'] ?? row['base64'];
-          if (data is String && data.isNotEmpty) {
-            final decoded = _decodeArtifactDataUri(data) ?? _decodeRawBase64(data, mediaType);
-            if (decoded != null && decoded.bytes.length <= _maxTaskArtifactBytes) {
-              artifacts.add(
-                TaskArtifactInput(
-                  name: name,
-                  mediaType: _artifactMediaTypeForBytes(decoded.bytes, name, contentType is String ? contentType : decoded.mediaType),
-                  bytes: decoded.bytes,
-                  storage: 'desktop',
-                ),
-              );
-            }
-          }
-        }
-      }
-      if (artifacts.isNotEmpty) out.add((taskId: taskId, taskTitle: title, artifacts: artifacts));
-    }
-  }
-  return out;
 }

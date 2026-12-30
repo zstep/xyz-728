@@ -34,7 +34,8 @@ import 'pengbao_discover_tab.dart';
 import 'pengbao_session_tab.dart';
 
 class PengbaoHome extends ConsumerStatefulWidget {
-  const PengbaoHome({super.key});
+  const PengbaoHome({super.key,this.navigatorKey});
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
   ConsumerState<PengbaoHome> createState() => _PengbaoHomeState();
@@ -44,7 +45,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
   int _tab = 1;
   int _epoch = 0;
   PengbaoCloud? _cloud;
-  final _navigatorKey = GlobalKey<NavigatorState>();
+  late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
   final _botsKey = GlobalKey<PengbaoBotsTabState>();
   final _sessionKey = GlobalKey<PengbaoSessionTabState>();
   final _discoverKey = GlobalKey<PengbaoDiscoverTabState>();
@@ -109,11 +110,6 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
     if (_tab == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _tab = index);
-    if (index == 2) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_discoverKey.currentState?.refresh() ?? Future<void>.value());
-      });
-    }
   }
 
   void _closeDrawers() {
@@ -353,7 +349,13 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                             offstage: _tab != 2,
                             child: TickerMode(
                               enabled: _tab == 2,
-                              child: PengbaoDiscoverTab(key: _discoverKey),
+                              child: PengbaoDiscoverTab(key: _discoverKey,add:(refs){
+                                _switchTab(1);
+                                _sessionKey.currentState?.useLibrary(refs);
+                              },openChat:(id){
+                                _switchTab(1);
+                                unawaited(_sessionKey.currentState?.openLibraryChat(id));
+                              }),
                             ),
                           ),
                         ],

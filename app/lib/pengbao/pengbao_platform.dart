@@ -14,10 +14,12 @@ class PlatformRaw {
 
 PengbaoFailure _platformFailure(int status, String body) {
   String? detail;
+  String? code;
   try {
     final parsed = jsonDecode(body);
     if (parsed is Map) {
       final value = parsed['detail'];
+      code = _stringOf(parsed['code'] ?? (value is Map ? value['code'] : null));
       if (value is String && value.trim().isNotEmpty) detail = value;
       if (value is Map && value['message'] is String && (value['message'] as String).trim().isNotEmpty) {
         detail = value['message'] as String;
@@ -42,6 +44,8 @@ PengbaoFailure _platformFailure(int status, String body) {
     401 => '知识库登录凭据已失效，请重新登录后再试',
     403 => '没有权限访问该资料或知识空间',
     404 => '资料不存在或已被删除',
+    410 => '分享已取消或已过期',
+    428 => '请确认本次上传',
     409 => '操作冲突，请刷新后重试',
     413 => '文件过大，超出上传限制（单个文件最大 20 MiB）',
     422 => '请求参数不正确，请检查后重试',
@@ -56,7 +60,7 @@ PengbaoFailure _platformFailure(int status, String body) {
       : detail == fallback
       ? fallback
       : '$fallback（$detail）';
-  return PengbaoFailure(message, statusCode: status);
+  return PengbaoFailure(message, statusCode: status, code:code);
 }
 
 extension PengbaoPlatformService on PengbaoService {

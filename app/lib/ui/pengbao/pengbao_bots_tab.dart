@@ -36,6 +36,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_bots_sheets.dart';
 import 'pengbao_widgets.dart';
+import 'pengbao_library_picker.dart';
 
 class PengbaoBotsTab extends ConsumerStatefulWidget {
   const PengbaoBotsTab({
@@ -323,10 +324,21 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     });
   }
 
+  final _draftRefs = <String,List<LibraryReference>>{};
+  List<LibraryReference> get _refs => _draftRefs[_conversationKey] ?? const [];
+
+  Future<void> _pickLibrary() async {
+    final key = _conversationKey;
+    final picked = await pickLibrary(context,selected:_refs);
+    if(mounted && picked!=null) setState(()=>_draftRefs[key]=picked);
+  }
+
   Future<void> _sendBot() => _run(() async {
     final ws = _workspace;
     if (ws == null || _model == null || _cancel != null) return;
-    final prompt = _prompt.text.trim();
+    final key = _conversationKey;
+    final draft = _prompt.text.trim();
+    final prompt = draft.isEmpty && _refs.isNotEmpty ? '请先阅读我引用的资料' : draft;
     if (prompt.isEmpty) return;
     final cancel = Completer<void>();
     setState(() {
@@ -340,6 +352,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
         _model!,
         prompt,
         cancel,
+        references:_refs,
         onAction: (action) {
           if (mounted) setState(() => _action = action);
         },
@@ -350,14 +363,16 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
         _streamTick.value++;
         _bottom();
       }
-      if (mounted && _prompt.text.trim() == prompt) _prompt.clear();
+      _draftRefs.remove(key);
+      if (mounted && _prompt.text.trim() == draft) _prompt.clear();
       _saveDraftNow();
       _cache?.saveBot(_account, 'last', {
         'id': ws.active,
         'thread': ws.current,
         'messages': ws.messages,
       });
-    } catch (_) {
+    } catch (error) {
+      if(error is PengbaoFailure && const {403,404,410}.contains(error.statusCode)) _draftRefs.remove(key);
       if (cancel.isCompleted) throw const PengbaoFailure('生成已停止');
       rethrow;
     } finally {
@@ -1892,6 +1907,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                               ),
                             ),
                           if (_action != null) Text(_action!),
+                          if (_refs.isNotEmpty) LibraryChips(_refs,remove:_editable?(r)=>setState(()=>_refs.remove(r)):null),
                           if (errorText != null)
                             Text(
                               errorText,
@@ -1915,10 +1931,11 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                               placeholder: placeholder,
                               runningHint: generating ? '正在生成…' : null,
                               onSend: _sendBot,
+                              hasAttachments:_refs.isNotEmpty,
                               onStop: _stop,
                               leading: IconButton(
-                                tooltip: '手机 Bot 当前仅支持文本消息',
-                                onPressed: () => showPengbaoBrief(l10nContext, '手机 Bot 当前仅支持文本消息'),
+                                tooltip:'从资料库选择',
+                                onPressed:_editable?_pickLibrary:null,
                                 icon: const Icon(AppIcons.add),
                               ),
                               voice: _botVoice,
