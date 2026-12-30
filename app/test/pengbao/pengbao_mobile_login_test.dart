@@ -220,6 +220,27 @@ void main() {
     expect(tester.getRect(find.text('登录')).bottom, lessThanOrEqualTo(568 + 0.5));
   });
 
+  testWidgets('the login page uses the persisted theme mode, accent and theme pack', (tester) async {
+    final service = PengbaoService(client: MockClient((_) async => http.Response('{}', 401)));
+    await pumpMobile(
+      tester,
+      service,
+      prefs: {
+        'theme_mode': 'dark',
+        'appearance.accent_source': 'preset',
+        'appearance.preset': 'amber',
+        'appearance.theme_pack': 'paper',
+      },
+    );
+    final context = tester.element(find.text('使用鹏宝账号登录'));
+    expect(Theme.of(context).brightness, Brightness.dark);
+    expect(Theme.of(context).extension<DshThemeStyle>()?.packId, 'paper');
+    final pack = ThemePack.builtInById('paper');
+    final expected = buildDarkTheme(accent: AppAccent.fromThemePack(pack!), themePack: pack);
+    expect(Theme.of(context).colorScheme.primary, expected.colorScheme.primary);
+    expect(DshSurfaces.of(context).blurEnabled, isTrue);
+  });
+
   testWidgets('light and dark themes, and English copy, render from the shared theme', (tester) async {
     for (final brightness in Brightness.values) {
       tester.platformDispatcher.platformBrightnessTestValue = brightness;

@@ -18,6 +18,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'mobile_harness.dart';
+
 http.Response _json(Object value, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(value)), status);
 
 const _uuid = '6f1c9b6e-2b5a-4c9f-8f0e-1d2b3c4d5e6f';
@@ -33,6 +35,19 @@ class _Desk {
   final opened = <String>[];
   final prompts = <CloudJson>[];
   List<DesktopDevice> known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+  List<CloudJson> sessionRows = [
+    {
+      'sessionId': _session,
+      'updatedAt': 1,
+      'running': false,
+      'blank': false,
+      'agentAvailable': true,
+      'projections': {
+        'asOfSeq': 1,
+        'values': {'title': 'Phone task'},
+      },
+    },
+  ];
   bool approve = true;
   bool offline = false;
   HttpServer? _server;
@@ -87,21 +102,7 @@ class _Desk {
                 final args = _object(_object(payload['payload'])['args']);
                 if (method == 'session/prompt') prompts.add(_object(args['request']));
                 final value = switch (method) {
-                  'session/list' => {
-                    'items': [
-                      {
-                        'sessionId': _session,
-                        'updatedAt': 1,
-                        'running': false,
-                        'blank': false,
-                        'agentAvailable': true,
-                        'projections': {
-                          'asOfSeq': 1,
-                          'values': {'title': 'Phone task'},
-                        },
-                      },
-                    ],
-                  },
+                  'session/list' => {'items': sessionRows},
                   'session/create' => {'sessionId': _session},
                   _ => null,
                 };
@@ -174,6 +175,35 @@ class _Desk {
     'event': {'type': type, 'seq': seq, 'time': 1, 'data': data},
   });
 
+  void seedHistory(String question, String answer) {
+    _event('user/message', 0, {
+      'content': [
+        {'type': 'text', 'text': question},
+      ],
+      'role': 'user',
+      'source': {'kind': 'user'},
+    });
+    _event('assistant/message', 1, {
+      'turn': 1,
+      'step': 1,
+      'message': {
+        'role': 'assistant',
+        'content': [
+          {'type': 'text', 'text': answer},
+        ],
+        'source': {'kind': 'model'},
+      },
+    });
+  }
+
+  void hostEvent(String event, List<Object?> args) => _item(_events, {'type': 'emit', 'event': event, 'args': args});
+
+  void failFollow(String code) => _data({
+    'type': 'error',
+    'streamId': _follow,
+    'error': {'code': code, 'message': 'gone', 'details': <String, Object?>{}},
+  });
+
   void _item(String? stream, Object value) => _data({'type': 'item', 'streamId': stream, 'value': value});
 
   void _data(CloudJson payload) {
@@ -215,7 +245,12 @@ void main() {
   late PengbaoService service;
   late PengbaoCloud cloud;
 
-  Future<void> connect(String platform, {CloudJson audio = const {}}) async {
+  Future<void> connect(
+    String platform, {
+    CloudJson audio = const {},
+    List<Map<String, Object?>> chatRows = const [],
+    Map<String, Object?>? cloudChat,
+  }) async {
     storage = AppSecureStorage.forPlatform(platform);
     await storage.write(key: 'pengbao.refresh', value: 'renew');
     service = PengbaoService(
@@ -237,6 +272,14 @@ void main() {
                 for (final device in desk.known) {'id': device.id, 'name': device.name, 'online': device.online},
               ],
             });
+          case '/api/v1/chats/list':
+            return _json(chatRows);
+          case '/api/v1/chats/cloud-1':
+            return _json(cloudChat ?? {});
+          case '/api/v1/chats/cloud-1/messages':
+            return _json(true);
+          case '/api/v1/chats/cloud-1/new':
+            return _json({'id': 'cloud-1', 'user_id': 'owner', 'title': 'Cloud chat', 'chat': {'history': {'messages': {}, 'currentId': null}}});
           case '/api/config':
             return _json({'audio': audio});
           case '/api/v1/audio/transcriptions':
@@ -469,6 +512,145 @@ void main() {
     expect(offline.device?.online, isTrue);
     computer.dispose();
     offline.dispose();
+  });
+
+  test('host events refresh the desktop session list and stale sessions are dropped', () async {
+    await connect('android');
+    const studio = DesktopDevice(id: _uuid, name: 'Studio');
+    desk.known = [studio];
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    expect(computer.sessions.single.title, 'Phone task');
+    computer.open(_session);
+    await _until(() => desk.opened.contains('session/follow'));
+
+    // The desktop reports the session removed: the list refreshes and the stale
+    // active id is cleared instead of being kept for further requests.
+    desk.sessionRows = [];
+    desk.hostEvent('api-session/removed', [_session]);
+    await _until(() => computer.sessions.isEmpty && computer.active == null && !computer.loading);
+
+    // A new session added on the desktop appears without a manual refresh.
+    const second = '00000000-0000-4000-8000-000000000002';
+    desk.sessionRows = [
+      {
+        'sessionId': second,
+        'updatedAt': 2,
+        'running': false,
+        'blank': false,
+        'agentAvailable': true,
+        'projections': {
+          'asOfSeq': 1,
+          'values': {'title': 'Added on desktop'},
+        },
+      },
+    ];
+    desk.hostEvent('api-session/added', [
+      desk.sessionRows.single,
+    ]);
+    await _until(() => computer.sessions.length == 1 && computer.sessions.single.sessionId == second);
+    expect(computer.sessions.single.title, 'Added on desktop');
+
+    // A follow error for a vanished session is mapped and does not leave a
+    // stuck stale active session.
+    final listsBefore = desk.methods.where((method) => method == 'session/list').length;
+    computer.open(second);
+    await _until(() => desk.opened.where((endpoint) => endpoint == 'session/follow').length >= 2);
+    desk.failFollow('session/not-found');
+    await _until(
+      () =>
+          computer.active == null &&
+          computer.problem == null &&
+          desk.methods.where((method) => method == 'session/list').length > listsBefore,
+    );
+  });
+
+  testWidgets('switching between the computer and this phone swaps sessions, messages and caches', (tester) async {
+    const cloudRaw = {
+      'id': 'cloud-1',
+      'user_id': 'owner',
+      'title': 'Cloud chat',
+      'updated_at': 1,
+      'chat': {
+        'models': ['m'],
+        'params': {},
+        'history': {
+          'messages': {
+            'c1': {
+              'id': 'c1',
+              'role': 'user',
+              'content': 'cloud question',
+              'childrenIds': ['c2'],
+            },
+            'c2': {
+              'id': 'c2',
+              'parentId': 'c1',
+              'role': 'assistant',
+              'content': 'cloud answer',
+              'done': true,
+            },
+          },
+          'currentId': 'c2',
+        },
+      },
+      'write_access': true,
+    };
+    await connect(
+      'android',
+      chatRows: [
+        {'id': 'cloud-1', 'title': 'Cloud chat'},
+      ],
+      cloudChat: cloudRaw,
+    );
+    desk.known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+    desk.seedHistory('desk question', 'desk answer');
+    await pumpMobile(tester, service);
+    Future<void> pumpUntil(bool Function() ready) async {
+      for (var i = 0; i < 400 && !ready(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(ready(), isTrue);
+    }
+
+    await pumpUntil(() => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    expect(find.text('电脑会话'), findsWidgets);
+    expect(find.text('Phone task'), findsOneWidget);
+    expect(find.text('Cloud chat'), findsNothing);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await pumpUntil(() => find.text('desk answer').evaluate().isNotEmpty);
+    expect(find.text('desk question'), findsOneWidget);
+    expect(find.text('cloud answer'), findsNothing);
+
+    // Switching back to this phone restores the cloud list and its messages.
+    await openDevices(tester);
+    await tapMobile(tester, find.text('使用本机'));
+    await settle(tester);
+    await pumpUntil(() => true);
+    await drawer(tester);
+    await pumpUntil(() => find.text('Cloud chat').evaluate().isNotEmpty);
+    expect(find.text('Phone task'), findsNothing);
+    await tapMobile(tester, find.byKey(const ValueKey('cloud-session-cloud-1')));
+    await pumpUntil(() => find.text('cloud answer').evaluate().isNotEmpty);
+    expect(find.text('desk answer'), findsNothing);
+
+    // Switching to the desktop from the drawer drops the cloud conversation.
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('drawer-device-$_uuid')));
+    await pumpUntil(() => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    expect(find.text('cloud answer'), findsNothing);
+    await drawer(tester);
+    await pumpUntil(() => find.text('Phone task').evaluate().isNotEmpty);
+    expect(find.text('Cloud chat'), findsNothing);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await pumpUntil(() => find.text('desk answer').evaluate().isNotEmpty);
+    expect(find.text('cloud answer'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   });
 
   test('voice uses the web configuration and reports what the site has not set up', () async {

@@ -59,6 +59,7 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
     'session/cancel',
     'session/page',
     'session/projections',
+    'session/follow',
     'models/catalog',
     // Desktop 0.16.0.19+ tunnels the DS Bot host over the same account relay.
     'dsBot/call',

@@ -100,73 +100,285 @@ Widget pengbaoMessageBubble(
   );
 }
 
-/// A drawer pulled from a screen edge over the tab it belongs to.
-class PengbaoDrawer extends StatelessWidget {
+/// Drives a [PengbaoDrawer]: open/close animation plus finger-following drag
+/// progress from [PengbaoContentSwipe].
+class PengbaoDrawerController extends ChangeNotifier {
+  PengbaoDrawerController({this.right = false});
+
+  final bool right;
+  double progress = 0;
+  bool dragging = false;
+  bool _open = false;
+
+  bool get isOpen => _open;
+  bool get visible => _open || dragging;
+
+  void open() {
+    if (_open && !dragging) return;
+    _open = true;
+    dragging = false;
+    notifyListeners();
+  }
+
+  void close() {
+    if (!_open && !dragging) return;
+    _open = false;
+    dragging = false;
+    progress = 0;
+    notifyListeners();
+  }
+
+  void beginDrag() {
+    if (dragging) return;
+    dragging = true;
+    progress = 0;
+    notifyListeners();
+  }
+
+  void dragTo(double value) {
+    final next = value.clamp(0.0, 1.0);
+    if (next == progress && dragging) return;
+    dragging = true;
+    progress = next;
+    notifyListeners();
+  }
+
+  void endDrag(double velocity, {double threshold = 0.32}) {
+    if (!dragging) return;
+    final flung = velocity.abs() > 260;
+    _open = flung ? (right ? velocity < 0 : velocity > 0) : progress >= threshold;
+    dragging = false;
+    notifyListeners();
+  }
+
+  void cancelDrag() {
+    if (!dragging) return;
+    dragging = false;
+    _open = progress >= 0.5;
+    notifyListeners();
+  }
+}
+
+/// A drawer over the tab it belongs to, animated from a [PengbaoDrawerController]
+/// so content swipes move it with the finger.
+class PengbaoDrawer extends StatefulWidget {
   const PengbaoDrawer({
     super.key,
-    required this.open,
+    required this.controller,
     required this.onClose,
     required this.child,
-    this.right = false,
     this.width,
     this.drawerKey,
   });
 
-  final bool open;
+  final PengbaoDrawerController controller;
   final VoidCallback onClose;
   final Widget child;
-  final bool right;
   final double? width;
   final Key? drawerKey;
 
   @override
-  Widget build(BuildContext context) {
-    if (!open) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final size = MediaQuery.sizeOf(context);
-    final w = width ?? (size.width * 0.84).clamp(280.0, 360.0);
-    final left = right ? size.width - w : 0.0;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        GestureDetector(
-          onTap: onClose,
-          behavior: HitTestBehavior.opaque,
-          child: const ColoredBox(color: Color(0x66000000)),
-        ),
-        AnimatedPositioned(
+  State<PengbaoDrawer> createState() => _PengbaoDrawerState();
+}
+
+class _PengbaoDrawerState extends State<PengbaoDrawer> with SingleTickerProviderStateMixin {
+  late final AnimationController _anim = AnimationController(vsync: this);
+  bool _wasDragging = false;
+  double _target = 0;
+
+  bool get _right => widget.controller.right;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onController);
+  }
+
+  @override
+  void didUpdateWidget(PengbaoDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onController);
+      widget.controller.addListener(_onController);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onController);
+    _anim.dispose();
+    super.dispose();
+  }
+
+  void _onController() {
+    final c = widget.controller;
+    if (c.dragging) {
+      _wasDragging = true;
+      if (_anim.isAnimating) _anim.stop();
+      _anim.value = c.progress;
+      if (mounted) setState(() {});
+      return;
+    }
+    final next = c.isOpen ? 1.0 : 0.0;
+    if (_wasDragging || next != _target) {
+      _wasDragging = false;
+      _target = next;
+      if (_anim.value != next) {
+        _anim.animateTo(
+          next,
           duration: AppMotion.of(context, AppMotion.emphasized),
           curve: AppMotion.glide,
-          top: 0,
-          bottom: 0,
-          width: w,
-          left: left,
-          child: Material(
-            key: drawerKey,
-            color: theme.colorScheme.surface,
-            elevation: 12,
-            borderRadius: BorderRadius.horizontal(
-              left: right ? const Radius.circular(0) : const Radius.circular(22),
-              right: right ? const Radius.circular(22) : const Radius.circular(0),
+        );
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (context, _) {
+        final progress = widget.controller.dragging ? widget.controller.progress : _anim.value;
+        if (progress <= 0 && !widget.controller.dragging && _anim.value <= 0) {
+          return const SizedBox.shrink();
+        }
+        final theme = Theme.of(context);
+        final size = MediaQuery.sizeOf(context);
+        final w = widget.width ?? (size.width * 0.84).clamp(280.0, 360.0);
+        final left = _right ? size.width - w * progress : -w + w * progress;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              onTap: widget.onClose,
+              behavior: HitTestBehavior.opaque,
+              child: ColoredBox(color: Color.fromARGB((0x66 * progress).round(), 0, 0, 0)),
             ),
-            clipBehavior: Clip.antiAlias,
-            child: SafeArea(
-              left: !right,
-              right: right,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragEnd: (details) {
-                  final velocity = details.primaryVelocity ?? 0;
-                  if (right ? velocity > 180 : velocity < -180) onClose();
-                },
-                child: child,
+            Positioned(
+              top: 0,
+              bottom: 0,
+              width: w,
+              left: left,
+              child: Material(
+                key: widget.drawerKey,
+                color: theme.colorScheme.surface,
+                elevation: 12,
+                borderRadius: BorderRadius.horizontal(
+                  left: _right ? const Radius.circular(0) : const Radius.circular(22),
+                  right: _right ? const Radius.circular(22) : const Radius.circular(0),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SafeArea(
+                  left: !_right,
+                  right: _right,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragEnd: (details) {
+                      final velocity = details.primaryVelocity ?? 0;
+                      if (_right ? velocity > 180 : velocity < -180) widget.onClose();
+                    },
+                    child: widget.child,
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
+}
+
+/// Full-content horizontal swipe: finger right pulls the left drawer, finger
+/// left pulls the right drawer. Vertical lists win the gesture arena for
+/// vertical movement, so scrolling is unaffected.
+class PengbaoContentSwipe extends StatefulWidget {
+  const PengbaoContentSwipe({
+    super.key,
+    required this.child,
+    required this.left,
+    this.right,
+    this.enabled = true,
+  });
+
+  final Widget child;
+  final PengbaoDrawerController left;
+  final PengbaoDrawerController? right;
+  final bool enabled;
+
+  @override
+  State<PengbaoContentSwipe> createState() => _PengbaoContentSwipeState();
+}
+
+class _PengbaoContentSwipeState extends State<PengbaoContentSwipe> {
+  double _dx = 0;
+  int _direction = 0;
+  PengbaoDrawerController? _target;
+
+  void _reset() {
+    _dx = 0;
+    _direction = 0;
+    _target = null;
+  }
+
+  void _start(DragStartDetails details) {
+    _reset();
+  }
+
+  void _update(DragUpdateDetails details) {
+    _dx += details.primaryDelta ?? 0;
+    if (_direction == 0) {
+      if (_dx.abs() < 12) return;
+      final next = _dx > 0 ? 1 : -1;
+      final target = next > 0 ? widget.left : widget.right;
+      if (target == null || target.isOpen) {
+        _reset();
+        return;
+      }
+      _direction = next;
+      _target = target;
+      target.beginDrag();
+    }
+    final target = _target;
+    if (target == null) return;
+    final width = MediaQuery.sizeOf(context).width;
+    final span = (width * 0.82).clamp(180.0, 420.0);
+    target.dragTo(_dx.abs() / span);
+  }
+
+  void _end(DragEndDetails details) {
+    final target = _target;
+    if (target != null && _direction != 0) {
+      target.endDrag(details.primaryVelocity ?? 0);
+    }
+    _reset();
+  }
+
+  void _cancel() {
+    _target?.cancelDrag();
+    _reset();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: _start,
+      onHorizontalDragUpdate: _update,
+      onHorizontalDragEnd: _end,
+      onHorizontalDragCancel: _cancel,
+      child: widget.child,
+    );
+  }
+}
+
+/// Whether full-content swipe gestures apply: narrow portrait phones only, so
+/// landscape and wide/desktop layouts keep their existing controls.
+bool pengbaoContentSwipeEnabled(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width <= 640 && size.height >= size.width;
 }
 
 /// A narrow strip at one screen edge that reacts to a horizontal drag.
@@ -392,6 +604,37 @@ class PengbaoSideRow extends StatelessWidget {
 
 void showPengbaoBrief(BuildContext context, String text) {
   ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// A quiet, non-blocking status line above the composer while a turn runs.
+class PengbaoGeneratingHint extends StatelessWidget {
+  const PengbaoGeneratingHint({super.key, this.remote = false});
+
+  final bool remote;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: theme.colorScheme.primary),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            remote ? '电脑正在生成…' : '正在生成…',
+            key: const ValueKey('pengbao-generating-hint'),
+            style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// A small confirmation dialog for leaving unsent work.

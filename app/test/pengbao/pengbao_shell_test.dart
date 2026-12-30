@@ -9,20 +9,27 @@ import 'dart:io';
 import 'package:dsh_app/pengbao/pengbao_chat_cache.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/pengbao/pengbao_update.dart';
+import 'package:dsh_app/ui/chat/composer.dart';
+import 'package:dsh_app/ui/common/pressable.dart';
 import 'package:dsh_app/ui/pengbao/pengbao_home.dart';
+import 'package:dsh_app/ui/settings/appearance/appearance_page.dart' show PalettePicker;
+import 'package:dsh_app/ui/theme/app_icons.dart';
+import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:dsh_app/update/installer.dart';
 import 'package:dsh_app/update/update_http.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'mobile_harness.dart';
 
-CloudJson _chatRaw(String answer) => {
+CloudJson _chatRaw(String answer, {String account = 'first'}) => {
   'id': 'c',
-  'user_id': 'first',
+  'user_id': account,
   'title': 'Cached chat',
   'updated_at': 1,
   'chat': {
@@ -50,7 +57,13 @@ CloudJson _chatRaw(String answer) => {
 };
 
 class _Server {
+  String account = 'first';
+  List<CloudJson> chatRows = [
+    {'id': 'c', 'title': 'Cached chat'},
+  ];
   Completer<void>? chatGate;
+  Completer<void>? completionGate;
+  Completer<void>? completionArrived;
   bool failChat = false;
   bool failChats = false;
   String answer = 'fresh answer';
@@ -69,7 +82,7 @@ class _Server {
       case '/api/v1/auths/signout':
         return _json(true);
       case '/api/v1/auths/':
-        return _json({'id': 'first', 'role': 'user'});
+        return _json({'id': account, 'role': 'user'});
       case '/api/v1/models':
         if (!failChats) modelCalls++;
         return _json({
@@ -80,13 +93,31 @@ class _Server {
       case '/api/v1/desktop/devices':
         return _json({'devices': []});
       case '/api/v1/chats/list':
-        return _json([
-          {'id': 'c', 'title': 'Cached chat'},
-        ]);
+        return _json(chatRows);
       case '/api/v1/chats/c':
         await chatGate?.future;
         if (failChat || failChats) return _json({'detail': 'offline'}, 503);
-        return _json(_chatRaw(answer));
+        return _json(_chatRaw(answer, account: account));
+      case '/api/v1/chat/completions':
+        completionArrived?.complete();
+        await completionGate?.future;
+        return http.Response(
+          'data: {"choices":[{"delta":{"content":"streamed reply"}}]}\n\ndata: [DONE]\n\n',
+          200,
+        );
+      case '/api/v1/chats/new':
+        return _json({
+          'id': 'c',
+          'user_id': account,
+          'title': 'New chat',
+          'chat': {
+            'models': ['m'],
+            'history': {'messages': {}, 'currentId': null},
+          },
+          'write_access': true,
+        });
+      case '/api/v1/chats/c/messages':
+        return _json(true);
       case '/api/v1/knowledge/':
       case '/api/v1/webpages/search':
         return _json({'items': <Object?>[], 'total': 0});
@@ -299,6 +330,191 @@ void main() {
     expect(cache.titles('first'), isNull);
     expect(cache.chats('first'), isEmpty);
     expect(cache.lastChat('first'), isNull);
+  });
+
+  testWidgets('bottom navigation shows only compact icons with accessibility labels', (tester) async {
+    await pumpMobile(tester, service);
+    const keys = ['pengbao-nav-bots', 'pengbao-nav-sessions', 'pengbao-nav-discover'];
+    for (final key in keys) {
+      final finder = find.byKey(ValueKey(key));
+      expect(finder, findsOneWidget);
+      expect(find.descendant(of: finder, matching: find.byType(Text)), findsNothing);
+    }
+    // Compact bar height (52 + bottom safe area handled by SafeArea).
+    expect(tester.getSize(find.byKey(const ValueKey('pengbao-nav-sessions'))).height, closeTo(52, 0.01));
+    final semantics = tester.ensureSemantics();
+    expect(tester.getSemantics(find.byKey(const ValueKey('pengbao-nav-bots'))).label, 'Bots');
+    expect(tester.getSemantics(find.byKey(const ValueKey('pengbao-nav-sessions'))).label, '会话');
+    expect(tester.getSemantics(find.byKey(const ValueKey('pengbao-nav-discover'))).label, '发现');
+    semantics.dispose();
+  });
+
+  testWidgets('composer sits directly above the bottom bar and respects bottom safe area once', (tester) async {
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+    await pumpMobile(tester, service);
+    final navTop = tester.getRect(find.byKey(const ValueKey('pengbao-nav-sessions'))).top;
+    final composer = tester.getRect(find.byType(Composer));
+    expect(composer.bottom, lessThanOrEqualTo(navTop));
+    expect(navTop - composer.bottom, lessThanOrEqualTo(18));
+    expect(find.byType(Composer), findsOneWidget);
+
+    await switchTab(tester, 'Bots');
+    final botsNavTop = tester.getRect(find.byKey(const ValueKey('pengbao-nav-bots'))).top;
+    final botsComposer = tester.getRect(find.byType(Composer));
+    expect(botsComposer.bottom, lessThanOrEqualTo(botsNavTop));
+    expect(botsNavTop - botsComposer.bottom, lessThanOrEqualTo(12));
+  });
+
+  testWidgets('full-content horizontal swipes open both drawers on Bots and sessions', (tester) async {
+    await pumpMobile(tester, service);
+    // Session: swipe right anywhere on the content opens the session drawer.
+    await tester.dragFrom(const Offset(120, 320), const Offset(180, 0));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('session-drawer')), findsOneWidget);
+    await closeDrawer(tester);
+
+    // Session: swipe left opens the right panel.
+    await tester.dragFrom(const Offset(270, 320), const Offset(-180, 0));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('session-tasks-panel')), findsOneWidget);
+    await closeDrawer(tester);
+
+    await switchTab(tester, 'Bots');
+    await tester.dragFrom(const Offset(100, 260), const Offset(180, 0));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('bots-drawer')), findsOneWidget);
+    await closeDrawer(tester);
+    await tester.dragFrom(const Offset(290, 260), const Offset(-180, 0));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('bots-tasks-panel')), findsOneWidget);
+  });
+
+  testWidgets('cloud generation keeps the composer, removes progress bars and exposes stop', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('dsh/diagnostics'), (call) async {
+      if (call.method != 'info') return null;
+      return {
+        'app': {'versionName': '2.3.3', 'versionCode': 1, 'abi': 'arm64-v8a'},
+        'device': {'platform': 'android'},
+      };
+    });
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('dsh/app'),
+      (call) async => call.method == 'getTimeZoneId' ? 'Asia/Shanghai' : null,
+    );
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(const MethodChannel('dsh/diagnostics'), null);
+      messenger.setMockMethodCallHandler(const MethodChannel('dsh/app'), null);
+    });
+    server.completionGate = Completer<void>();
+    await pumpMobile(tester, service);
+    await tester.enterText(editor, 'hello');
+    await tapMobile(tester, find.byIcon(AppIcons.send));
+    for (var i = 0; i < 100 && !server.requested.contains('/api/v1/chat/completions'); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(server.requested, contains('/api/v1/chat/completions'));
+    await tester.pump();
+    expect(find.byType(Composer), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byKey(const ValueKey('pengbao-generating-hint')), findsOneWidget);
+    expect(find.byIcon(AppIcons.stopGenerating), findsOneWidget);
+
+    // Typing while it runs keeps the field editable and shows a visible stop action.
+    await tester.enterText(editor, 'follow up');
+    await tester.pump();
+    expect(tester.widget<TextField>(editor).controller!.text, 'follow up');
+    expect(find.byKey(const ValueKey('session-stop')), findsOneWidget);
+
+    server.completionGate!.complete();
+    for (var i = 0; i < 60 && find.textContaining('streamed reply').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.textContaining('streamed reply'), findsWidgets);
+  });
+
+  testWidgets('switching account clears cached conversations and reloads the new account', (tester) async {
+    server.chatGate = Completer<void>();
+    late PengbaoChatCache cache;
+    await pumpMobile(
+      tester,
+      service,
+      seedCache: (c) async {
+        cache = c;
+        await seedCachedDebate(c);
+      },
+    );
+    expect(find.text('cached answer'), findsOneWidget);
+    // Sign out through settings.
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-settings')));
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-sign-out')));
+    await tapMobile(tester, find.widgetWithText(FilledButton, '退出登录'));
+    await settle(tester);
+    expect(find.text('使用鹏宝账号登录'), findsOneWidget);
+    expect(cache.titles('first'), isNull);
+    expect(cache.chats('first'), isEmpty);
+
+    server.account = 'second';
+    server.chatRows = [
+      {'id': 'c2', 'title': 'Second chat'},
+    ];
+    await tester.enterText(find.byType(TextField).first, 'second@example.com');
+    await tester.enterText(find.byType(TextField).last, 'secret');
+    await tapMobile(tester, find.text('登录'));
+    expect(find.byType(PengbaoHome), findsOneWidget);
+    expect(find.text('cached answer'), findsNothing);
+    await drawer(tester);
+    expect(find.text('Second chat'), findsOneWidget);
+    expect(find.text('Cached chat'), findsNothing);
+  });
+
+  testWidgets('theme selection applies live, persists, and defaults to translucent glass', (tester) async {
+    await pumpMobile(tester, service);
+    BuildContext shellContext() => tester.element(find.byKey(const ValueKey('pengbao-nav-sessions')));
+    final surfaces = DshSurfaces.of(shellContext());
+    expect(surfaces.blurEnabled, isTrue);
+    expect(surfaces.chrome.fill.a, lessThan(255));
+    expect(DshThemeStyle.of(shellContext()).packId, isNull);
+
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-nav-sessions')));
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-all-features')));
+    await tapMobile(tester, find.byKey(const ValueKey('all-features-appearance')));
+    expect(find.text('外观与主题'), findsOneWidget);
+
+    // Theme mode switches the whole shell immediately.
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-theme-dark')));
+    await settle(tester);
+    expect(Theme.of(shellContext()).brightness, Brightness.dark);
+
+    // Palette selection persists and applies.
+    final swatches = find.descendant(of: find.byType(PalettePicker), matching: find.byType(Pressable));
+    expect(swatches, findsAtLeastNWidgets(4));
+    await tapMobile(tester, swatches.at(1));
+    await settle(tester);
+    final empty = await tester.runAsync(() => SharedPreferences.getInstance());
+    expect(empty!.getString('appearance.preset'), 'daiqing');
+
+    // Built-in theme pack applies on top of the selected palette.
+    final pack = find.byKey(const ValueKey('theme-pack-paper'));
+    await tester.ensureVisible(pack);
+    await settle(tester);
+    await tapMobile(tester, pack);
+    await settle(tester);
+    expect(DshThemeStyle.of(shellContext()).packId, 'paper');
+
+    // Glass blur toggle persists and turns the surfaces opaque.
+    final blur = find.byKey(const ValueKey('pengbao-glass-blur'));
+    await tester.ensureVisible(blur);
+    await settle(tester);
+    await tapMobile(tester, blur);
+    await settle(tester);
+    expect(DshSurfaces.of(shellContext()).blurEnabled, isFalse);
+    expect((await tester.runAsync(() => SharedPreferences.getInstance()))!.getBool('performance.blur'), isFalse);
   });
 
   testWidgets('the update check runs once after launch and still works', (tester) async {

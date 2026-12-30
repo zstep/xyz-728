@@ -20,8 +20,9 @@ Future<void> pumpMobile(
   List<Override> overrides = const [],
   Future<void> Function(PengbaoChatCache cache)? seedCache,
   bool resetCache = true,
+  Map<String, Object> prefs = const {},
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(prefs);
   if (resetCache) {
     final dir = Directory.systemTemp.createTempSync('pengbao-cache-');
     addTearDown(() {
@@ -87,8 +88,13 @@ Future<void> closeDrawer(WidgetTester tester) async {
 }
 
 Future<void> switchTab(WidgetTester tester, String label) async {
-  final nav = find.byType(NavigationBar);
-  await tapMobile(tester, find.descendant(of: nav, matching: find.text(label)));
+  final key = switch (label) {
+    'Bots' => 'pengbao-nav-bots',
+    '会话' => 'pengbao-nav-sessions',
+    '发现' => 'pengbao-nav-discover',
+    _ => fail('unknown tab $label'),
+  };
+  await tapMobile(tester, find.byKey(ValueKey(key)));
   await settle(tester);
 }
 

@@ -13,11 +13,14 @@ import '../../pengbao/pengbao_chat_cache.dart';
 import '../../pengbao/pengbao_service.dart';
 import '../../pengbao/pengbao_update.dart';
 import '../../pengbao/pengbao_voice.dart';
+import '../../performance/performance_state.dart';
 import '../../speech/read_aloud.dart';
 import '../../state/app_info.dart';
+import '../../state/appearance_state.dart';
 import '../../state/hive_state.dart' show hiveEnabledProvider;
 import '../../state/attachments.dart';
 import '../../state/locale_state.dart';
+import '../../state/settings_state.dart';
 import '../common/side_insets.dart';
 import '../launch/launch_overlay.dart';
 import '../theme/theme.dart';
@@ -58,6 +61,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
   bool _restoring = true;
   bool _mfa = false;
   bool _recovery = false;
+  int _loginEpoch = 0;
 
   @override
   void initState() {
@@ -102,6 +106,7 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
     _code.clear();
     _password.clear();
     _email.clear();
+    _loginEpoch++;
     setState(() {
       _mfa = _recovery = false;
       _cloud = null;
@@ -185,42 +190,71 @@ class _PengbaoMobileState extends State<PengbaoMobile> with WidgetsBindingObserv
         picker: widget.picker,
         signOut: () => _run(_service.signOut),
         child: ProviderScope(
+          key: ObjectKey(cloud),
           overrides: [
             hiveEnabledProvider.overrideWithValue(false),
             readAloudProvider.overrideWith(() => PengbaoReadAloud(cloud)),
             ...widget.overrides,
           ],
-          child: const PengbaoHome(),
+          child: PengbaoHome(key: ObjectKey(cloud)),
         ),
       );
     }
-    final locale = AppLocale.resolve(
-      AppLanguageController.initial.locale,
-      WidgetsBinding.instance.platformDispatcher.locales,
-    );
-    AppLocale.use(locale);
-    final glyphLocale = AppLocale.glyphLocaleFor(locale);
-    return MaterialApp(
-      title: AppInfo.name,
-      debugShowCheckedModeBanner: false,
-      theme: buildLightTheme(glyphLocale: glyphLocale, locale: locale),
-      darkTheme: buildDarkTheme(glyphLocale: glyphLocale, locale: locale),
-      locale: AppLocale.delegateLocale(locale),
-      supportedLocales: AppLocale.supported,
-      localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
-      initialRoute: '/',
-      builder: (context, child) => Stack(
-        fit: StackFit.expand,
-        children: [
-          LaunchUnder(child: MirroredSideInsets(child: child!)),
-          ValueListenableBuilder(
-            valueListenable: LaunchController.active,
-            builder: (context, launch, _) =>
-                launch == null ? const SizedBox.shrink() : LaunchOverlay(controller: launch),
-          ),
-        ],
+    return ProviderScope(
+      key: ValueKey('pengbao-login-$_loginEpoch'),
+      overrides: [hiveEnabledProvider.overrideWithValue(false), ...widget.overrides],
+      child: Consumer(
+        builder: (context, ref, _) {
+          final locale = AppLocale.resolve(
+            AppLanguageController.initial.locale,
+            WidgetsBinding.instance.platformDispatcher.locales,
+          );
+          AppLocale.use(locale);
+          final glyphLocale = AppLocale.glyphLocaleFor(locale);
+          final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+          final accent = ref.watch(accentProvider);
+          final themePack = ref.watch(activeThemePackProvider);
+          final loadedFonts = themePack == null ? const <String, String>{} : ref.watch(activeThemeFontsProvider);
+          final glassBlur = ref.watch(performanceDefaultsProvider.select((p) => p.blur));
+          return MaterialApp(
+            title: AppInfo.name,
+            debugShowCheckedModeBanner: false,
+            theme: buildLightTheme(
+              accent: accent,
+              glassBlur: glassBlur,
+              glyphLocale: glyphLocale,
+              locale: locale,
+              themePack: themePack,
+              loadedFonts: loadedFonts,
+            ),
+            darkTheme: buildDarkTheme(
+              accent: accent,
+              glassBlur: glassBlur,
+              glyphLocale: glyphLocale,
+              locale: locale,
+              themePack: themePack,
+              loadedFonts: loadedFonts,
+            ),
+            themeMode: themeMode,
+            locale: AppLocale.delegateLocale(locale),
+            supportedLocales: AppLocale.supported,
+            localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
+            initialRoute: '/',
+            builder: (context, child) => Stack(
+              fit: StackFit.expand,
+              children: [
+                LaunchUnder(child: MirroredSideInsets(child: child!)),
+                ValueListenableBuilder(
+                  valueListenable: LaunchController.active,
+                  builder: (context, launch, _) =>
+                      launch == null ? const SizedBox.shrink() : LaunchOverlay(controller: launch),
+                ),
+              ],
+            ),
+            home: _home(),
+          );
+        },
       ),
-      home: _home(),
     );
   }
 

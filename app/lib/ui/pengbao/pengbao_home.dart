@@ -10,11 +10,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../performance/performance_state.dart';
 import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart' show DesktopDevice;
-import '../../pengbao/pengbao_service.dart' show LibraryReference;
+import '../../pengbao/pengbao_service.dart' show LibraryReference, PengbaoCloud;
 import '../../pengbao/pengbao_update.dart';
 import '../../state/app_info.dart';
+import '../../state/appearance_state.dart';
 import '../../state/locale_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_dialog.dart';
@@ -23,6 +25,8 @@ import '../common/side_insets.dart';
 import '../common/sheet_title_bar.dart';
 import '../pengbao/pengbao_session.dart';
 import '../pengbao/pengbao_update_sheet.dart';
+import '../settings/appearance/appearance_page.dart' show CustomAccentPanel, PalettePicker;
+import '../settings/appearance/theme_packs_section.dart' show ThemePacksSection;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_bots_tab.dart';
@@ -38,6 +42,8 @@ class PengbaoHome extends ConsumerStatefulWidget {
 
 class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingObserver {
   int _tab = 1;
+  int _epoch = 0;
+  PengbaoCloud? _cloud;
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _botsKey = GlobalKey<PengbaoBotsTabState>();
   final _sessionKey = GlobalKey<PengbaoSessionTabState>();
@@ -48,9 +54,18 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_computer != null) return;
     final session = PengbaoSession.of(context);
-    if (session != null) _computer = PengbaoComputer(session.cloud);
+    if (session == null) return;
+    if (identical(_cloud, session.cloud) && _computer != null) return;
+    final changed = _cloud != null;
+    _cloud = session.cloud;
+    _computer?.dispose();
+    _computer = PengbaoComputer(session.cloud);
+    _devices.value = const [];
+    if (changed) {
+      _tab = 1;
+      _epoch++;
+    }
   }
 
   @override
@@ -178,6 +193,16 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                 },
               ),
               ListTile(
+                key: const ValueKey('all-features-appearance'),
+                leading: const Icon(AppIcons.theme),
+                title: const Text('外观与主题'),
+                subtitle: const Text('明暗、配色、主题包与玻璃效果'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  unawaited(_showAppearance());
+                },
+              ),
+              ListTile(
                 key: const ValueKey('all-features-update'),
                 leading: const Icon(AppIcons.download),
                 title: const Text('检查更新'),
@@ -217,9 +242,24 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
     );
   }
 
+  Future<void> _showAppearance() async {
+    _closeDrawers();
+    final context = _sheetContext;
+    if (context == null) return;
+    await showAppSheet<void>(
+      context,
+      isScrollControlled: true,
+      builder: (sheet) => const _PengbaoAppearanceSheet(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final accent = ref.watch(accentProvider);
+    final themePack = ref.watch(activeThemePackProvider);
+    final loadedFonts = themePack == null ? const <String, String>{} : ref.watch(activeThemeFontsProvider);
+    final glassBlur = ref.watch(performanceDefaultsProvider.select((p) => p.blur));
     final locale = AppLocale.resolve(
       AppLanguageController.initial.locale,
       WidgetsBinding.instance.platformDispatcher.locales,
@@ -230,8 +270,22 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
       title: AppInfo.name,
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
-      theme: buildLightTheme(glyphLocale: glyphLocale, locale: locale),
-      darkTheme: buildDarkTheme(glyphLocale: glyphLocale, locale: locale),
+      theme: buildLightTheme(
+        accent: accent,
+        glassBlur: glassBlur,
+        glyphLocale: glyphLocale,
+        locale: locale,
+        themePack: themePack,
+        loadedFonts: loadedFonts,
+      ),
+      darkTheme: buildDarkTheme(
+        accent: accent,
+        glassBlur: glassBlur,
+        glyphLocale: glyphLocale,
+        locale: locale,
+        themePack: themePack,
+        loadedFonts: loadedFonts,
+      ),
       themeMode: themeMode,
       locale: AppLocale.delegateLocale(locale),
       supportedLocales: AppLocale.supported,
@@ -256,46 +310,54 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
             body: Column(
               children: [
                 Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Offstage(
-                        offstage: _tab != 0,
-                        child: TickerMode(
-                          enabled: _tab == 0,
-                          child: PengbaoBotsTab(
-                            key: _botsKey,
-                            devices: _devices,
-                            computer: _computer!,
-                            onOpenAllFeatures: _showAllFeatures,
-                            onOpenSettings: _showSettings,
-                            onSwitchToSessions: () => _switchTab(1),
-                            onSwitchToDiscover: () => _switchTab(2),
+                  // The bottom bar owns the device's bottom safe area. Tabs sit
+                  // above it (or above the keyboard), so they must not pad it
+                  // again or the composer drifts far from the bar.
+                  child: _PengbaoRemoveBottomPadding(
+                    child: KeyedSubtree(
+                      key: ValueKey('pengbao-tabs-$_epoch'),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Offstage(
+                            offstage: _tab != 0,
+                            child: TickerMode(
+                              enabled: _tab == 0,
+                              child: PengbaoBotsTab(
+                                key: _botsKey,
+                                devices: _devices,
+                                computer: _computer!,
+                                onOpenAllFeatures: _showAllFeatures,
+                                onOpenSettings: _showSettings,
+                                onSwitchToSessions: () => _switchTab(1),
+                                onSwitchToDiscover: () => _switchTab(2),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      Offstage(
-                        offstage: _tab != 1,
-                        child: TickerMode(
-                          enabled: _tab == 1,
-                          child: PengbaoSessionTab(
-                            key: _sessionKey,
-                            devices: _devices,
-                            computer: _computer!,
-                            onOpenAllFeatures: _showAllFeatures,
-                            onOpenSettings: _showSettings,
-                            onSwitchToBots: () => _switchTab(0),
+                          Offstage(
+                            offstage: _tab != 1,
+                            child: TickerMode(
+                              enabled: _tab == 1,
+                              child: PengbaoSessionTab(
+                                key: _sessionKey,
+                                devices: _devices,
+                                computer: _computer!,
+                                onOpenAllFeatures: _showAllFeatures,
+                                onOpenSettings: _showSettings,
+                                onSwitchToBots: () => _switchTab(0),
+                              ),
+                            ),
                           ),
-                        ),
+                          Offstage(
+                            offstage: _tab != 2,
+                            child: TickerMode(
+                              enabled: _tab == 2,
+                              child: PengbaoDiscoverTab(onUseReference: _useReference),
+                            ),
+                          ),
+                        ],
                       ),
-                      Offstage(
-                        offstage: _tab != 2,
-                        child: TickerMode(
-                          enabled: _tab == 2,
-                          child: PengbaoDiscoverTab(onUseReference: _useReference),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
                 _PengbaoBottomNav(index: _tab, onSelected: _switchTab),
@@ -314,10 +376,7 @@ class _PengbaoSettingsSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = PengbaoSession.of(context)!;
-    final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final mode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final notifier = ref.read(settingsProvider.notifier);
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -328,30 +387,33 @@ class _PengbaoSettingsSheet extends ConsumerWidget {
           children: [
             const SheetTitleBar('账号与设置'),
             ListTile(
+              key: const ValueKey('pengbao-settings-account'),
               leading: const Icon(AppIcons.account),
               title: const Text('账号'),
               subtitle: Text('鹏宝账号 · ${session.cloud.account}'),
             ),
             const Divider(height: 1),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
-              child: Text('主题'),
+            const _PengbaoThemeModeRows(),
+            ListTile(
+              key: const ValueKey('pengbao-appearance'),
+              leading: const Icon(AppIcons.theme),
+              title: const Text('外观与主题'),
+              subtitle: const Text('配色、主题包与玻璃效果'),
+              trailing: const Icon(AppIcons.disclosure, size: 16),
+              onTap: () {
+                Navigator.pop(context);
+                final target = _sheetContextOf(context);
+                if (target != null) {
+                  unawaited(
+                    showAppSheet<void>(
+                      target,
+                      isScrollControlled: true,
+                      builder: (sheet) => const _PengbaoAppearanceSheet(),
+                    ),
+                  );
+                }
+              },
             ),
-            for (final (value, label) in const [
-              (ThemeMode.system, '跟随系统'),
-              (ThemeMode.light, '浅色'),
-              (ThemeMode.dark, '深色'),
-            ])
-              ListTile(
-                key: ValueKey('pengbao-theme-${value.name}'),
-                leading: Icon(themeModeIcon(value)),
-                title: Text(label),
-                trailing: Icon(
-                  mode == value ? AppIcons.radioOn : AppIcons.radioOff,
-                  color: mode == value ? theme.colorScheme.primary : colors.textTertiary,
-                ),
-                onTap: () => unawaited(notifier.setThemeMode(value)),
-              ),
             const Divider(height: 1),
             ListTile(
               key: const ValueKey('pengbao-settings-update'),
@@ -392,51 +454,190 @@ class _PengbaoSettingsSheet extends ConsumerWidget {
     );
   }
 
-  static IconData themeModeIcon(ThemeMode mode) => switch (mode) {
-    ThemeMode.system => AppIcons.configure,
-    ThemeMode.light => AppIcons.showSecret,
-    ThemeMode.dark => AppIcons.previewBackdrop,
-  };
-
   static BuildContext? _sheetContextOf(BuildContext context) {
     final navigator = Navigator.maybeOf(context);
     return navigator?.context;
   }
 }
 
+class _PengbaoAppearanceSheet extends StatelessWidget {
+  const _PengbaoAppearanceSheet();
 
-/// Bottom navigation that hides itself while the keyboard is up. Kept in its
-/// own widget so the keyboard animation never rebuilds the tab subtree.
+  @override
+  Widget build(BuildContext context) => const SafeArea(
+    top: false,
+    child: SingleChildScrollView(
+      padding: EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetTitleBar('外观与主题'),
+          _PengbaoAppearanceSections(),
+        ],
+      ),
+    ),
+  );
+}
+
+class _PengbaoThemeModeRows extends ConsumerWidget {
+  const _PengbaoThemeModeRows();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final mode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final notifier = ref.read(settingsProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Text('主题'),
+        ),
+        for (final (value, label) in const [
+          (ThemeMode.system, '跟随系统'),
+          (ThemeMode.light, '浅色'),
+          (ThemeMode.dark, '深色'),
+        ])
+          ListTile(
+            key: ValueKey('pengbao-theme-${value.name}'),
+            leading: Icon(_themeModeIcon(value)),
+            title: Text(label),
+            trailing: Icon(
+              mode == value ? AppIcons.radioOn : AppIcons.radioOff,
+              color: mode == value ? theme.colorScheme.primary : colors.textTertiary,
+            ),
+            onTap: () => unawaited(notifier.setThemeMode(value)),
+          ),
+      ],
+    );
+  }
+}
+
+/// Lightweight appearance controls sharing the app's existing settings,
+/// appearance and theme-pack providers.
+class _PengbaoAppearanceSections extends ConsumerWidget {
+  const _PengbaoAppearanceSections();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appearance = ref.watch(appearanceProvider);
+    final blur = ref.watch(performanceDefaultsProvider.select((p) => p.blur));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const _PengbaoThemeModeRows(),
+        const Divider(height: 1),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Text('配色'),
+        ),
+        const PalettePicker(),
+        if (appearance.source == AccentSource.custom) const CustomAccentPanel(),
+        const Divider(height: 1),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Text('主题包'),
+        ),
+        const ThemePacksSection(),
+        const Divider(height: 1),
+        SwitchListTile(
+          key: const ValueKey('pengbao-glass-blur'),
+          secondary: const Icon(AppIcons.previewBackdrop),
+          title: const Text('玻璃模糊'),
+          subtitle: const Text('使用半透明毛玻璃效果；关闭后改为近乎不透明的表面'),
+          value: blur,
+          onChanged: (value) => unawaited(ref.read(performancePrefsProvider.notifier).setBlur(value)),
+        ),
+      ],
+    );
+  }
+}
+
+IconData _themeModeIcon(ThemeMode mode) => switch (mode) {
+  ThemeMode.system => AppIcons.configure,
+  ThemeMode.light => AppIcons.showSecret,
+  ThemeMode.dark => AppIcons.previewBackdrop,
+};
+
+
+/// Compact icon-only bottom navigation that hides itself while the keyboard is
+/// up. Kept in its own widget so the keyboard animation never rebuilds the tab
+/// subtree. Labels remain as semantics labels for accessibility.
+/// Removes the outer safe-area bottom padding for the tab subtree without
+/// subscribing the whole shell to keyboard inset changes.
+class _PengbaoRemoveBottomPadding extends StatelessWidget {
+  const _PengbaoRemoveBottomPadding({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      MediaQuery.removePadding(context: context, removeBottom: true, child: child);
+}
+
 class _PengbaoBottomNav extends StatelessWidget {
   const _PengbaoBottomNav({required this.index, required this.onSelected});
 
   final int index;
   final ValueChanged<int> onSelected;
 
+  static const _items = [
+    (key: 'pengbao-nav-bots', icon: AppIcons.bot, label: 'Bots'),
+    (key: 'pengbao-nav-sessions', icon: AppIcons.chat, label: '会话'),
+    (key: 'pengbao-nav-discover', icon: AppIcons.allFeatures, label: '发现'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return const SizedBox.shrink();
-    return NavigationBar(
-      height: 64,
-      selectedIndex: index,
-      onDestinationSelected: onSelected,
-      destinations: const [
-        NavigationDestination(
-          key: ValueKey('pengbao-nav-bots'),
-          icon: Icon(AppIcons.bot, size: 22),
-          label: 'Bots',
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: 52,
+        child: Row(
+          children: [
+            for (var i = 0; i < _items.length; i++)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: i == index,
+                  label: _items[i].label,
+                  child: InkWell(
+                    key: ValueKey(_items[i].key),
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => onSelected(i),
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: AppMotion.of(context, AppMotion.quick),
+                        curve: AppMotion.std,
+                        width: 48,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: i == index
+                              ? theme.colorScheme.primary.withValues(alpha: 0.16)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Icon(
+                          _items[i].icon,
+                          size: i == index ? 23 : 22,
+                          color: i == index ? theme.colorScheme.primary : colors.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
-        NavigationDestination(
-          key: ValueKey('pengbao-nav-sessions'),
-          icon: Icon(AppIcons.chat, size: 22),
-          label: '会话',
-        ),
-        NavigationDestination(
-          key: ValueKey('pengbao-nav-discover'),
-          icon: Icon(AppIcons.allFeatures, size: 22),
-          label: '发现',
-        ),
-      ],
+      ),
     );
   }
 }

@@ -338,14 +338,73 @@ class PengbaoBotHost extends ChangeNotifier {
   void _onComputer() {
     if (_disposed) return;
     final client = computer.client;
+    final device = computer.device;
+    if (device == null) {
+      if (computer.local && (_deviceId != null || _team != null || _items.isNotEmpty)) {
+        _switchDevice(null);
+      }
+    } else if (device.id != _deviceId) {
+      _switchDevice(device);
+    }
     if (computer.ready && client != null) {
       if (identical(client, _client)) return;
-      unawaited(_attach(client, computer.device));
+      unawaited(_attach(client, device));
       return;
     }
     if (_client != null || _api != null || _phase != PengbaoBotHostPhase.idle) {
       _detach();
     }
+  }
+
+  /// Switching to another computer (or back to this phone) drops the previous
+  /// device's Bots, chats, tasks and stream state and restores the target
+  /// device's cache read-only until it connects.
+  void _switchDevice(DesktopDevice? device) {
+    _gen++;
+    _stateDebounce?.cancel();
+    unawaited(_closeFeed());
+    _api = null;
+    _client = null;
+    _hello = null;
+    _phase = PengbaoBotHostPhase.idle;
+    _problem = null;
+    _actionError = null;
+    _feedConnected = false;
+    _sending = false;
+    _loadingChat = false;
+    _loadingOlder = false;
+    _streamAttempts.clear();
+    _syncStreamingText();
+    _team = null;
+    _live = const DsBotLive();
+    _stateRaw = null;
+    _tasks = const [];
+    _avatars.clear();
+    _avatarRefs.clear();
+    _items = const [];
+    _cursor = null;
+    _activeBotId = null;
+    _activeRoomId = null;
+    _activeSessionId = null;
+    _deviceId = device?.id;
+    _deviceName = device?.name;
+    if (device != null) {
+      final cache = _cache;
+      final state = cache?.desktopBot(_acct, 'state:${device.id}');
+      if (state != null) {
+        _applyState(state);
+        final tasks = cache?.desktopBot(_acct, 'tasks:${device.id}');
+        final rows = tasks?['items'];
+        if (rows is List) {
+          _tasks = [
+            for (final row in rows)
+              if (row is Map) PengbaoBotTask.fromJson(Map<String, dynamic>.from(row)),
+          ];
+        }
+        _ensureSelection();
+      }
+    }
+    if (_alive) notifyListeners();
   }
 
   Future<void> _attach(DshClient client, DesktopDevice? device) async {

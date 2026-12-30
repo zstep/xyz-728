@@ -77,8 +77,8 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   String? _error;
   bool _ready = false;
   bool _busy = false;
-  bool _drawerOpen = false;
-  bool _tasksOpen = false;
+  final _drawer = PengbaoDrawerController();
+  final _tasks = PengbaoDrawerController(right: true);
   bool _showPhone = false;
   String? _cachedView;
   bool _wasHostReady = false;
@@ -175,6 +175,8 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     _scroll.dispose();
     _edges.dispose();
     _streamTick.dispose();
+    _drawer.dispose();
+    _tasks.dispose();
     widget.devices.removeListener(_devicesChanged);
     _host.removeListener(_hostChanged);
     _host.streamingTextListenable.removeListener(_streamChanged);
@@ -218,6 +220,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
 
   void _draftChanged() {
     if (_restoringDraft) return;
+    if (_cancel != null || _desktopGenerating) _rebuild();
     _draftTimer?.cancel();
     _draftTimer = Timer(const Duration(milliseconds: 300), _saveDraftNow);
   }
@@ -322,7 +325,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
 
   Future<void> _sendBot() => _run(() async {
     final ws = _workspace;
-    if (ws == null || _model == null) return;
+    if (ws == null || _model == null || _cancel != null) return;
     final prompt = _prompt.text.trim();
     if (prompt.isEmpty) return;
     final cancel = Completer<void>();
@@ -366,7 +369,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   });
 
   Future<void> _sendDesktop() async {
-    if (_busy || _host.sending) return;
+    if (_busy || _host.sending || _desktopGenerating) return;
     final prompt = _prompt.text.trim();
     if (prompt.isEmpty || !_host.ready || _host.readOnly) return;
     setState(() => _error = null);
@@ -1036,29 +1039,25 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
 
   void _openDrawer() {
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _drawerOpen = true);
+    _drawer.open();
   }
 
-  void _closeDrawer() {
-    if (_drawerOpen) setState(() => _drawerOpen = false);
-  }
+  void _closeDrawer() => _drawer.close();
 
   void _openTasks() {
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _tasksOpen = true);
+    _tasks.open();
   }
 
-  void _closeTasks() {
-    if (_tasksOpen) setState(() => _tasksOpen = false);
-  }
+  void _closeTasks() => _tasks.close();
 
   bool closeOverlays() {
-    if (_tasksOpen) {
-      _closeTasks();
+    if (_tasks.isOpen || _tasks.dragging) {
+      _tasks.close();
       return true;
     }
-    if (_drawerOpen) {
-      _closeDrawer();
+    if (_drawer.isOpen || _drawer.dragging) {
+      _drawer.close();
       return true;
     }
     return false;
@@ -1727,6 +1726,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     final question = _desktop ? _host.activeQuestion : null;
     final l10nContext = context;
     final errorText = _desktopSurface ? (_host.actionError ?? _error) : _error;
+    final swipe = pengbaoContentSwipeEnabled(context);
 
     return Stack(
       fit: StackFit.expand,
@@ -1739,50 +1739,70 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
               children: [
                 _header(context),
                 Expanded(
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: _streamTick,
-                    builder: (context, _, _) {
-                      if (_desktopSurface) {
-                        final empty = _host.items.isEmpty && !_host.streaming;
-                        if (empty) {
-                          if (_desktop && _host.loadingChat) return const Center(child: CircularProgressIndicator());
-                          return _emptyState(context, settings.$1);
-                        }
-                        return NotificationListener<ScrollNotification>(
-                          onNotification: (event) {
-                            _edges.reportTop(event.metrics);
-                            _edges.reportBottom(event.metrics);
-                            if (event.metrics.pixels <= event.metrics.minScrollExtent + 80) {
-                              if (_desktop && _host.hasOlder && !_host.loadingOlder && !_host.loadingChat) {
-                                unawaited(_host.loadOlder());
+                  child: Builder(
+                    builder: (context) {
+                      final content = ValueListenableBuilder<int>(
+                        valueListenable: _streamTick,
+                        builder: (context, _, _) {
+                          if (_desktopSurface) {
+                            final empty = _host.items.isEmpty && !_host.streaming;
+                            if (empty) {
+                              if (_desktop && _host.loadingChat) {
+                                return Center(
+                                  child: Text(
+                                    '正在加载会话…',
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                      color: DshColors.of(context).textTertiary,
+                                    ),
+                                  ),
+                                );
                               }
+                              return _emptyState(context, settings.$1);
                             }
-                            return false;
-                          },
-                          child: KeyboardBottomFollower(controller: _scroll, child: _desktopItems(context)),
-                        );
-                      }
-                      final messages = _messages();
-                      if (messages.isEmpty) return _emptyState(context, settings.$1);
-                      return NotificationListener<ScrollNotification>(
-                        onNotification: (event) {
-                          _edges.reportTop(event.metrics);
-                          _edges.reportBottom(event.metrics);
-                          return false;
-                        },
-                        child: KeyboardBottomFollower(
-                          controller: _scroll,
-                          child: ListView.builder(
-                            controller: _scroll,
-                            padding: const EdgeInsets.all(16),
-                            itemCount: messages.length,
-                            itemBuilder: (context, index) {
-                              final message = messages[index];
-                              final streaming = generating && index == messages.length - 1 && message['role'] != 'user';
-                              return pengbaoMessageBubble(context, message, streaming: streaming);
+                            return NotificationListener<ScrollNotification>(
+                              onNotification: (event) {
+                                _edges.reportTop(event.metrics);
+                                _edges.reportBottom(event.metrics);
+                                if (event.metrics.pixels <= event.metrics.minScrollExtent + 80) {
+                                  if (_desktop && _host.hasOlder && !_host.loadingOlder && !_host.loadingChat) {
+                                    unawaited(_host.loadOlder());
+                                  }
+                                }
+                                return false;
+                              },
+                              child: KeyboardBottomFollower(controller: _scroll, child: _desktopItems(context)),
+                            );
+                          }
+                          final messages = _messages();
+                          if (messages.isEmpty) return _emptyState(context, settings.$1);
+                          return NotificationListener<ScrollNotification>(
+                            onNotification: (event) {
+                              _edges.reportTop(event.metrics);
+                              _edges.reportBottom(event.metrics);
+                              return false;
                             },
-                          ),
-                        ),
+                            child: KeyboardBottomFollower(
+                              controller: _scroll,
+                              child: ListView.builder(
+                                controller: _scroll,
+                                padding: const EdgeInsets.all(16),
+                                itemCount: messages.length,
+                                itemBuilder: (context, index) {
+                                  final message = messages[index];
+                                  final streaming = generating && index == messages.length - 1 && message['role'] != 'user';
+                                  return pengbaoMessageBubble(context, message, streaming: streaming);
+                                },
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                      if (!swipe) return content;
+                      return PengbaoContentSwipe(
+                        left: _drawer,
+                        right: _tasks,
+                        enabled: !_drawer.isOpen && !_tasks.isOpen,
+                        child: content,
                       );
                     },
                   ),
@@ -1796,7 +1816,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (_ready) PengbaoUpdateBanner(updater: _session.updater),
-                        if (_busy && !generating) const LinearProgressIndicator(),
+                        if (generating) PengbaoGeneratingHint(remote: _desktop),
                         if (_cachedDesktop) ...[
                           ReadOnlyBar(
                             text: _host.activeRoomId != null
@@ -1819,7 +1839,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                               builder: (context, keyboardInset, maxLines) => Composer(
                                 key: ObjectKey(_prompt),
                                 controller: _prompt,
-                                connected: canSendDesktop,
+                                connected: canSendDesktop || generating,
                                 running: generating,
                                 busy: _host.sending && !generating,
                                 sessionReady: true,
@@ -1827,6 +1847,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                                 keyboardInset: keyboardInset,
                                 maxLines: maxLines,
                                 placeholder: placeholder,
+                                runningHint: generating ? '电脑正在生成…' : null,
                                 onSend: _sendDesktop,
                                 onStop: _stop,
                                 leading: IconButton(
@@ -1844,6 +1865,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                                     : null,
                                 accessory: generating && _prompt.text.isNotEmpty
                                     ? IconButton(
+                                        key: const ValueKey('bots-stop'),
                                         onPressed: _stop,
                                         tooltip: '停止生成',
                                         icon: const Icon(AppIcons.stop),
@@ -1883,7 +1905,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                             builder: (context, keyboardInset, maxLines) => Composer(
                               key: ObjectKey(_prompt),
                               controller: _prompt,
-                              connected: canSendPhone,
+                              connected: canSendPhone || generating,
                               running: generating,
                               busy: _busy && !generating,
                               sessionReady: true,
@@ -1891,6 +1913,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                               keyboardInset: keyboardInset,
                               maxLines: maxLines,
                               placeholder: placeholder,
+                              runningHint: generating ? '正在生成…' : null,
                               onSend: _sendBot,
                               onStop: _stop,
                               leading: IconButton(
@@ -1908,6 +1931,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                                   : null,
                               accessory: generating && _prompt.text.isNotEmpty
                                   ? IconButton(
+                                      key: const ValueKey('bots-stop'),
                                       onPressed: _stop,
                                       tooltip: '停止生成',
                                       icon: const Icon(AppIcons.stop),
@@ -1924,20 +1948,19 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
             ),
           ),
         ),
-        if (!_drawerOpen && !_tasksOpen) ...[
+        if (!_drawer.visible && !_tasks.visible) ...[
           PengbaoEdgeSwipe(onOpen: _openDrawer),
           PengbaoEdgeSwipe(right: true, onOpen: _openTasks),
         ],
         PengbaoDrawer(
-          open: _drawerOpen,
+          controller: _drawer,
           onClose: _closeDrawer,
           drawerKey: const ValueKey('bots-drawer'),
           child: _drawerContent(),
         ),
         PengbaoDrawer(
-          open: _tasksOpen,
+          controller: _tasks,
           onClose: _closeTasks,
-          right: true,
           width: 320,
           drawerKey: const ValueKey('bots-tasks-panel'),
           child: _tasksPanel(),

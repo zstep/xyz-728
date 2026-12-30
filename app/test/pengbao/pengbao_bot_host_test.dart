@@ -868,6 +868,11 @@ void main() {
     desk.emitFeed('stream', {'botId': 'm1', 'sessionId': 'm1c', 'attemptId': 's1', 'text': '流式'});
     desk.emitFeed('stream', {'botId': 'm1', 'sessionId': 'm1c', 'attemptId': 's1', 'text': '回复'});
     await pumpUntil(tester, () => find.textContaining('流式回复', findRichText: true).evaluate().isNotEmpty);
+    // Desktop generation keeps the composer visible with a stop key and no
+    // spinning progress bar.
+    expect(find.byType(Composer), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byKey(const ValueKey('pengbao-generating-hint')), findsOneWidget);
     await tapMobile(tester, find.byIcon(AppIcons.stopGenerating));
     await pumpUntil(tester, () => desk.dsBotCalls.any((call) => call.endpoint == 'stop-chat'));
     expect(desk.dsBotCalls.lastWhere((call) => call.endpoint == 'stop-chat').payload, {'botId': 'm1'});

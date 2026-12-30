@@ -360,8 +360,9 @@ void main() {
     expect(find.text('选用并对话'), findsOneWidget);
     await tester.tap(find.text('选用并对话'));
     await tester.pump();
+    await settle(tester);
     // The package decoder runs in a real isolate, outside the widget clock.
-    for (var i = 0; i < 100 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty; i++) {
+    for (var i = 0; i < 100 && find.text('Editor').evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
     }

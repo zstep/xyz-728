@@ -87,9 +87,12 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   bool _loading = false;
   bool _loadingChat = false;
   bool _conflict = false;
-  bool _drawerOpen = false;
+  final _drawer = PengbaoDrawerController();
+  final _right = PengbaoDrawerController(right: true);
   bool _stayLocal = false;
   bool _autoConnecting = false;
+  String _seenConversation = '';
+  bool _seenRemote = false;
   Completer<void>? _cancel;
   int _openSeq = 0;
   int _scrollSeq = 0;
@@ -102,7 +105,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   PengbaoCloud get _cloud => _session.cloud;
   PengbaoChatCache? get _cache => PengbaoChatCache.instance;
   String get _account => _cloud.account;
-  bool get _remote => !_stayLocal && (_computer.ready || _computer.offline);
+  bool get _remote => !_stayLocal && (_computer.ready || _computer.offline || _computer.pending);
   bool get _draft => _prompt.text.isNotEmpty || _uploads.isNotEmpty || _reference != null;
   bool get _editable => !_busy && (_remote || _turn == null);
   String get _conversationKey {
@@ -147,6 +150,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       }
     }
     _localChats = _cloud.cachedChats();
+    _seenConversation = _conversationKey;
+    _seenRemote = _remote;
     unawaited(_connect());
   }
 
@@ -166,6 +171,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _scroll.dispose();
     _edges.dispose();
     _streamTick.dispose();
+    _drawer.dispose();
+    _right.dispose();
     _stop();
     super.dispose();
   }
@@ -190,13 +197,25 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   void _onDevice() {
     if (!mounted) return;
     widget.devices.value = List<DesktopDevice>.of(_computer.devices);
-    if (_autoConnecting && _computer.ready) {
-      _autoConnecting = false;
+    if (_autoConnecting && (_computer.pending || _computer.ready || _computer.offline)) {
       _stayLocal = _draft || _turn != null || _busy;
+      if (!_computer.pending) _autoConnecting = false;
     }
     if (!_computer.ready) _remotePrompt.clear();
+    final remote = _remote;
+    final key = _conversationKey;
+    final changed = remote != _seenRemote || key != _seenConversation;
+    _seenRemote = remote;
+    _seenConversation = key;
+    if (changed) {
+      // A different device/conversation must not inherit the previous one's
+      // notices or failure state.
+      _error = null;
+      _loadError = null;
+      _conflict = false;
+    }
     _rebuild();
-    if (_remote) {
+    if (changed) {
       _restoreDraftForCurrent();
       _restoreScrollForCurrent();
     }
@@ -206,6 +225,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
 
   void _draftChanged() {
     if (_restoringDraft) return;
+    if (_cancel != null || (_remote && _computer.running)) _rebuild();
     _draftTimer?.cancel();
     _draftTimer = Timer(const Duration(milliseconds: 300), _saveDraftNow);
   }
@@ -513,6 +533,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
 
   Future<void> _send() => _run(() async {
     final cloud = _cloud;
+    if (_cancel != null) return;
     if (_turn == null) {
       final prompt = _prompt.text.trim();
       if (prompt.isEmpty && _uploads.isEmpty && _reference == null) return;
@@ -530,10 +551,10 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _rebuild();
     }
     final turn = _turn!;
+    final cancel = _cancel = Completer<void>();
+    if (mounted) setState(() {});
     await cloud.remember(turn);
     if (!mounted) return;
-    final cancel = Completer<void>();
-    setState(() => _cancel = cancel);
     final answer = StringBuffer();
     try {
       await for (final part in cloud.generate(turn, cancel.future)) {
@@ -665,17 +686,39 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       ),
     );
     if (!mounted || target == null || _computer != desk) return;
-    if (_remotePrompt.text.isNotEmpty && !await confirmPengbao(context, '切换设备并舍弃电脑会话的草稿？')) return;
+    if (_remotePrompt.text.isNotEmpty && target.id.isNotEmpty && !await confirmPengbao(context, '切换设备并舍弃电脑会话的草稿？')) return;
     if (!mounted || _computer != desk) return;
+    _saveDraftNow();
+    _saveScrollNow();
     _remotePrompt.clear();
     _autoConnecting = false;
-    _stayLocal = target.id.isEmpty;
+    _error = null;
+    _loadError = null;
     if (target.id.isEmpty) {
+      _stayLocal = true;
       unawaited(_local());
     } else {
+      _stayLocal = false;
       final current = desk.devices.where((device) => device.id == target.id).firstOrNull ?? target;
+      _rebuild();
       unawaited(desk.select(current));
     }
+  }
+
+  /// Switches to a same-account computer from the drawer rows without leaving
+  /// the previous device's conversation on screen.
+  Future<void> _selectDesktop(DesktopDevice device) async {
+    if (!mounted || !_inited) return;
+    final desk = _computer;
+    _saveDraftNow();
+    _saveScrollNow();
+    _remotePrompt.clear();
+    _autoConnecting = false;
+    _stayLocal = false;
+    _error = null;
+    _loadError = null;
+    _rebuild();
+    await desk.select(device);
   }
 
   /// Opens the device picker from outside (全部功能).
@@ -703,7 +746,43 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   Future<void> _local() => _run(() async {
     _remotePrompt.clear();
     await _computer.switchToLocal();
+    if (!mounted) return;
+    _stayLocal = true;
+    _error = null;
+    _loadError = null;
+    _restoreDraftForCurrent();
+    _rebuild();
+    _restoreScrollForCurrent();
+    unawaited(_reloadHistory());
+    if (_chat != null) {
+      await _refreshChat(_chat!.id, ++_openSeq);
+    } else if (_lastChatId != null) {
+      unawaited(_open(_lastChatId, refresh: true));
+    }
   });
+
+  /// Opens a cloud/local conversation, switching back to this phone first when
+  /// a desktop is connected. Cloud chat ids must never reach the desktop relay.
+  Future<void> _openLocal(String? id) async {
+    if (!_ready || !_editable) return;
+    if (!_stayLocal || _remote) {
+      if (_remotePrompt.text.isNotEmpty && !await confirmPengbao(context, '切换回本机并舍弃电脑会话的草稿？')) return;
+      if (!mounted) return;
+      _saveDraftNow();
+      _saveScrollNow();
+      _remotePrompt.clear();
+      _autoConnecting = false;
+      _stayLocal = true;
+      _error = null;
+      _loadError = null;
+      await _computer.switchToLocal();
+      if (!mounted) return;
+      _restoreDraftForCurrent();
+      _rebuild();
+      unawaited(_reloadHistory());
+    }
+    await _open(id);
+  }
 
   Future<void> _openRemote(String? id) async {
     if (id == null && _computer.offline) return;
@@ -712,6 +791,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _saveDraftNow();
     _saveScrollNow();
     _remotePrompt.clear();
+    _error = null;
+    _loadError = null;
     _computer.open(id);
     _restoreDraftForCurrent();
     _rebuild();
@@ -720,18 +801,29 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
 
   void _openDrawer() {
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _drawerOpen = true);
+    _drawer.open();
   }
 
-  void _closeDrawer() {
-    if (_drawerOpen) setState(() => _drawerOpen = false);
+  void _closeDrawer() => _drawer.close();
+
+  void _openRight() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _right.open();
   }
 
-  /// Android back closes the drawer first.
+  void _closeRight() => _right.close();
+
+  /// Android back closes an open panel first.
   bool closeOverlays() {
-    if (!_drawerOpen) return false;
-    _closeDrawer();
-    return true;
+    if (_right.isOpen || _right.dragging) {
+      _right.close();
+      return true;
+    }
+    if (_drawer.isOpen || _drawer.dragging) {
+      _drawer.close();
+      return true;
+    }
+    return false;
   }
 
   void _bottom() {
@@ -817,40 +909,42 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
           child: ListView(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
             children: [
-              _eyebrow(context, '云端会话'),
-              if (cloudRows.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                  child: Text('暂无会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
-                ),
-              for (final row in cloudRows)
-                PengbaoSideRow(
-                  key: ValueKey('cloud-session-${row.id}'),
-                  icon: AppIcons.cloud,
-                  title: row.title,
-                  selected: _chat?.id == row.id,
-                  onTap: () {
-                    _closeDrawer();
-                    unawaited(_open(row.id));
-                  },
-                ),
-              _eyebrow(context, '本地会话'),
-              if (localRows.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                  child: Text('暂无本地会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
-                ),
-              for (final chat in localRows)
-                PengbaoSideRow(
-                  key: ValueKey('local-session-${chat.id}'),
-                  icon: AppIcons.thisPhone,
-                  title: chat.title,
-                  selected: _chat?.id == chat.id,
-                  onTap: () {
-                    _closeDrawer();
-                    unawaited(_open(chat.id));
-                  },
-                ),
+              if (!remote) ...[
+                _eyebrow(context, '云端会话'),
+                if (cloudRows.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    child: Text('暂无会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
+                  ),
+                for (final row in cloudRows)
+                  PengbaoSideRow(
+                    key: ValueKey('cloud-session-${row.id}'),
+                    icon: AppIcons.cloud,
+                    title: row.title,
+                    selected: _chat?.id == row.id,
+                    onTap: () {
+                      _closeDrawer();
+                      unawaited(_openLocal(row.id));
+                    },
+                  ),
+                _eyebrow(context, '本地会话'),
+                if (localRows.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    child: Text('暂无本地会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
+                  ),
+                for (final chat in localRows)
+                  PengbaoSideRow(
+                    key: ValueKey('local-session-${chat.id}'),
+                    icon: AppIcons.thisPhone,
+                    title: chat.title,
+                    selected: _chat?.id == chat.id,
+                    onTap: () {
+                      _closeDrawer();
+                      unawaited(_openLocal(chat.id));
+                    },
+                  ),
+              ],
               _eyebrow(context, '同账号电脑'),
               if (desk.devices.isEmpty)
                 Padding(
@@ -866,11 +960,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                   muted: !device.online,
                   selected: remote && desk.device?.id == device.id,
                   onTap: () {
-                    if (device.online) {
-                      unawaited(desk.select(device));
-                    } else {
-                      unawaited(desk.openOffline(device));
-                    }
+                    _closeDrawer();
+                    unawaited(_selectDesktop(device));
                   },
                 ),
               if (remote) ...[
@@ -911,6 +1002,60 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
           online: remote ? desk.ready : _ready,
           onAllFeatures: widget.onOpenAllFeatures,
           onSettings: widget.onOpenSettings,
+        ),
+      ],
+    );
+  }
+
+  Widget _rightPanel() {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final desk = _computer;
+    final remote = _remote;
+    final name = remote ? (desk.device?.name ?? '电脑') : '本机';
+    final status = remote
+        ? (desk.offline ? '离线 · 只读' : desk.ready ? '在线 · 同账号电脑' : '连接中…')
+        : (_ready ? '直连鹏宝' : '连接中');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
+          child: Row(
+            children: [
+              Text('任务', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              const Spacer(),
+              TextButton(onPressed: _closeRight, child: const Text('关闭')),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Text(
+            '$name · $status',
+            style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(AppIcons.todo, size: 38, color: colors.textTertiary),
+                  const SizedBox(height: 12),
+                  Text('暂无任务', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  Text(
+                    remote ? '电脑会话的任务由电脑端管理；连接电脑后可在此查看。' : '本机云端会话暂无任务。',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary, height: 1.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ],
     );
@@ -1014,20 +1159,31 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
         : shortModelName(selectedModel.name.isEmpty ? selectedModel.id : selectedModel.name);
     final deviceName = desk.device?.name ?? l10n.commonRemoteHost;
     final statusLabel = remote
-        ? (offline ? '$deviceName · 离线' : desk.ready ? '$deviceName · 在线' : '$deviceName · 连接中')
+        ? (offline
+              ? '$deviceName · 离线'
+              : desk.ready
+              ? (desk.loading ? '$deviceName · 同步中' : '$deviceName · 在线')
+              : '$deviceName · 连接中')
         : (_ready ? '本机 · 直连鹏宝' : '连接中');
     final title = remote
         ? desk.sessions.where((s) => s.sessionId == desk.active).firstOrNull?.title ?? '电脑会话'
         : _chat?.title ?? l10n.commonNewChat;
     final viewport = ChatViewport.of(context);
     final header = ChatChrome.headerHeightOf(context, typing: false);
-    final generating = !remote && _cancel != null;
-    final canStop = remote ? (desk.ready && desk.running) : generating;
+    final generating = !remote && _turn != null && _cancel != null;
+    final canStop = remote ? (desk.ready && desk.running) : (_cancel != null);
+    final remoteRunning = remote && canStop;
+    final pendingTurn = !remote && !offline && _turn != null && _cancel == null ? _turn : null;
     final prompt = remote ? _remotePrompt : _prompt;
     final canSend =
         canStop ||
-        (_ready && _editable && !offline && (remote || _model != null) && (remote || _uploads.every((item) => item.file != null)));
+        (_ready &&
+            _editable &&
+            !offline &&
+            (remote ? desk.ready : (_model != null && _uploads.every((item) => item.file != null))));
     final hasAttachments = !remote && _uploads.isNotEmpty;
+    final swipe = pengbaoContentSwipeEnabled(context);
+    final errorText = remote ? desk.problem ?? _error : _error;
 
     Widget body = _SessionConversationBody(
       state: this,
@@ -1041,6 +1197,9 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       chatSuggestions: settings.$1,
       onBottom: _bottom,
     );
+    if (swipe) {
+      body = PengbaoContentSwipe(left: _drawer, right: _right, enabled: !_drawer.isOpen && !_right.isOpen, child: body);
+    }
 
     return Stack(
       fit: StackFit.expand,
@@ -1073,13 +1232,12 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
               ),
               composer: [
                 if (_ready) PengbaoUpdateBanner(updater: _session.updater),
-                if (_busy || desk.loading) const LinearProgressIndicator(),
                 if (_loadError case final notice?)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                     child: Text(notice, style: TextStyle(color: DshColors.of(context).warning)),
                   ),
-                if ((remote ? desk.problem ?? _error : _error) case final error?)
+                if (errorText case final error?)
                   Text(
                     error,
                     maxLines: 3,
@@ -1088,7 +1246,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                   ),
                 if (!_ready && !_busy && _error != null)
                   TextButton(onPressed: () => _run(_connect), child: const Text('重试连接')),
-                if (!remote && desk.pending)
+                if (desk.pending && !_stayLocal)
                   TextButton(onPressed: _busy ? null : _local, child: Text('正在连接 $deviceName · 保持本机')),
                 if (!remote && !desk.pending && desk.notice != null && !desk.local && !_stayLocal)
                   TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
@@ -1113,21 +1271,22 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 if (hasAttachments) _tray(),
                 if (offline)
                   ReadOnlyBar(text: '$deviceName 已离线，仅可查看已缓存的历史会话')
-                else if (!remote && _turn != null)
-                  _pending(_turn!)
-                else
+                else ...[
+                  if (generating || remoteRunning) PengbaoGeneratingHint(remote: remote),
+                  if (pendingTurn != null) _pending(pendingTurn),
                   ComposerSlot(
                     builder: (context, keyboardInset, maxLines) => Composer(
                       key: ObjectKey(prompt),
                       controller: prompt,
                       connected: canSend,
                       running: canStop,
-                      busy: !remote && _busy && !generating,
+                      busy: !remote && _busy && !canStop,
                       sessionReady: true,
                       hardwareEnterSends: settings.$2,
                       keyboardInset: keyboardInset,
                       maxLines: maxLines,
                       placeholder: remote ? '发给 $deviceName' : '给鹏宝发消息',
+                      runningHint: generating || remoteRunning ? (remote ? '电脑正在生成…' : '正在生成…') : null,
                       onSend: remote
                           ? () {
                               if (!canSend) return;
@@ -1152,7 +1311,14 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                               onTap: _modelsSheet,
                             )
                           : null,
-                      accessory: !remote && _cancel != null && (prompt.text.isNotEmpty || hasAttachments)
+                      accessory: (generating || remoteRunning) && (prompt.text.isNotEmpty || hasAttachments)
+                          ? IconButton(
+                              key: const ValueKey('session-stop'),
+                              onPressed: remote ? desk.cancel : _stop,
+                              tooltip: '停止生成',
+                              icon: const Icon(AppIcons.stop),
+                            )
+                          : (!remote && _cancel != null && hasAttachments && _turn == null)
                           ? IconButton(
                               onPressed: _stop,
                               tooltip: '停止上传',
@@ -1161,16 +1327,27 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                           : null,
                     ),
                   ),
+                ],
               ],
             ),
           ),
         ),
-        if (!_drawerOpen) PengbaoEdgeSwipe(onOpen: _openDrawer),
+        if (!_drawer.visible && !_right.visible) ...[
+          PengbaoEdgeSwipe(onOpen: _openDrawer),
+          PengbaoEdgeSwipe(right: true, onOpen: _openRight),
+        ],
         PengbaoDrawer(
-          open: _drawerOpen,
+          controller: _drawer,
           onClose: _closeDrawer,
           drawerKey: const ValueKey('session-drawer'),
           child: _drawerContent(),
+        ),
+        PengbaoDrawer(
+          controller: _right,
+          onClose: _closeRight,
+          width: 320,
+          drawerKey: const ValueKey('session-tasks-panel'),
+          child: _rightPanel(),
         ),
       ],
     );

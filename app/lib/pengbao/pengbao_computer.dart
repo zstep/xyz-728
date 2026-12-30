@@ -16,6 +16,8 @@ class PengbaoComputer extends ChangeNotifier {
   /// The live DSH client of the connected desktop, shared with the Bots tab.
   DshClient? get client => _client;
   StreamSubscription<DshEvent>? _events;
+  StreamSubscription<HostEvent>? _hostEvents;
+  Timer? _refreshDebounce;
   DesktopDevice? _viewing;
   List<SessionSummary> sessions = [];
   String? active;
@@ -125,10 +127,14 @@ class PengbaoComputer extends ChangeNotifier {
   void _detach({required bool clearView}) {
     final keepCache = ready || offline;
     _selection++;
+    _refreshDebounce?.cancel();
+    _refreshDebounce = null;
     final relay = _relay;
     _relay = null;
     unawaited(_events?.cancel());
     _events = null;
+    unawaited(_hostEvents?.cancel());
+    _hostEvents = null;
     unawaited(_client?.close());
     _client = null;
     unawaited(relay?.close());
@@ -230,12 +236,32 @@ class PengbaoComputer extends ChangeNotifier {
       }
       _client = client;
       _connecting = false;
+      _hostEvents?.cancel();
+      _hostEvents = client.hostEvents.listen(_onHostEvent);
       await refresh();
       if (resume != null && ready && sessions.any((s) => s.sessionId == resume)) open(resume);
     } catch (_) {
       if (_relay != relay) return;
       await _markOffline(relay, '连接失败，请检查电脑是否在线后重试', wasReady: false);
     }
+  }
+
+  void _onHostEvent(HostEvent event) {
+    if (_disposed) return;
+    if (event is! HostReadyEvent &&
+        event is! SessionAddedEvent &&
+        event is! SessionRemovedEvent &&
+        event is! SessionStatusEvent) {
+      return;
+    }
+    _scheduleRefresh();
+  }
+
+  void _scheduleRefresh() {
+    _refreshDebounce?.cancel();
+    _refreshDebounce = Timer(const Duration(milliseconds: 200), () {
+      if (!_disposed && ready && !loading) unawaited(refresh());
+    });
   }
 
   Future<void> _markOffline(PengbaoRelay relay, String reason, {required bool wasReady}) async {
@@ -246,6 +272,9 @@ class PengbaoComputer extends ChangeNotifier {
       partial = '';
     }
     running = false;
+    final keptSessions = List<SessionSummary>.of(sessions);
+    final keptMessages = List<CloudJson>.of(messages);
+    final keptActive = active;
     _detach(clearView: false);
     _viewing = target;
     _offline = true;
@@ -258,6 +287,9 @@ class PengbaoComputer extends ChangeNotifier {
         if (device.id == relay.device.id && device.online) device.copyWith(online: false) else device,
     ];
     await _cacheActive();
+    if (_disposed) return;
+    if (keptSessions.isEmpty) await _loadCachedSessions(target.id);
+    if (keptActive != null && keptMessages.isEmpty) await _loadCachedMessages(target.id, keptActive);
     if (_disposed) return;
     notifyListeners();
   }
@@ -272,7 +304,7 @@ class PengbaoComputer extends ChangeNotifier {
       await action(client);
     } catch (error) {
       if (_client != client) return;
-      problem = error is DshRemoteException && error.code == 'METHOD_NOT_ALLOWED' ? '电脑未授权此操作' : '未确认电脑端结果，请刷新会话后再试';
+      problem = _describe(error);
     } finally {
       if (_client == client) {
         loading = false;
@@ -281,10 +313,30 @@ class PengbaoComputer extends ChangeNotifier {
     }
   }
 
+  String _describe(Object error) {
+    if (error is DshRemoteException) {
+      switch (error.code) {
+        case 'METHOD_NOT_ALLOWED':
+          return '电脑未授权此操作';
+        case 'session/not-found':
+        case 'session/removed':
+          return '会话已不可用，请刷新';
+        default:
+          return error.message.trim().isNotEmpty ? error.message : '电脑端操作失败，请重试';
+      }
+    }
+    if (error is DshCarrierLostException) return '电脑连接已断开，请重新连接';
+    if (error is DshTransportException) return '电脑连接中断，请稍后重试';
+    return '未确认电脑端结果，请刷新会话后再试';
+  }
+
   Future<void> refresh() async {
     if (!ready) {
       final target = _viewing;
-      if (offline && target != null) await _loadCachedSessions(target.id);
+      if (offline && target != null) {
+        await _loadCachedSessions(target.id);
+        if (active != null) await _loadCachedMessages(target.id, active!);
+      }
       return;
     }
     await _request((client) async {
@@ -300,7 +352,21 @@ class PengbaoComputer extends ChangeNotifier {
         }
         if (_client != client) return;
       }
-      if (active != null) open(active);
+      if (active != null) {
+        if (rows.any((row) => row.sessionId == active)) {
+          open(active);
+        } else {
+          // The desktop no longer lists this session: never keep watching a
+          // stale id or feeding it to a follow request.
+          unawaited(_events?.cancel());
+          _events = null;
+          active = null;
+          messages.clear();
+          partial = '';
+          running = false;
+          notifyListeners();
+        }
+      }
     });
   }
 
@@ -314,14 +380,28 @@ class PengbaoComputer extends ChangeNotifier {
     problem = null;
     running = false;
     if (ready && id != null) {
+      final client = _client!;
       running = sessions.any((s) => s.sessionId == id && s.running);
-      _events = _client!
+      _events = client
           .watch(id)
           .listen(
-            _event,
-            onError: (Object _) {
-              problem = '会话已不可用，请刷新';
+            (event) {
+              if (!identical(_client, client) || active != id) return;
+              _event(event);
+            },
+            onError: (Object error) {
+              if (!identical(_client, client) || active != id) return;
+              problem = _describe(error);
               running = false;
+              if (error is DshRemoteException &&
+                  (error.code == 'session/not-found' || error.code == 'session/removed')) {
+                active = null;
+                messages.clear();
+                partial = '';
+                _events?.cancel();
+                _events = null;
+                _scheduleRefresh();
+              }
               notifyListeners();
             },
           );
@@ -395,6 +475,8 @@ class PengbaoComputer extends ChangeNotifier {
     _paused = true;
     _watch?.cancel();
     _watch = null;
+    _refreshDebounce?.cancel();
+    _refreshDebounce = null;
     _detach(clearView: true);
     super.dispose();
   }
