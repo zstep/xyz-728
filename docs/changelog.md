@@ -2,6 +2,20 @@
 
 每个版本先中文、后英文。发版时把对应版本的正文（不含版本标题）作为 Release 正文，见 `docs/release.md`。
 
+## 2.4.0 · 2026-12-31
+
+### 中文
+
+- **统一资料库与分享** 发现 Tab 整合最近、来自任务、我的资料、团队资料、分享给我与已固定；网页版产物以原件引用跨端展示，支持应用内安全渲染 HTML 网页，并保留图片、PDF 与文本阅读。团队知识集支持指定同事、团队或用户组，会话可从资料库多选单个资料或整集引用。
+- **分享与权限** 按分享链接管理公开、非公开、有效、已取消与已过期记录，支持复制、修改范围、有效期、密码、下载开关、逐条取消及原站同步重试；非公开链接通过鹏宝登录后安全回跳原资料。
+- **本地与体验** 手机任务产物仅只在执行设备本机归档，确认后才手动上传或更新云端版本；发现页分区缓存并静默刷新，切换与返回不再反复整页加载；手机 Bot 的 + 号菜单提供资料库引用入口。
+
+### English
+
+- **Unified library and sharing** The Discover tab brings together Recent, From tasks, My files, Team files, Shared with me and Pinned. Web artifacts appear as original references across devices and render safely in an in-app HTML WebView, while images, PDFs and text keep their readers. Team knowledge sets support selected colleagues, teams or groups, and conversations can reference single items or whole sets from the library.
+- **Sharing and permissions** Manage public and internal, active, revoked and expired records by share link, with copy, scope, expiry, password, download toggle, per-link revoke and remote-source retry. Internal links return securely to the original item after Pengbao sign-in.
+- **Local files and experience** Phone task artifacts stay archived on the executing device until explicitly uploaded or updated in the cloud. Discover caches sections and refreshes silently instead of reloading on every return, and the phone Bot + menu offers the library picker.
+
 ## 2.3.3 · 2026-12-23
 
 ### 中文
