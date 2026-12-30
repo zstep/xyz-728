@@ -114,7 +114,7 @@ class _Market {
   PengbaoService service(AppSecureStorage storage) => PengbaoService(
     storage: storage,
     client: MockClient((request) async {
-      expect(request.url.origin, 'https://pengbao.ecombus.net');
+      expect(request.url.origin, anyOf('https://pengbao.ecombus.net', 'https://data.ecombus.net'));
       expect(request.followRedirects, isFalse);
       final path = request.url.path;
       if (path == '/api/v1/auths/sessions/refresh') {
@@ -133,9 +133,10 @@ class _Market {
               {'id': 'm'},
             ],
           });
-        case '/api/v1/knowledge/':
-        case '/api/v1/webpages/search':
-          return _json({'items': <Object?>[], 'total': 0});
+        case '/api/v1/knowledge/spaces':
+          return _json({'spaces': <Object?>[], 'total': 0});
+        case '/api/v1/knowledge/items':
+          return _json({'items': <Object?>[], 'total': 0, 'has_more': false});
         case '/api/desktop/bots':
           expect(request.url.queryParameters['force'], '1');
           if (status != 200) return http.Response('', status);

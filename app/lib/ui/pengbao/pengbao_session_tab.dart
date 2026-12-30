@@ -580,6 +580,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   Future<void> _save({bool branch = false}) async {
     final turn = _turn!;
     final chat = await _cloud.save(turn, branch: branch);
+    unawaited(_ingestTaskArtifacts(chat, turn));
     if (!mounted) return;
     _chat = chat;
     _turn = null;
@@ -589,6 +590,23 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _streamTick.value++;
     _rebuild();
     _bottom();
+  }
+
+  /// Deliverables of a finished cloud turn enter the unified knowledge
+  /// library automatically. Failures stay in the local queue and never
+  /// affect the saved conversation.
+  Future<void> _ingestTaskArtifacts(CloudChat chat, CloudTurn turn) async {
+    try {
+      final node = chat.nodes[turn.assistant['id']];
+      final message = node is Map ? Map<String, dynamic>.from(node) : turn.assistant;
+      final artifacts = await _cloud.taskArtifactsFromMessage(message);
+      if (artifacts.isEmpty) return;
+      final title = chat.title.trim().isEmpty ? '云端任务' : chat.title.trim();
+      final added = await _cloud.enqueueTaskArtifacts(taskId: chat.id, taskTitle: title, artifacts: artifacts);
+      if (added > 0) await _cloud.syncTaskArtifacts();
+    } on Object {
+      // The local queue keeps the artifacts for a later retry.
+    }
   }
 
   Future<void> _edit() => _run(() async {

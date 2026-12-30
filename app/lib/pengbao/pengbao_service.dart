@@ -21,6 +21,8 @@ import 'pengbao_relay.dart';
 part 'pengbao_audio.dart';
 part 'pengbao_devices.dart';
 part 'pengbao_library.dart';
+part 'pengbao_platform.dart';
+part 'pengbao_task_artifacts.dart';
 part 'pengbao_market.dart';
 part 'pengbao_bots.dart';
 part 'pengbao_bot_run.dart';

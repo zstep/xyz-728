@@ -511,9 +511,10 @@ void main() {
                 for (final device in desk.known) {'id': device.id, 'name': device.name, 'online': device.online},
               ],
             });
-          case '/api/v1/knowledge/':
-          case '/api/v1/webpages/search':
-            return _json({'items': <Object?>[], 'total': 0});
+          case '/api/v1/knowledge/spaces':
+            return _json({'spaces': <Object?>[], 'total': 0});
+          case '/api/v1/knowledge/items':
+            return _json({'items': <Object?>[], 'total': 0, 'has_more': false});
           case '/api/v1/chats/list':
             return _json(<Object?>[]);
         }

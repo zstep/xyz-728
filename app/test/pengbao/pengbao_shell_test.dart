@@ -118,9 +118,10 @@ class _Server {
         });
       case '/api/v1/chats/c/messages':
         return _json(true);
-      case '/api/v1/knowledge/':
-      case '/api/v1/webpages/search':
-        return _json({'items': <Object?>[], 'total': 0});
+      case '/api/v1/knowledge/spaces':
+        return _json({'spaces': <Object?>[], 'total': 0});
+      case '/api/v1/knowledge/items':
+        return _json({'items': <Object?>[], 'total': 0, 'has_more': false});
       default:
         return _json({'detail': 'not found'}, 404);
     }
@@ -234,7 +235,7 @@ void main() {
     expect(find.text('资料库'), findsOneWidget);
     expect(find.text('最近'), findsOneWidget);
     expect(find.text('我的资料'), findsOneWidget);
-    expect(find.text('团队空间'), findsOneWidget);
+    expect(find.text('团队资料'), findsOneWidget);
     await switchTab(tester, '会话');
     expect(tester.widget<TextField>(editor).controller!.text, 'unsent session draft');
     await switchTab(tester, 'Bots');

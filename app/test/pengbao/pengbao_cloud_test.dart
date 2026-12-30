@@ -98,7 +98,7 @@ class _Server {
 
   PengbaoService service() => PengbaoService(client: MockClient(handle));
   Future<http.Response> handle(http.Request req) async {
-    expect(req.url.origin, 'https://pengbao.ecombus.net');
+    expect(req.url.origin, anyOf('https://pengbao.ecombus.net', 'https://data.ecombus.net'));
     expect(req.followRedirects, isFalse);
     final path = req.url.path;
     requested.add(path);
@@ -131,6 +131,10 @@ class _Server {
             {'id': 'm', 'name': 'Model'},
           ],
         });
+      case '/api/v1/knowledge/spaces':
+        return _json({'spaces': <Object?>[], 'total': 0});
+      case '/api/v1/knowledge/items':
+        return _json({'items': <Object?>[], 'total': 0, 'has_more': false});
       case '/api/v1/chats/list':
         if (delayed) await gate.future;
         expect(req.url.queryParameters['include_pinned'], 'true');

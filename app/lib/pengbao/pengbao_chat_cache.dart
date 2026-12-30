@@ -312,6 +312,18 @@ class PengbaoChatCache {
     _writeRaw(account, 'library', 'detail:$id', jsonEncode(value));
   }
 
+  CloudJson? librarySpaces(String account) => _map(_readRaw(account, 'library', 'spaces'));
+
+  void saveLibrarySpaces(String account, CloudJson value) {
+    _writeRaw(account, 'library', 'spaces', jsonEncode(value));
+  }
+
+  CloudJson? libraryQueue(String account) => _map(_readRaw(account, 'library', 'queue'));
+
+  void saveLibraryQueue(String account, CloudJson value) {
+    _writeRaw(account, 'library', 'queue', jsonEncode(value));
+  }
+
   // ── Desktop DS Bot Host ──────────────────────────────────────────────────
 
   CloudJson? desktopBot(String account, String key) => _map(_readRaw(account, 'botHost', key));

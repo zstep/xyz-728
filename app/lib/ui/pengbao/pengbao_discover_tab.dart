@@ -1,49 +1,42 @@
-// 发现: the unified resource library (knowledge bases and shared web pages).
-// Cached rows render immediately; the server refreshes them in the background
-// and a failed refresh keeps the cached list with a notice.
+// 资料库: the unified resource library aligned with Desktop and the Pengbao
+// platform knowledge contract. Cached rows render immediately; the server
+// refreshes them in the background and a failed refresh keeps the cached list
+// with a notice. Task artifacts sync into the platform knowledge service and
+// stay visible while pending or failed.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../pengbao/pengbao_service.dart';
-import '../chat/dsh_ui/dsh_ui_app_session.dart' show dshAppWebViewSupported;
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'pengbao_library_preview.dart';
 import 'pengbao_session.dart';
-import 'pengbao_widgets.dart';
-
-const _libraryOrigin = 'https://pengbao.ecombus.net';
-const _linkOrigin = 'https://link.pengbao.ecombus.net';
+import 'pengbao_widgets.dart' show showPengbaoBrief;
 
 class PengbaoDiscoverTab extends StatefulWidget {
-  const PengbaoDiscoverTab({super.key, required this.onUseReference});
-
-  final ValueChanged<LibraryReference> onUseReference;
+  const PengbaoDiscoverTab({super.key});
 
   @override
-  State<PengbaoDiscoverTab> createState() => _PengbaoDiscoverTabState();
+  State<PengbaoDiscoverTab> createState() => PengbaoDiscoverTabState();
 }
 
-class _PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> {
+class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> {
   bool _inited = false;
   late PengbaoCloud _cloud;
-  LibraryTab _tab = LibraryTab.recent;
+  LibrarySection _section = LibrarySection.recent;
   List<LibraryItem> _items = const [];
+  List<LibrarySpace> _spaces = const [];
+  List<TaskArtifact> _queue = const [];
   bool _loading = false;
+  bool _denied = false;
   String? _notice;
-  bool _searchOpen = false;
+  String _type = '';
   final _search = TextEditingController();
-  final _searchFocus = FocusNode();
-  LibraryItem? _detailItem;
-  LibraryKnowledgeDetail? _detail;
-  bool _detailLoading = false;
   int _refreshSeq = 0;
-  int _detailSeq = 0;
 
   @override
   void didChangeDependencies() {
@@ -55,15 +48,19 @@ class _PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> {
     _cloud = session.cloud;
     final cached = _cloud.cachedLibrary();
     if (cached != null) _items = cached;
+    _spaces = _cloud.cachedSpaces() ?? const [];
+    _queue = _cloud.taskArtifacts();
     unawaited(_refresh());
   }
 
   @override
   void dispose() {
     _search.dispose();
-    _searchFocus.dispose();
     super.dispose();
   }
+
+  /// Re-reads the library, syncing queued task artifacts first when possible.
+  Future<void> refresh() => _refresh();
 
   Future<void> _refresh() async {
     final seq = ++_refreshSeq;
@@ -74,244 +71,251 @@ class _PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> {
       });
     }
     try {
+      try {
+        await _cloud.syncTaskArtifacts();
+      } on PengbaoFailure catch (error) {
+        if (error.statusCode == 401) rethrow;
+      } on Object {
+        // Queued artifacts stay pending; the library list still refreshes.
+      }
       final items = await _cloud.fetchLibrary();
       if (!mounted || seq != _refreshSeq) return;
       setState(() {
         _items = items;
+        _spaces = _cloud.cachedSpaces() ?? _spaces;
+        _queue = _cloud.taskArtifacts();
         _loading = false;
         _notice = null;
+        _denied = false;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || seq != _refreshSeq) return;
+      final failure = error is PengbaoFailure ? error : null;
+      final hasContent = _items.isNotEmpty || _queue.isNotEmpty;
       setState(() {
         _loading = false;
-        _notice = _items.isEmpty ? '暂时无法加载资料库，请检查网络后重试' : '刷新失败，已显示缓存内容';
+        _queue = _cloud.taskArtifacts();
+        if (failure?.statusCode == 403) {
+          _denied = !hasContent;
+          _notice = hasContent ? '没有权限刷新资料库，已显示缓存内容' : '没有权限访问资料库，请确认当前账号权限';
+        } else if (failure?.statusCode == 401) {
+          _notice = '登录已失效，请重新登录后重试';
+        } else {
+          _notice = hasContent ? '刷新失败，已显示缓存内容' : '暂时无法加载资料库，请检查网络后重试';
+        }
       });
     }
   }
 
-  void _toggleSearch() {
-    setState(() {
-      _searchOpen = !_searchOpen;
-      if (!_searchOpen) {
-        _search.clear();
-      }
-    });
-    if (_searchOpen) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _searchFocus.requestFocus();
-      });
-    }
-  }
-
-  void _openKnowledge(LibraryItem item) {
-    final cached = _cloud.cachedKnowledgeDetail(item.id);
-    setState(() {
-      _detailItem = item;
-      _detail = cached;
-      _detailLoading = true;
-    });
-    unawaited(_loadDetail(item));
-  }
-
-  Future<void> _loadDetail(LibraryItem item) async {
-    final seq = ++_detailSeq;
+  Future<void> _syncPending() async {
+    if (_loading) return;
+    setState(() => _loading = true);
     try {
-      final detail = await _cloud.knowledgeDetail(item.id);
-      if (!mounted || seq != _detailSeq || _detailItem?.id != item.id) return;
-      setState(() {
-        _detail = detail;
-        _detailLoading = false;
-      });
-    } catch (_) {
-      if (!mounted || seq != _detailSeq || _detailItem?.id != item.id) return;
-      setState(() {
-        _detailLoading = false;
-        if (_detail == null) showPengbaoBrief(context, '暂时无法加载知识库文件，请稍后重试');
-      });
+      await _cloud.syncTaskArtifacts();
+    } on PengbaoFailure catch (error) {
+      if (mounted) setState(() => _notice = error.message);
+    } on Object {
+      // Keep the queue; the refresh below reports the failure state.
     }
+    if (!mounted) return;
+    await _refresh();
   }
 
-  void _closeDetail() {
-    _detailSeq++;
-    setState(() {
-      _detailItem = null;
-      _detail = null;
-      _detailLoading = false;
-    });
-  }
-
-  Future<void> _openAddSheet() async {
-    final choice = await showAppSheet<String>(
-      context,
-      isScrollControlled: true,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SheetTitleBar('新建 / 添加'),
-            const ListTile(dense: true, title: Text('资料库在网页端创建，手机端同步展示与引用')),
-            ListTile(
-              key: const ValueKey('library-new-knowledge'),
-              leading: const Icon(AppIcons.files),
-              title: const Text('新建知识库'),
-              subtitle: const Text('创建后上传文档，供对话检索'),
-              onTap: () => Navigator.pop(sheet, 'knowledge'),
-            ),
-            ListTile(
-              key: const ValueKey('library-new-webpage'),
-              leading: const Icon(AppIcons.article),
-              title: const Text('新建共享网页'),
-              subtitle: const Text('生成固定链接 link.pengbao.ecombus.net/p/…'),
-              onTap: () => Navigator.pop(sheet, 'web'),
-            ),
-            ListTile(
-              key: const ValueKey('library-upload-file'),
-              leading: const Icon(AppIcons.file),
-              title: const Text('上传文件'),
-              subtitle: const Text('文档、音频、Markdown 等'),
-              onTap: () => Navigator.pop(sheet, 'upload'),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _openPreview(LibraryItem item) async {
+    final pendingBefore = _queue.where((artifact) => artifact.status != TaskArtifactStatus.synced).length;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => PengbaoLibraryPreviewPage(cloud: _cloud, item: item)),
     );
-    if (!mounted || choice == null) return;
-    final (title, body, path) = switch (choice) {
-      'knowledge' => ('新建知识库', '请在鹏宝网页端的知识库页面创建知识库并上传文件，手机端会自动同步显示。', '/workspace/knowledge/create'),
-      'web' => ('新建共享网页', '共享网页在鹏宝网页端生成并发布，移动端用于统一浏览、搜索与对话引用。', '/library/webpages'),
-      _ => ('上传文件', '上传文件与索引由鹏宝网页端处理，移动端可查看处理结果并在对话中引用。', '/workspace/knowledge'),
-    };
-    final open = await showAppSheet<bool>(
+    if (!mounted) return;
+    final queue = _cloud.taskArtifacts();
+    final pendingAfter = queue.where((artifact) => artifact.status != TaskArtifactStatus.synced).length;
+    setState(() => _queue = queue);
+    if (pendingAfter < pendingBefore) unawaited(_refresh());
+  }
+
+  Future<void> _showTypeSheet() async {
+    final options = libraryTypeOptions(_items);
+    final picked = await showAppSheet<String>(
       context,
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
         top: false,
         child: ListView(
           shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: 20),
+          padding: const EdgeInsets.only(bottom: 12),
           children: [
-            SheetTitleBar(title),
-            Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 12), child: Text(body)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: FilledButton(
-                key: const ValueKey('library-open-web'),
-                onPressed: () => Navigator.pop(sheet, true),
-                child: const Text('打开网页端'),
-              ),
+            const SheetTitleBar('资料类型'),
+            ListTile(
+              key: const ValueKey('library-type-option-all'),
+              title: const Text('全部类型'),
+              trailing: _type.isEmpty ? const Icon(AppIcons.selected, size: 18) : null,
+              onTap: () => Navigator.pop(sheet, ''),
             ),
+            for (final option in options)
+              ListTile(
+                key: ValueKey('library-type-option-${option.key}'),
+                title: Text(option.label),
+                trailing: _type == option.key ? const Icon(AppIcons.selected, size: 18) : null,
+                onTap: () => Navigator.pop(sheet, option.key),
+              ),
           ],
         ),
       ),
     );
-    if (open == true && mounted) {
-      final ok = await _launch('$_libraryOrigin$path');
-      if (!ok && mounted) showPengbaoBrief(context, '无法打开浏览器，请稍后在网页端操作');
-    }
+    if (picked == null || !mounted) return;
+    setState(() => _type = picked);
   }
 
-  Future<bool> _launch(String url) async {
-    try {
-      return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    } on Object {
-      return false;
-    }
-  }
-
-  String _formatSize(int? bytes) {
-    if (bytes == null || bytes < 0) return '';
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
-  }
-
-  IconData _fileIcon(String name) {
-    final lower = name.toLowerCase();
-    if (lower.endsWith('.pdf')) return AppIcons.pdf;
-    if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.csv')) return AppIcons.spreadsheet;
-    if (lower.endsWith('.md') || lower.endsWith('.txt')) return AppIcons.plainText;
-    if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return AppIcons.image;
-    if (lower.endsWith('.mp3') || lower.endsWith('.m4a') || lower.endsWith('.wav')) return AppIcons.audioFile;
-    return AppIcons.document;
-  }
-
-  Widget _header(BuildContext context, ThemeData theme, DshColors colors) {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
     return SafeArea(
       bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
-        child: Row(
-          children: [
-            IconButton(
-              key: const ValueKey('library-notice'),
-              tooltip: '公告',
-              onPressed: () => showPengbaoBrief(context, '暂无新公告'),
-              icon: const Icon(AppIcons.notifications, size: 21),
-            ),
-            Expanded(
-              child: Text(
-                '资料库',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _header(theme, colors),
+          _toolbar(theme, colors),
+          _tabs(theme, colors),
+          if (_notice case final notice?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      notice,
+                      key: const ValueKey('library-notice'),
+                      style: theme.textTheme.labelSmall?.copyWith(color: colors.warning),
+                    ),
+                  ),
+                  if (!_loading)
+                    TextButton(
+                      key: const ValueKey('library-notice-retry'),
+                      onPressed: _refresh,
+                      child: const Text('重试'),
+                    ),
+                ],
               ),
             ),
-            IconButton(
-              key: const ValueKey('library-search'),
-              tooltip: _searchOpen ? '关闭搜索' : '搜索资料库',
-              onPressed: _toggleSearch,
-              icon: Icon(_searchOpen ? AppIcons.close : AppIcons.search, size: 21),
-            ),
-            IconButton(
-              key: const ValueKey('library-add'),
-              tooltip: '新建',
-              onPressed: () => unawaited(_openAddSheet()),
-              icon: const Icon(AppIcons.add, size: 22),
-            ),
-          ],
-        ),
+          Expanded(child: _body(context, theme, colors)),
+        ],
       ),
     );
   }
 
-  Widget _searchRow(ThemeData theme, DshColors colors) {
+  Widget _header(ThemeData theme, DshColors colors) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '资料库',
+              style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else
+            IconButton(
+              key: const ValueKey('library-refresh'),
+              tooltip: '刷新',
+              onPressed: _refresh,
+              icon: const Icon(AppIcons.refresh, size: 21),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _toolbar(ThemeData theme, DshColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-      child: TextField(
-        key: const ValueKey('library-search-field'),
-        controller: _search,
-        focusNode: _searchFocus,
-        onChanged: (_) => setState(() {}),
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          isDense: true,
-          prefixIcon: const Icon(AppIcons.search, size: 19),
-          hintText: '搜索知识库、共享网页与文件',
-          filled: true,
-          fillColor: theme.colorScheme.onSurface.withValues(alpha: 0.05),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        ),
-        style: theme.textTheme.bodyMedium,
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              key: const ValueKey('library-search-field'),
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                prefixIcon: const Icon(AppIcons.search, size: 18),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: '清空搜索',
+                        onPressed: () => setState(_search.clear),
+                        icon: const Icon(AppIcons.close, size: 16),
+                      ),
+                hintText: '搜索资料、任务产物…',
+                filled: true,
+                fillColor: theme.colorScheme.onSurface.withValues(alpha: 0.05),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+          const SizedBox(width: 8),
+          InkWell(
+            key: const ValueKey('library-type-filter'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: _showTypeSheet,
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    libraryTypeLabel(_type),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: _type.isEmpty ? colors.textTertiary : theme.colorScheme.primary,
+                      fontWeight: _type.isEmpty ? FontWeight.w400 : FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(AppIcons.expand, size: 14, color: colors.textTertiary),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _tabs(ThemeData theme, DshColors colors) {
-    const labels = [(LibraryTab.recent, '最近'), (LibraryTab.mine, '我的资料'), (LibraryTab.team, '团队空间')];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+    const sections = [
+      (LibrarySection.recent, '最近'),
+      (LibrarySection.tasks, '来自任务'),
+      (LibrarySection.mine, '我的资料'),
+      (LibrarySection.team, '团队资料'),
+      (LibrarySection.connect, '连接更多'),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
       child: Row(
         children: [
-          for (final (value, label) in labels)
+          for (final (value, label) in sections)
             Padding(
               padding: const EdgeInsets.only(right: 20),
               child: InkWell(
                 key: ValueKey('library-tab-${value.name}'),
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => setState(() => _tab = value),
+                onTap: () => setState(() => _section = value),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
                   child: Column(
@@ -320,8 +324,8 @@ class _PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> {
                       Text(
                         label,
                         style: theme.textTheme.bodyMedium?.copyWith(
-                          color: _tab == value ? theme.colorScheme.primary : colors.textTertiary,
-                          fontWeight: _tab == value ? FontWeight.w600 : FontWeight.w400,
+                          color: _section == value ? theme.colorScheme.primary : colors.textTertiary,
+                          fontWeight: _section == value ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -330,7 +334,7 @@ class _PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> {
                         height: 4,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: _tab == value ? theme.colorScheme.primary : Colors.transparent,
+                          color: _section == value ? theme.colorScheme.primary : Colors.transparent,
                         ),
                       ),
                     ],
@@ -338,356 +342,351 @@ class _PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> {
                 ),
               ),
             ),
-          const Spacer(),
-          if (_loading)
-            const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-          else
-            IconButton(
-              tooltip: '刷新',
-              visualDensity: VisualDensity.compact,
-              onPressed: _refresh,
-              icon: const Icon(AppIcons.refresh, size: 18),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, ThemeData theme, DshColors colors) {
+    if (_section == LibrarySection.connect) return _connectBody(context, theme, colors);
+    if (_loading && _items.isEmpty && _queue.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_denied && _items.isEmpty) {
+      return _stateView(
+        context,
+        theme,
+        colors,
+        icon: AppIcons.lock,
+        title: '没有访问权限',
+        subtitle: '当前账号无法访问该资料，请联系空间所有者授权。',
+        action: FilledButton(onPressed: _refresh, child: const Text('重试')),
+      );
+    }
+    if (_notice != null && _items.isEmpty && _queue.isEmpty) {
+      return _stateView(
+        context,
+        theme,
+        colors,
+        icon: AppIcons.warning,
+        title: '加载失败',
+        subtitle: _notice!,
+        action: FilledButton(key: const ValueKey('library-retry'), onPressed: _refresh, child: const Text('重试')),
+      );
+    }
+    final visible = filterLibraryItems(_items, section: _section, query: _search.text, type: _type);
+    if (visible.isEmpty) {
+      final searching = _search.text.trim().isNotEmpty || _type.isNotEmpty;
+      final (title, subtitle) = searching
+          ? ('当前筛选下没有资料', '试试更换关键词，或切换类型筛选与其他分类')
+          : switch (_section) {
+              LibrarySection.tasks => ('暂无任务产物', '在对话或任务中生成的图片、网页、HTML 报表、PDF 和文件会自动同步到这里。'),
+              LibrarySection.mine => ('暂无资料', '个人知识空间中的文档、笔记与任务产物会显示在这里。'),
+              LibrarySection.team => ('暂无资料', '团队或项目知识空间中向你开放的资料会显示在这里。'),
+              _ => ('暂无资料', '上传文件、新建文档或让任务生成内容，都会出现在资料库中。'),
+            };
+      return _stateView(
+        context,
+        theme,
+        colors,
+        icon: AppIcons.files,
+        title: title,
+        subtitle: subtitle,
+        action: FilledButton(key: const ValueKey('library-retry'), onPressed: _refresh, child: const Text('刷新')),
+      );
+    }
+    final children = <Widget>[];
+    if ((_section == LibrarySection.recent || _section == LibrarySection.tasks) && _queue.isNotEmpty) {
+      children.add(_syncSummary(theme, colors));
+    }
+    if (_section == LibrarySection.recent) {
+      final groups = groupLibraryTasks(visible);
+      final singles = [for (final item in visible) if (item.taskId == null) item];
+      if (groups.isNotEmpty) {
+        children.add(_sectionLabel(theme, colors, '最近任务'));
+        children.addAll([for (final group in groups) _taskGroup(context, group, theme, colors)]);
+      }
+      if (singles.isNotEmpty) {
+        if (groups.isNotEmpty) children.add(_sectionLabel(theme, colors, '全部资料'));
+        children.addAll([for (final item in singles) _row(context, item, theme, colors)]);
+      }
+    } else if (_section == LibrarySection.tasks) {
+      children.addAll([for (final group in groupLibraryTasks(visible)) _taskGroup(context, group, theme, colors)]);
+    } else {
+      children.addAll([for (final item in visible) _row(context, item, theme, colors)]);
+    }
+    children.add(
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+        child: Text(
+          '任务产物自动同步到鹏宝数智统一知识库 · 默认仅自己可见，可在资料详情中授权分享',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary, height: 1.5),
+        ),
+      ),
+    );
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(key: const ValueKey('library-list'), padding: const EdgeInsets.only(bottom: 8), children: children),
+    );
+  }
+
+  Widget _syncSummary(ThemeData theme, DshColors colors) {
+    final synced = _queue.where((artifact) => artifact.status == TaskArtifactStatus.synced && !artifact.sharingDirty).length;
+    final failed = _queue.where((artifact) => artifact.status == TaskArtifactStatus.failed).length;
+    final pending = _queue
+        .where(
+          (artifact) =>
+              artifact.status == TaskArtifactStatus.pending ||
+              artifact.status == TaskArtifactStatus.syncing ||
+              artifact.status == TaskArtifactStatus.unsupported ||
+              artifact.sharingDirty,
+        )
+        .length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$synced 个已同步 · $pending 个待同步 · $failed 个失败',
+              key: const ValueKey('library-sync-summary'),
+              style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+            ),
+          ),
+          if (pending > 0 || failed > 0)
+            TextButton(
+              key: const ValueKey('library-sync-retry'),
+              onPressed: _loading ? null : _syncPending,
+              child: const Text('立即同步'),
             ),
         ],
       ),
     );
   }
 
-  Widget _listTile(BuildContext context, LibraryItem item, ThemeData theme, DshColors colors) {
-    final knowledge = item.kind == LibraryKind.knowledge;
-    return ListTile(
-      key: ValueKey('library-item-${item.id}'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.primary.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(11),
+  Widget _sectionLabel(ThemeData theme, DshColors colors, String label) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+    child: Text(label, style: AppType.eyebrow(color: colors.textTertiary)),
+  );
+
+  Widget _stateView(
+    BuildContext context,
+    ThemeData theme,
+    DshColors colors, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    Widget? action,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 40, color: colors.textTertiary),
+            const SizedBox(height: 12),
+            Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary, height: 1.5),
+            ),
+            if (action != null) ...[const SizedBox(height: 16), action],
+          ],
         ),
-        child: Icon(knowledge ? AppIcons.files : AppIcons.article, size: 20, color: theme.colorScheme.primary),
       ),
-      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
-      subtitle: Text(
-        item.ownerName.isEmpty ? item.subtitle : '${item.subtitle} · ${item.ownerName}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
-      ),
-      trailing: Icon(AppIcons.disclosure, size: 16, color: colors.textTertiary),
-      onTap: () {
-        if (knowledge) {
-          _openKnowledge(item);
-        } else {
-          setState(() => _detailItem = item);
-        }
-      },
     );
   }
 
-  Widget _knowledgeDetail(BuildContext context, LibraryItem item, ThemeData theme, DshColors colors) {
-    final detail = _detail;
+  Widget _taskGroup(BuildContext context, LibraryTaskGroup group, ThemeData theme, DshColors colors) {
     return Column(
+      key: ValueKey('library-task-${group.id}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(AppIcons.todo, size: 17, color: theme.colorScheme.primary),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      group.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      '${group.items.length} 个产物 · 更新于 ${formatLibraryTime(group.updatedAt)}',
+                      style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final item in group.items) _row(context, item, theme, colors, child: true),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, LibraryItem item, ThemeData theme, DshColors colors, {bool child = false}) {
+    final local = item.local;
+    final failed = local && item.localStatus == TaskArtifactStatus.failed;
+    final pending = local && item.localStatus != TaskArtifactStatus.synced;
+    final status = libraryStatusLabel(item);
+    final showStatus = local || (item.status.isNotEmpty && item.status != 'indexed');
+    return InkWell(
+      key: ValueKey('library-item-${item.id}'),
+      onTap: () => unawaited(_openPreview(item)),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(child ? 30 : 16, 9, 12, 9),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconButton(
-              key: const ValueKey('library-detail-back'),
-              tooltip: '返回资料库',
-              onPressed: _closeDetail,
-              icon: const Icon(AppIcons.back),
+            Container(
+              width: child ? 32 : 38,
+              height: child ? 32 : 38,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(child ? 9 : 11),
+              ),
+              child: Icon(
+                libraryKindIcon(libraryTypeKey(item)),
+                size: child ? 17 : 20,
+                color: theme.colorScheme.primary,
+              ),
             ),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: child ? FontWeight.w500 : FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (showStatus && status.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: (failed ? colors.warning : theme.colorScheme.primary).withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Text(
+                            status,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: failed ? colors.warning : theme.colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Text(
-                    '${item.subtitle}${detail != null ? ' · ${detail.files.length} 个文件' : ''}',
-                    style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                    '来源：${librarySourceLabel(item)} · 存储位置：${libraryStorageLabel(item)} · 更新时间：${formatLibraryTime(item.updatedAt)}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary, height: 1.4),
                   ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-            children: [
-              if ((detail?.item.description ?? item.description).isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    detail?.item.description ?? item.description,
-                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
-                  ),
-                ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: FilledButton.icon(
-                  key: const ValueKey('library-use-knowledge'),
-                  onPressed: () => widget.onUseReference(LibraryReference.of(item)),
-                  icon: const Icon(AppIcons.chat, size: 18),
-                  label: const Text('用这个知识库对话'),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text('文件 · ${detail?.files.length ?? 0}', style: AppType.eyebrow(color: colors.textTertiary)),
-              const SizedBox(height: 4),
-              if (_detailLoading && detail == null)
-                const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
-              else if (detail == null || detail.files.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Text('这个知识库还没有文件', style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary)),
-                )
-              else
-                for (final file in detail.files)
-                  ListTile(
-                    key: ValueKey('library-file-${file.id}'),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    leading: Icon(_fileIcon(file.name), size: 21, color: theme.colorScheme.primary),
-                    title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(
-                      [
-                        if (_formatSize(file.size).isNotEmpty) _formatSize(file.size),
-                        '已索引 · 可被对话引用',
-                      ].join(' · '),
-                      style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
-                    ),
-                    trailing: Icon(AppIcons.disclosure, size: 15, color: colors.textTertiary),
-                    onTap: () => showPengbaoBrief(context, '文件预览将在后续版本提供'),
-                  ),
-              const SizedBox(height: 8),
-              Text(
-                '发起对话时，鹏宝会自动检索这里的文件并引用相关内容回答。',
-                style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary, height: 1.5),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _webDetail(BuildContext context, LibraryItem item, ThemeData theme, DshColors colors) {
-    final url = item.url ?? (item.token != null ? '$_linkOrigin/p/${item.token}' : null);
-    return Column(
-      children: [
-        Row(
-          children: [
-            IconButton(
-              key: const ValueKey('library-detail-back'),
-              tooltip: '返回资料库',
-              onPressed: _closeDetail,
-              icon: const Icon(AppIcons.back),
-            ),
-            Expanded(
-              child: Row(
-                children: [
-                  Icon(AppIcons.link, size: 15, color: colors.textTertiary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      url ?? '共享网页',
-                      key: const ValueKey('library-web-url'),
-                      maxLines: 1,
+                  if (pending) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      failed
+                          ? '同步失败${item.error != null && item.error!.isNotEmpty ? '：${item.error}' : ''}，点击进入可重试'
+                          : item.error != null && item.error!.isNotEmpty
+                          ? item.error!
+                          : '待同步到鹏宝数智统一知识库，稍后自动重试',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+                      style: theme.textTheme.labelSmall?.copyWith(color: failed ? colors.warning : colors.textTertiary),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Icon(AppIcons.disclosure, size: 16, color: colors.textTertiary),
+            ),
           ],
         ),
-        Expanded(child: _LibraryWebBody(item: item, url: url)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (item.description.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(item.description, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
-                ),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      key: const ValueKey('library-use-web'),
-                      onPressed: () => widget.onUseReference(LibraryReference.of(item)),
-                      child: const Text('用这篇网页对话'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    key: const ValueKey('library-open-browser'),
-                    onPressed: url == null
-                        ? null
-                        : () async {
-                            final ok = await _launch(url);
-                            if (!ok && context.mounted) showPengbaoBrief(context, '无法打开浏览器');
-                          },
-                    child: const Text('在浏览器打开'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = DshColors.of(context);
-    final detail = _detailItem;
-    return SafeArea(
-      bottom: false,
-      child: detail == null
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _header(context, theme, colors),
-                if (_searchOpen) _searchRow(theme, colors),
-                _tabs(theme, colors),
-                if (_notice case final notice?)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                    child: Text(notice, style: theme.textTheme.labelSmall?.copyWith(color: colors.warning)),
-                  ),
-                Expanded(child: _body(context, theme, colors)),
-              ],
-            )
-          : detail.kind == LibraryKind.knowledge
-          ? _knowledgeDetail(context, detail, theme, colors)
-          : _webDetail(context, detail, theme, colors),
-    );
-  }
-
-  Widget _body(BuildContext context, ThemeData theme, DshColors colors) {
-    if (_loading && _items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    final visible = filterLibraryItems(_items, tab: _tab, query: _search.text);
-    if (visible.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(AppIcons.files, size: 40, color: colors.textTertiary),
-              const SizedBox(height: 12),
-              Text(
-                _search.text.trim().isEmpty ? '暂无资料' : '没有找到匹配的资料',
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _search.text.trim().isEmpty ? '知识库与共享网页会同步显示在这里' : '试试搜索其他关键词，或切换到「我的资料 / 团队空间」',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary, height: 1.5),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      child: ListView.builder(
-        padding: const EdgeInsets.only(bottom: 16),
-        itemCount: visible.length + 1,
-        itemBuilder: (context, index) {
-          if (index == visible.length) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-              child: Text(
-                '知识库与共享网页统一展示 · 共享网页地址固定为 link.pengbao.ecombus.net/p/<token>',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary, height: 1.5),
-              ),
-            );
-          }
-          return _listTile(context, visible[index], theme, colors);
-        },
       ),
     );
   }
-}
 
-class _LibraryWebBody extends StatefulWidget {
-  const _LibraryWebBody({required this.item, required this.url});
-
-  final LibraryItem item;
-  final String? url;
-
-  @override
-  State<_LibraryWebBody> createState() => _LibraryWebBodyState();
-}
-
-class _LibraryWebBodyState extends State<_LibraryWebBody> {
-  WebViewController? _controller;
-  bool _failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final url = widget.url;
-    if (dshAppWebViewSupported && url != null) {
-      final controller = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.disabled)
-        ..setNavigationDelegate(
-          NavigationDelegate(
-            onWebResourceError: (_) {
-              if (mounted) setState(() => _failed = true);
-            },
-          ),
-        )
-        ..loadRequest(Uri.parse(url));
-      _controller = controller;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = DshColors.of(context);
-    final url = widget.url;
-    final controller = _controller;
-    if (controller != null && !_failed) {
-      return WebViewWidget(controller: controller);
-    }
+  Widget _connectBody(BuildContext context, ThemeData theme, DshColors colors) {
+    void comingSoon() => showPengbaoBrief(context, '外部连接为占位入口，接口契约与授权流程将在后续版本开放');
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
-        Text(widget.item.title, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
+        Text('连接更多资料源', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
         Text(
-          widget.item.subtitle,
-          style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+          '将外部文档与鹏宝数智统一知识库连接，授权后可统一检索与预览。',
+          style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary, height: 1.5),
         ),
         const SizedBox(height: 14),
-        if (widget.item.description.isNotEmpty)
-          Text(widget.item.description, style: theme.textTheme.bodyMedium?.copyWith(height: 1.5)),
-        const SizedBox(height: 14),
-        if (url != null)
-          SelectableText(
-            url,
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary),
+        Card(
+          key: const ValueKey('library-connect-tencent'),
+          margin: const EdgeInsets.symmetric(vertical: 5),
+          child: ListTile(
+            leading: Icon(AppIcons.webConsole, color: theme.colorScheme.primary),
+            title: const Text('腾讯文档'),
+            subtitle: const Text('导入腾讯文档中的在线文档、表格与智能表。'),
+            trailing: TextButton(onPressed: comingSoon, child: const Text('连接')),
           ),
-        const SizedBox(height: 14),
+        ),
+        Card(
+          key: const ValueKey('library-connect-feishu'),
+          margin: const EdgeInsets.symmetric(vertical: 5),
+          child: ListTile(
+            leading: Icon(AppIcons.article, color: theme.colorScheme.primary),
+            title: const Text('飞书文档'),
+            subtitle: const Text('同步飞书云文档与知识库（规划中）。'),
+            trailing: Text('即将支持', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+            onTap: comingSoon,
+          ),
+        ),
+        Card(
+          key: const ValueKey('library-connect-drive'),
+          margin: const EdgeInsets.symmetric(vertical: 5),
+          child: ListTile(
+            leading: Icon(AppIcons.folder, color: theme.colorScheme.primary),
+            title: const Text('企业网盘'),
+            subtitle: const Text('连接团队网盘目录（规划中）。'),
+            trailing: Text('即将支持', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+            onTap: comingSoon,
+          ),
+        ),
+        const SizedBox(height: 10),
         Text(
-          _failed ? '网页加载失败，可在系统浏览器中打开。' : '当前设备以轻量方式展示共享网页，可切换到系统浏览器查看完整页面。',
+          '外部连接为占位入口，接口契约与授权流程将在后续版本开放。语义模型、语音模型等系统模型不会显示在资料库中。',
           style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary, height: 1.5),
         ),
       ],

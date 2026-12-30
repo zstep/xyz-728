@@ -13,7 +13,7 @@ import '../../l10n/l10n.dart';
 import '../../performance/performance_state.dart';
 import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart' show DesktopDevice;
-import '../../pengbao/pengbao_service.dart' show LibraryReference, PengbaoCloud;
+import '../../pengbao/pengbao_service.dart' show PengbaoCloud;
 import '../../pengbao/pengbao_update.dart';
 import '../../state/app_info.dart';
 import '../../state/appearance_state.dart';
@@ -47,6 +47,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _botsKey = GlobalKey<PengbaoBotsTabState>();
   final _sessionKey = GlobalKey<PengbaoSessionTabState>();
+  final _discoverKey = GlobalKey<PengbaoDiscoverTabState>();
   final _devices = ValueNotifier<List<DesktopDevice>>(const []);
   PengbaoComputer? _computer;
   Timer? _updateCheck;
@@ -108,16 +109,16 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
     if (_tab == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _tab = index);
+    if (index == 2) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_discoverKey.currentState?.refresh() ?? Future<void>.value());
+      });
+    }
   }
 
   void _closeDrawers() {
     _botsKey.currentState?.closeOverlays();
     _sessionKey.currentState?.closeOverlays();
-  }
-
-  void _useReference(LibraryReference reference) {
-    _sessionKey.currentState?.useLibrary(reference);
-    _switchTab(1);
   }
 
   Future<void> _showAllFeatures() async {
@@ -352,7 +353,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                             offstage: _tab != 2,
                             child: TickerMode(
                               enabled: _tab == 2,
-                              child: PengbaoDiscoverTab(onUseReference: _useReference),
+                              child: PengbaoDiscoverTab(key: _discoverKey),
                             ),
                           ),
                         ],
