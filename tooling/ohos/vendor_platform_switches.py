@@ -14,7 +14,7 @@ import shutil
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
-PACKAGES = ('cupertino_ui', 'gpt_markdown', 'material_ui', 'xterm')
+PACKAGES = ('cupertino_ui', 'gpt_markdown', 'material_ui')
 
 APP = pathlib.Path(__file__).resolve().parents[2] / 'app'
 VENDOR = APP / 'ohos' / '.vendor'

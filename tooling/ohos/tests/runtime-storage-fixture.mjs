@@ -41,6 +41,10 @@ export const fileIo = {
     const handle = await fsp.open(path, flags, 0o600);
     return { fd: handle.fd, handle };
   },
+  openSync(path, flags) {
+    const handle = fs.openSync(path, flags, 0o600);
+    return { fd: handle, handle };
+  },
   async close(file) { await file.handle.close(); },
   async fsync(fd) { await promisify(fs.fsync)(fd); },
   async read(fd, buffer, options) {

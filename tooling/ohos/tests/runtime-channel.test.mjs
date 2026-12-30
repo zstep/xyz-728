@@ -89,6 +89,7 @@ export default host;
 let nativeHostText = await fs.readFile(path.join(source, 'NativeHost.ets'), 'utf8');
 nativeHostText = nativeHostText.replace("from 'libdsh_host.so'", `from '${hostFixtureUrl}'`)
   .replace("import('libdsh_host.so')", `import('${pathToFileURL(nativeBoundary).href}')`)
+  .replace("import fs from '@ohos.file.fs';", `import { fileIo as fs } from '${fixtureUrl}';`)
   .replace("from './RuntimeCore'", "from './RuntimeCore.mts'");
 // Each test's synthetic Context is a separate app process; reset only the
 // module singleton state in this test transform, never production admission.
