@@ -333,6 +333,35 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     if(mounted && picked!=null) setState(()=>_draftRefs[key]=picked);
   }
 
+  Future<void> _openBotAddMenu() async {
+    final action = await showAppSheet<String>(
+      context,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const SheetTitleBar('添加内容'),
+            ListTile(
+              key: const ValueKey('bot-add-library'),
+              leading: const Icon(AppIcons.files),
+              title: const Text('资料库'),
+              subtitle: const Text('引用资料库中的资料或知识集'),
+              onTap: () => Navigator.pop(sheet, 'library'),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: Text('手机 Bot 当前仅支持文本消息与资料库引用。'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action != 'library') return;
+    await _pickLibrary();
+  }
+
   Future<void> _sendBot() => _run(() async {
     final ws = _workspace;
     if (ws == null || _model == null || _cancel != null) return;
@@ -1934,8 +1963,8 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                               hasAttachments:_refs.isNotEmpty,
                               onStop: _stop,
                               leading: IconButton(
-                                tooltip:'从资料库选择',
-                                onPressed:_editable?_pickLibrary:null,
+                                tooltip: '手机 Bot 当前仅支持文本消息',
+                                onPressed: _editable ? _openBotAddMenu : null,
                                 icon: const Icon(AppIcons.add),
                               ),
                               voice: _botVoice,

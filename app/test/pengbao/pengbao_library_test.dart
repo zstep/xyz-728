@@ -1628,6 +1628,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('phone Bot plus menu offers only library and keeps selected refs at mobile width', (tester) async {
+    await mobile(tester);
+    tester.view.physicalSize = const Size(390, 800);
+    await switchTab(tester, 'Bots');
+    expect(find.byTooltip('手机 Bot 当前仅支持文本消息'), findsOneWidget);
+    expect(find.byTooltip('从资料库选择'), findsNothing);
+    await tapMobile(tester, find.byTooltip('手机 Bot 当前仅支持文本消息'));
+    expect(find.byKey(const ValueKey('bot-add-library')), findsOneWidget);
+    expect(find.text('资料库'), findsOneWidget);
+    for (final label in ['相册', '拍照', '文件']) {
+      expect(find.text(label), findsNothing);
+    }
+    await tapMobile(tester, find.byKey(const ValueKey('bot-add-library')));
+    expect(find.text('从资料库选择'), findsOneWidget);
+    await tapMobile(tester, find.text('政策页.html').last);
+    await tapMobile(tester, find.text('趋势图.png').last);
+    expect(find.text('已选 2 项'), findsOneWidget);
+    await tapMobile(tester, find.text('添加到会话'));
+    expect(server.checks.single['files'], hasLength(2));
+    expect(find.byKey(const ValueKey('ref-pengbao_item:task-html')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ref-pengbao_item:image-1')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final width in [320.0, 390.0, 600.0, 768.0]) {
     testWidgets('mobile library navigation, preview, pin, picker and chat at $width', (tester) async {
       await mobile(tester);

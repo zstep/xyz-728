@@ -872,6 +872,7 @@ void main() {
     // Desktop generation keeps the composer visible with a stop key and no
     // spinning progress bar.
     expect(find.byType(Composer), findsOneWidget);
+    expect(find.byTooltip('桌面 Bot 当前仅支持文本消息'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byKey(const ValueKey('pengbao-generating-hint')), findsOneWidget);
     await tapMobile(tester, find.byIcon(AppIcons.stopGenerating));
