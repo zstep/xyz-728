@@ -344,6 +344,18 @@ class PengbaoChatCache {
     _writeRaw(account, 'botHost', key, jsonEncode(value));
   }
 
+  // Work-team cache: collaboration works, notices, dispatches, cloud task
+  // snapshots and local feedback. Account-scoped, cleared on sign-out/switch.
+  CloudJson? workData(String account, String key) => _map(_readRaw(account, 'work', key));
+
+  void saveWorkData(String account, String key, CloudJson value) {
+    _writeRaw(account, 'work', key, jsonEncode(value));
+  }
+
+  void removeWorkData(String account, String key) {
+    remove(account, 'work', key);
+  }
+
   CloudJson? _map(String? raw) {
     if (raw == null) return null;
     try {

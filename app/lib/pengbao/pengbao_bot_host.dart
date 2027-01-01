@@ -180,7 +180,9 @@ class PengbaoBotHost extends ChangeNotifier {
   DsBotTeam? _team;
   DsBotLive _live = const DsBotLive();
   CloudJson? _stateRaw;
+  int _revision = 0;
   List<PengbaoBotTask> _tasks = const [];
+  final Set<String> _deliveredRequests = {};
 
   String? _deviceId;
   String? _deviceName;
@@ -210,7 +212,32 @@ class PengbaoBotHost extends ChangeNotifier {
   DsBotLive get live => _live;
   List<DsBotApproval> get approvals => _live.approvals;
   List<PengbaoBotTask> get tasks => _tasks;
+  int get revision => _revision;
+  CloudJson? get stateRaw => _stateRaw;
   bool get feedConnected => _feedConnected;
+  bool wasDelivered(String requestId) => _deliveredRequests.contains(requestId);
+
+  /// Raw call on the desktop DS Bot channel (phone-allowed endpoints only).
+  Future<Object?> call(String endpoint, [Map<String, Object?> payload = const {}, Duration? timeout]) {
+    final api = _api;
+    if (api == null || !ready) {
+      throw const DshCarrierLostException('电脑未连接');
+    }
+    return api.call(endpoint, payload, timeout);
+  }
+
+  /// Polls the team state again on the current Host.
+  Future<void> refreshState() => _refreshState();
+
+  /// Shared to-do items of a group chat from the latest state snapshot.
+  List<Map<String, dynamic>> roomTodos(String roomId) {
+    for (final entry in _list(_stateRaw?['rooms'])) {
+      final room = _map(entry);
+      if (room == null || room['id'] != roomId) continue;
+      return [for (final item in _list(room['todos'])) if (item is Map) Map<String, dynamic>.from(item)];
+    }
+    return const [];
+  }
   String? get deviceId => _deviceId;
   String? get deviceName => _deviceName;
   bool get hasCachedData => _team != null && _deviceId != null;
@@ -375,6 +402,7 @@ class PengbaoBotHost extends ChangeNotifier {
     _loadingChat = false;
     _loadingOlder = false;
     _streamAttempts.clear();
+    _deliveredRequests.clear();
     _syncStreamingText();
     _team = null;
     _live = const DsBotLive();
@@ -573,9 +601,14 @@ class PengbaoBotHost extends ChangeNotifier {
   void _applyState(CloudJson raw) {
     final state = DsBotState.fromJson(raw);
     if (state.team != null) _team = state.team;
+    final unchanged = raw['unchanged'] == true;
+    if (!unchanged || raw['revision'] is num) {
+      _revision = state.revision;
+    }
     _live = state.live;
-    _stateRaw = raw;
-    _tasks = _tasksFrom(raw);
+    // A live-only answer must not erase the last full team snapshot.
+    if (!unchanged && raw['bots'] is List) _stateRaw = raw;
+    _tasks = _tasksFrom(_stateRaw ?? raw);
   }
 
   void _scheduleStateRefresh() {
@@ -638,6 +671,10 @@ class PengbaoBotHost extends ChangeNotifier {
   }
 
   void _feedMessage(DsBotFeedMessage event) {
+    final requestId = event.item.requestId;
+    if (requestId != null && requestId.isNotEmpty && _deliveredRequests.add(requestId)) {
+      notifyListeners();
+    }
     if (!_matchesActive(botId: event.botId, sessionId: event.sessionId)) return;
     final item = event.item;
     if (_items.any((old) => item.sameAs(old))) return;
@@ -834,14 +871,14 @@ class PengbaoBotHost extends ChangeNotifier {
     }
   }
 
-  Future<bool> send(String text) async {
+  Future<bool> send(String text, {String? requestId}) async {
     final api = _api;
     final conversation = activeConversation;
     final trimmed = text.trim();
     if (api == null || conversation == null || !ready || trimmed.isEmpty || _sending) return false;
     final target = _activeSessionId ?? _activeRoomId ?? _activeBotId;
     if (target == null) return false;
-    final requestId = const Uuid().v4();
+    requestId ??= const Uuid().v4();
     final local = DsBotItem(
       kind: DsBotItemKind.user,
       id: 'local:$requestId',

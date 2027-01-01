@@ -16,6 +16,8 @@ import '../../pengbao/pengbao_chat_cache.dart';
 import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart' show DesktopDevice;
 import '../../pengbao/pengbao_service.dart';
+import '../../pengbao/pengbao_work.dart';
+import '../../pengbao/pengbao_work_controller.dart';
 import '../../state/settings_state.dart';
 import '../chat/chat_chrome.dart';
 import '../chat/composer.dart';
@@ -37,7 +39,12 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_bots_sheets.dart';
 import 'pengbao_widgets.dart';
+import 'pengbao_dispatch_sheet.dart';
+import 'pengbao_knowledge_sheet.dart';
 import 'pengbao_library_picker.dart';
+import 'pengbao_market_sheet.dart';
+import 'pengbao_studio_sheet.dart';
+import 'pengbao_work_sheets.dart';
 
 class PengbaoBotsTab extends ConsumerStatefulWidget {
   const PengbaoBotsTab({
@@ -65,6 +72,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   bool _inited = false;
   late PengbaoSession _session;
   late PengbaoBotHost _host;
+  late PengbaoWorkController _work;
   BotWorkspace? _workspace;
   late final VoiceInputController _botVoice;
   final _prompt = TextEditingController();
@@ -131,6 +139,19 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
 
   bool get _activeIsMain => _desktopSurface && _host.activeRoomId == null && _host.activeBot != null && (_host.team?.isMain(_host.activeBot!.id) ?? false);
 
+  /// 主理鹏宝 always stays first in the drawer list.
+  List<DsBot> get _sortedBots {
+    final bots = [..._host.bots];
+    final team = _host.team;
+    if (team == null) return bots;
+    bots.sort((a, b) {
+      final am = team.isMain(a.id), bm = team.isMain(b.id);
+      if (am != bm) return am ? -1 : 1;
+      return 0;
+    });
+    return bots;
+  }
+
   DsBot? get _activeBot => _desktopSurface ? _host.activeBot : null;
   DsBotRoom? get _activeRoom => _desktopSurface ? _host.activeRoom : null;
 
@@ -161,6 +182,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     _host = PengbaoBotHost(_cloud, widget.computer)
       ..addListener(_hostChanged)
       ..streamingTextListenable.addListener(_streamChanged);
+    _work = PengbaoWorkController(_host)..addListener(_rebuild);
     _botVoice = chatVoiceInput(ref, _prompt, () => mounted);
     _prompt.addListener(_draftChanged);
     _scroll.addListener(_scrollChanged);
@@ -182,6 +204,8 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     widget.devices.removeListener(_devicesChanged);
     _host.removeListener(_hostChanged);
     _host.streamingTextListenable.removeListener(_streamChanged);
+    _work.removeListener(_rebuild);
+    _work.dispose();
     _host.dispose();
     if (_cancel case final c? when !c.isCompleted) c.complete();
     super.dispose();
@@ -401,6 +425,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
         'thread': ws.current,
         'messages': ws.messages,
       });
+      unawaited(_work.recordPhoneDispatch(prompt, name: _activeTitle, id: ws.active));
     } catch (error) {
       if(error is PengbaoFailure && const {403,404,410}.contains(error.statusCode)) _draftRefs.remove(key);
       if (cancel.isCompleted) throw const PengbaoFailure('生成已停止');
@@ -418,11 +443,101 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     final prompt = _prompt.text.trim();
     if (prompt.isEmpty || !_host.ready || _host.readOnly) return;
     setState(() => _error = null);
-    final ok = await _host.send(prompt);
+    final requestId = DsBotApi.newRequestId();
+    final ok = await _host.send(prompt, requestId: requestId);
     if (!mounted) return;
+    if (ok) {
+      final target = _currentDesktopTarget();
+      if (target != null) unawaited(_work.recordDesktopDispatch(target, prompt, requestId: requestId));
+    }
     if (ok && _prompt.text.trim() == prompt) _prompt.clear();
     if (!ok) setState(() => _error = _host.actionError ?? '消息未发送');
     _bottom();
+  }
+
+  DispatchTarget? _currentDesktopTarget() {
+    final targets = _work.dispatchTargets();
+    if (_host.activeRoomId != null) {
+      return targets.where((item) => item.kind == DispatchTargetKind.desktopRoom && item.id == _host.activeRoomId).firstOrNull;
+    }
+    if (_host.activeBotId != null) {
+      return targets.where((item) => item.kind == DispatchTargetKind.desktopBot && item.id == _host.activeBotId).firstOrNull;
+    }
+    return null;
+  }
+
+  DispatchTarget? _currentTarget() {
+    if (_desktopSurface) {
+      final desktop = _currentDesktopTarget();
+      if (desktop != null) return desktop;
+      return _work.defaultTarget();
+    }
+    final ws = _workspace;
+    if (ws != null) {
+      final id = ws.active;
+      final name = ws.choices.where((item) => item.id == id).firstOrNull?.title ?? '鹏宝';
+      return DispatchTarget(
+        kind: DispatchTargetKind.phoneMain,
+        id: id,
+        name: name,
+        source: WorkSource.phone,
+        subtitle: '主理鹏宝 · 手机独立执行',
+        isMain: id == 'pengbao',
+      );
+    }
+    return _work.defaultTarget();
+  }
+
+  Future<void> _dispatchSheet() async {
+    await showPengbaoDispatchSheet(
+      context,
+      work: _work,
+      current: _currentTarget(),
+      onPhoneSend: _dispatchToPhone,
+      onDesktopSent: _focusDispatchTarget,
+      onMessage: (message) {
+        if (mounted) showPengbaoBrief(context, message);
+      },
+    );
+  }
+
+  Future<void> _dispatchToPhone(DispatchTarget target, String text) async {
+    final ws = _workspace;
+    if (ws == null) return;
+    if (ws.active != target.id && ws.choices.any((item) => item.id == target.id)) {
+      await _run(() async {
+        await ws.select(target.id);
+        if (!mounted) return;
+        _showPhone = true;
+        _cachedView = null;
+        _selectBotModel();
+        _restoreDraftForCurrent();
+        _rebuild();
+      });
+    }
+    if (!mounted) return;
+    _showPhone = true;
+    _cachedView = null;
+    _prompt.text = text;
+    await _sendBot();
+  }
+
+  Future<void> _focusDispatchTarget(DispatchTarget target) async {
+    if (!mounted) return;
+    if (target.kind == DispatchTargetKind.desktopRoom && _host.activeRoomId != target.id) {
+      if (_prompt.text.isEmpty && !_desktopGenerating) await _pickDesktopRoom(target.id);
+    } else if (target.kind == DispatchTargetKind.desktopBot && _host.activeBotId != target.id) {
+      if (_prompt.text.isEmpty && !_desktopGenerating) await _pickDesktopBot(target.id);
+    }
+  }
+
+  void _openApprovalConversation(WorkApproval approval) {
+    if (approval.source != WorkSource.computer) return;
+    if (approval.roomId != null) {
+      unawaited(_pickDesktopRoom(approval.roomId!));
+    } else if (approval.botId != null) {
+      unawaited(_pickDesktopBot(approval.botId!));
+    }
   }
 
   void _stop() {
@@ -604,76 +719,22 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   }
 
   Future<void> _marketSheet() async {
-    List<MarketBot>? entries;
-    await _run(() async => entries = await _cloud.market());
-    if (entries == null || !mounted) return;
     final ws = _workspace;
     if (ws == null) return;
-    final item = await showAppSheet<MarketBot>(
+    await showPengbaoMarketSheet(
       context,
-      isScrollControlled: true,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: Text('Bot 市场'), subtitle: Text('浏览并选用更多团队 Bot')),
-            if (entries!.isEmpty) const ListTile(title: Text('暂无可见 Bot')),
-            for (final bot in entries!)
-              ListTile(
-                key: ValueKey('market-bot-${bot.id}'),
-                leading: const Icon(AppIcons.bot),
-                title: Text(bot.title),
-                subtitle: Text('${bot.source} · ${bot.description}', maxLines: 2, overflow: TextOverflow.ellipsis),
-                trailing: Text(
-                  bot.desktopOnly
-                      ? '需桌面端'
-                      : ws.choices.any((b) => b.id == bot.id && b.version == bot.version)
-                      ? '已选用'
-                      : '详情',
-                ),
-                onTap: () => Navigator.pop(sheet, bot),
-              ),
-          ],
-        ),
-      ),
+      cloud: _cloud,
+      workspace: ws,
+      work: _work,
+      models: _models,
+      onUsePhone: _usePhoneMarketBot,
     );
-    if (!mounted) return;
-    if (item == null) {
-      if (entries!.isEmpty) {
-        // Empty market still leaves a closed sheet with no selection.
-      }
-      return;
-    }
-    final use = await showAppSheet<bool>(
-      context,
-      isScrollControlled: true,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(item.title, style: Theme.of(context).textTheme.titleLarge),
-            Text('${item.source} · ${item.owner} · ${item.category} · v${item.version}'),
-            const SizedBox(height: 12),
-            Text(item.description),
-            const Divider(height: 24),
-            Text(
-              '技能 ${item.summary["skills"]} · 连接器 ${item.summary["connectors"]} · 任务 ${item.summary["tasks"]} · 工作文件 ${item.summary["workdirInit"]}',
-            ),
-            const SizedBox(height: 12),
-            if (item.desktopOnly)
-              const Text('此 Bot 依赖桌面环境，请在鹏宝桌面端使用。')
-            else ...[
-              const Text('选用后校验安装包，仅使用身份说明和文本技能。不运行脚本或桌面代理。请确认来源可信。'),
-              FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('选用并对话')),
-            ],
-          ],
-        ),
-      ),
-    );
-    if (!mounted || use != true) return;
+  }
+
+  Future<bool> _usePhoneMarketBot(MarketBot item) async {
+    final ws = _workspace;
+    if (ws == null) return false;
+    var ok = false;
     await _run(() async {
       if (!await _allowBotChange()) return;
       await ws.use(item);
@@ -683,7 +744,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
       _selectBotModel();
       _prompt.clear();
       _rebuild();
+      ok = true;
     });
+    if (!ok && mounted && _error != null) showPengbaoBrief(context, _error!);
+    return ok;
   }
 
   /// Opens the Bot market from outside (全部功能).
@@ -864,6 +928,20 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
               subtitle: const Text('挑一个现成的团队 Bot'),
               onTap: () => Navigator.pop(sheet, 'market'),
             ),
+            ListTile(
+              key: const ValueKey('create-studio'),
+              leading: const Icon(AppIcons.tip),
+              title: const Text('描述创建 Bot'),
+              subtitle: const Text('用一句话生成草稿，选择资料并试跑'),
+              onTap: () => Navigator.pop(sheet, 'studio'),
+            ),
+            ListTile(
+              key: const ValueKey('create-extract'),
+              leading: const Icon(AppIcons.summary),
+              title: const Text('从对话提炼 Bot'),
+              subtitle: const Text('只勾选需要提炼的片段'),
+              onTap: () => Navigator.pop(sheet, 'extract'),
+            ),
           ],
         ),
       ),
@@ -876,6 +954,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
         await _createGroupSheet();
       case 'market':
         await _marketSheet();
+      case 'studio':
+        await showPengbaoStudio(context, cloud: _cloud, work: _work, models: _models);
+      case 'extract':
+        await _extractSheet();
     }
   }
 
@@ -985,85 +1067,67 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   }
 
   Future<void> _approvalsSheet() async {
-    await showAppSheet<void>(
+    await showPengbaoWorkCenter(context, _work, onOpenConversation: _openApprovalConversation);
+  }
+
+  Future<void> _knowledgeSheet() async {
+    await showPengbaoKnowledgeSheet(
       context,
-      isScrollControlled: true,
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: ListenableBuilder(
-          listenable: _host,
-          builder: (context, _) {
-            final items = _host.approvals;
-            final actionable = _host.ready && !_host.readOnly;
-            return SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SheetTitleBar('审批'),
-                  ListTile(
-                    dense: true,
-                    title: Text(actionable ? '需要你确认的操作会出现在这里' : '桌面离线，审批需桌面在线后处理'),
-                  ),
-                  if (items.isEmpty)
-                    const Padding(padding: EdgeInsets.all(20), child: Text('暂无待审批操作')),
-                  for (final item in items)
-                    Builder(
-                      builder: (context) {
-                        final bot = _host.team?.bot(item.botId);
-                        final title = [
-                          if (bot != null && bot.name.isNotEmpty) bot.name,
-                          if (item.tool.isNotEmpty) item.tool else '需要确认',
-                        ].join(' · ');
-                        return Card(
-                          margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(title, style: Theme.of(context).textTheme.titleSmall),
-                                const SizedBox(height: 6),
-                                Text(item.reason.isEmpty ? '桌面 Bot 请求执行操作' : item.reason),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    FilledButton(
-                                      key: ValueKey('approval-allow-${item.id}'),
-                                      onPressed: actionable
-                                          ? () => unawaited(_decideApproval(item.id, allow: true))
-                                          : null,
-                                      child: const Text('允许'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    OutlinedButton(
-                                      key: ValueKey('approval-deny-${item.id}'),
-                                      onPressed: actionable
-                                          ? () => unawaited(_decideApproval(item.id, allow: false))
-                                          : null,
-                                      child: const Text('拒绝'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
+      cloud: _cloud,
+      host: _host,
+      onAddReference: (ref) {
+        if (!mounted) return;
+        setState(() => _draftRefs[_conversationKey] = [..._refs.where((item) => item.key != ref.key), ref]);
+        showPengbaoBrief(context, '已添加资料引用：${ref.name}');
+      },
+      onOpenMemory: () {
+        if (mounted) unawaited(_memorySheet());
+      },
     );
   }
 
-  Future<void> _decideApproval(String id, {required bool allow}) async {
-    final ok = await _host.answerApproval(id, allow: allow);
-    if (!ok && mounted) showPengbaoBrief(context, _host.actionError ?? '审批未完成');
+  Future<void> _extractSheet() async {
+    final messages = <({String? id, String? messageId, String role, String text, DateTime? time})>[];
+    if (_desktopSurface) {
+      for (final item in _host.items) {
+        if (item.text.trim().isEmpty) continue;
+        if (item.kind == DsBotItemKind.user ||
+            item.kind == DsBotItemKind.bot ||
+            item.kind == DsBotItemKind.answer ||
+            item.kind == DsBotItemKind.unknown) {
+          messages.add((
+            id: item.id,
+            messageId: item.id,
+            role: item.kind == DsBotItemKind.user ? 'user' : 'assistant',
+            text: item.text,
+            time: item.time,
+          ));
+        }
+      }
+    } else {
+      for (final message in _messages()) {
+        final content = message['content'];
+        final text = content is String ? content : '';
+        if (text.trim().isEmpty) continue;
+        messages.add((id: null, messageId: null, role: message['role'] == 'user' ? 'user' : 'assistant', text: text, time: null));
+      }
+    }
+    if (!mounted) return;
+    final selected = await showConversationPicker(context, messages, title: '从对话提炼工作方法');
+    if (!mounted || selected == null || selected.isEmpty) return;
+    try {
+      final session = _desktopSurface ? _host.activeConversation : _conversationKey;
+      final extracted = localExtractDraft(selected, sessionId: session);
+      await showPengbaoStudio(
+        context,
+        cloud: _cloud,
+        work: _work,
+        seed: StudioSeed(source: 'conversation', excerpts: selected, extracted: extracted, sessionId: session),
+        models: _models,
+      );
+    } on Object catch (error) {
+      if (mounted) showPengbaoBrief(context, error is WorkFailure ? error.message : '$error');
+    }
   }
 
   Future<void> _answerQuestion(DsBotQuestion question, List<String> selected) async {
@@ -1142,15 +1206,6 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                 },
                 icon: const Icon(AppIcons.newChat, size: 19),
               ),
-              TextButton.icon(
-                key: const ValueKey('bots-drawer-new'),
-                onPressed: _busy ? null : () {
-                  _closeDrawer();
-                  unawaited(_createSheet());
-                },
-                icon: const Icon(AppIcons.add, size: 18),
-                label: const Text('新建'),
-              ),
             ],
           ),
         ),
@@ -1165,7 +1220,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
               if (desktop) ...[
                 if (_host.bots.isEmpty)
                   const Padding(padding: EdgeInsets.all(12), child: Text('桌面 Host 暂无 Bot')),
-                for (final bot in _host.bots)
+                for (final bot in _sortedBots)
                   PengbaoSideRow(
                     key: ValueKey('desk-bot-row-${bot.id}'),
                     icon: AppIcons.bot,
@@ -1236,7 +1291,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                     padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
                     child: Text('桌面缓存 · 只读', style: AppType.eyebrow(color: colors.textTertiary)),
                   ),
-                  for (final bot in _host.bots)
+                  for (final bot in _sortedBots)
                     PengbaoSideRow(
                       key: ValueKey('desk-bot-row-${bot.id}'),
                       icon: AppIcons.bot,
@@ -1294,6 +1349,26 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                 },
               ),
               PengbaoSideRow(
+                key: const ValueKey('bots-knowledge'),
+                icon: AppIcons.lock,
+                title: '资料与记忆',
+                subtitle: '个人、Bot、项目与团队范围',
+                onTap: () {
+                  _closeDrawer();
+                  unawaited(_knowledgeSheet());
+                },
+              ),
+              PengbaoSideRow(
+                key: const ValueKey('bots-extract'),
+                icon: AppIcons.summary,
+                title: '从对话提炼 Bot',
+                subtitle: '勾选片段提炼规则，不复制原对话',
+                onTap: () {
+                  _closeDrawer();
+                  unawaited(_extractSheet());
+                },
+              ),
+              PengbaoSideRow(
                 key: const ValueKey('bots-market'),
                 icon: AppIcons.allFeatures,
                 title: 'Bot 市场',
@@ -1318,97 +1393,68 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     );
   }
 
-  Widget _tasksPanel() {
+  Widget _tasksPanel() => PengbaoWorkTasksPanel(
+    work: _work,
+    activeTitle: _activeTitle,
+    onClose: _closeTasks,
+    onOpenConversation: _openApprovalConversation,
+  );
+
+  Widget _dispatchBar(BuildContext context) {
+    final target = _currentTarget();
+    if (target == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final tasks = _host.tasks;
-    final ready = _host.ready;
-    final explanation = ready
-        ? '桌面 Host 当前没有进行中的任务。'
-        : _host.hasCachedData
-        ? '桌面离线，暂无缓存任务；连接桌面 Host 后显示真实任务。'
-        : '桌面离线且无缓存，连接桌面 Host 后显示真实任务。';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
-          child: Row(
-            children: [
-              Text('任务', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              TextButton(onPressed: _closeTasks, child: const Text('关闭')),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: Text(
-            '$_activeTitle · ${ready ? '桌面 Host 在线' : '桌面离线'}',
-            style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
-          ),
-        ),
-        Expanded(
-          child: tasks.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(AppIcons.todo, size: 38, color: colors.textTertiary),
-                        const SizedBox(height: 12),
-                        Text('暂无任务', style: theme.textTheme.titleMedium),
-                        const SizedBox(height: 6),
-                        Text(
-                          explanation,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary, height: 1.5),
-                        ),
-                      ],
+    final cached = target.source == WorkSource.computer && !_host.ready;
+    final progress = _work.currentProgress(phoneGenerating: _phoneGenerating);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('bots-dispatch-bar'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: _busy ? null : () => unawaited(_dispatchSheet()),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(AppIcons.botRole, size: 14, color: colors.textTertiary),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '分派给 ${target.name}',
+                    key: const ValueKey('bots-dispatch-target'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                WorkSourceChip(source: target.source, cached: cached),
+                if (progress != null) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      progress,
+                      key: const ValueKey('bots-dispatch-progress'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary),
                     ),
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                  itemCount: tasks.length,
-                  itemBuilder: (context, index) {
-                    final task = tasks[index];
-                    return Card(
-                      key: ValueKey('task-row-${task.id}'),
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      child: ListTile(
-                        dense: true,
-                        title: Text(task.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(
-                          [
-                            if (task.botName.isNotEmpty) task.botName,
-                            task.statusLabel,
-                            if (task.summary?.isNotEmpty == true) task.summary!,
-                            if (task.error?.isNotEmpty == true) task.error!,
-                          ].join(' · '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: (task.running ? theme.colorScheme.primary : colors.textTertiary).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            task.statusLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: task.running ? theme.colorScheme.primary : colors.textTertiary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                ],
+                const SizedBox(width: 4),
+                Icon(AppIcons.dropdown, size: 14, color: colors.textTertiary),
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
     );
   }
 
@@ -1525,7 +1571,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final approvals = _host.approvals;
+    final approvals = _work.pendingApprovals;
     return SafeArea(
       bottom: false,
       child: Padding(
@@ -1863,6 +1909,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (_ready) PengbaoUpdateBanner(updater: _session.updater),
+                        _dispatchBar(context),
                         if (generating) PengbaoGeneratingHint(remote: _desktop),
                         if (_cachedDesktop) ...[
                           ReadOnlyBar(

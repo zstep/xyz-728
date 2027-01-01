@@ -26,6 +26,8 @@ part 'pengbao_sharing.dart';
 part 'pengbao_platform.dart';
 part 'pengbao_task_artifacts.dart';
 part 'pengbao_market.dart';
+part 'pengbao_market_api.dart';
+part 'pengbao_cloud_work_api.dart';
 part 'pengbao_bots.dart';
 part 'pengbao_bot_run.dart';
 part 'pengbao_cloud.dart';

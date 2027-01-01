@@ -14,6 +14,7 @@ import '../../pengbao/pengbao_computer.dart';
 import '../../pengbao/pengbao_relay.dart' show DesktopDevice;
 import '../../pengbao/pengbao_service.dart';
 import '../../pengbao/pengbao_voice.dart';
+import '../../pengbao/pengbao_work.dart';
 import '../../state/attachments.dart';
 import '../../state/settings_state.dart';
 import '../chat/chat_chrome.dart';
@@ -37,6 +38,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_widgets.dart';
 import 'pengbao_library_picker.dart';
+import 'pengbao_studio_sheet.dart';
 
 class PengbaoSessionTab extends ConsumerStatefulWidget {
   const PengbaoSessionTab({
@@ -866,6 +868,38 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     });
   }
 
+  Future<void> _extractWork() async {
+    final chat = _chat;
+    if (chat == null) return;
+    final messages = <({String? id, String? messageId, String role, String text, DateTime? time})>[];
+    for (final node in chat.path) {
+      final role = node['role'] == 'user' ? 'user' : 'assistant';
+      final content = node['content'];
+      final text = content is String
+          ? content
+          : (content is List
+                ? content.whereType<Map>().map((part) => part['text'] ?? '').join('\n')
+                : '');
+      if (text.trim().isEmpty) continue;
+      final id = node['id'] is String ? node['id'] as String : null;
+      messages.add((id: id, messageId: id, role: role, text: text, time: null));
+    }
+    if (!mounted) return;
+    final selected = await showConversationPicker(context, messages, title: '从对话提炼工作方法');
+    if (!mounted || selected == null || selected.isEmpty) return;
+    try {
+      final extracted = localExtractDraft(selected, sessionId: chat.id);
+      await showPengbaoStudio(
+        context,
+        cloud: _cloud,
+        seed: StudioSeed(source: 'conversation', chatId: chat.id, excerpts: selected, extracted: extracted, sessionId: chat.id),
+        models: _models,
+      );
+    } on Object catch (error) {
+      if (mounted) showPengbaoBrief(context, error is WorkFailure ? error.message : '$error');
+    }
+  }
+
   Widget _drawerContent() {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
@@ -893,6 +927,15 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 } : null,
                 icon: const Icon(AppIcons.add, size: 18),
                 label: const Text('新对话'),
+              ),
+              IconButton(
+                key: const ValueKey('session-extract'),
+                tooltip: '提炼为 Bot',
+                onPressed: _ready && _editable && !_remote && _chat != null && _turn == null ? () {
+                  _closeDrawer();
+                  unawaited(_extractWork());
+                } : null,
+                icon: const Icon(AppIcons.summary, size: 19),
               ),
               IconButton(
                 key: const ValueKey('session-refresh'),
