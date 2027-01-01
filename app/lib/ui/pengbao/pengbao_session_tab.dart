@@ -37,7 +37,9 @@ import '../shell/brand_mark.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_widgets.dart';
+import 'pengbao_desktop_model_sheet.dart';
 import 'pengbao_library_picker.dart';
+import 'pengbao_session_approval.dart';
 import 'pengbao_studio_sheet.dart';
 
 class PengbaoSessionTab extends ConsumerStatefulWidget {
@@ -656,6 +658,11 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
 
   Future<void> _modelsSheet() async {
     if (!_editable) return;
+    if (_remote) {
+      if (!_computer.ready) return;
+      await showPengbaoDesktopModelSheet(context, computer: _computer);
+      return;
+    }
     final picked = await showPengbaoModelSheet(context, _models, _model);
     if (mounted && picked != null) {
       setState(() {
@@ -1234,6 +1241,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     final modelLabel = selectedModel == null
         ? null
         : shortModelName(selectedModel.name.isEmpty ? selectedModel.id : selectedModel.name);
+    final desktopModelLabel = remote ? pengbaoDesktopModelLabel(desk) : null;
+    final shownModelLabel = remote ? (desk.ready ? desktopModelLabel ?? '选择模型' : null) : modelLabel;
     final deviceName = desk.device?.name ?? l10n.commonRemoteHost;
     final statusLabel = remote
         ? (offline
@@ -1298,9 +1307,9 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 onTitleTap: _openDrawer,
                 onNewChat: _ready && _editable && !offline ? () => _open(null) : null,
                 scrolledUnder: _edges.scrolledUnder,
-                trailing: remote || modelLabel == null
+                trailing: shownModelLabel == null
                     ? null
-                    : ModelChip.custom(label: modelLabel, onTap: _modelsSheet, grouped: true),
+                    : ModelChip.custom(label: shownModelLabel, onTap: _modelsSheet, grouped: true),
               ),
               palette: const SizedBox.shrink(),
               body: Padding(
@@ -1336,6 +1345,12 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 else ...[
                   if (generating || remoteRunning) PengbaoGeneratingHint(remote: remote),
                   if (pendingTurn != null) _pending(pendingTurn),
+                  if (remote && desk.ready)
+                    for (final request in desk.approvals)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: PengbaoSessionApprovalCard(computer: desk, request: request),
+                      ),
                   ComposerSlot(
                     builder: (context, keyboardInset, maxLines) => Composer(
                       key: ObjectKey(prompt),
@@ -1366,10 +1381,10 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                           ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
                           : null,
                       voice: remote ? _remoteVoice : _cloudVoice,
-                      footer: viewport.composerOpens && !remote && modelLabel != null
+                      footer: viewport.composerOpens && shownModelLabel != null
                           ? ComposerFootPill(
-                              label: modelLabel,
-                              semanticsLabel: l10n.viewModelLabel(modelLabel),
+                              label: shownModelLabel,
+                              semanticsLabel: l10n.viewModelLabel(shownModelLabel),
                               onTap: _modelsSheet,
                             )
                           : null,

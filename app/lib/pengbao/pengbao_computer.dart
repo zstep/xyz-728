@@ -36,6 +36,20 @@ class PengbaoComputer extends ChangeNotifier {
   bool _auto = false;
   bool _paused = false;
 
+  /// Desktop `models/catalog` for the connected host.
+  ModelCatalog? catalog;
+  bool modelsLoading = false;
+  String? modelsError;
+  String? modelProblem;
+  bool _modelSwitching = false;
+  ModelSelection? _modelSelection;
+  ModelSelection? _pendingModel;
+  int _modelEpoch = 0;
+  int _followModelEpoch = 0;
+  final Map<String, ApprovalRequest> _approvals = {};
+  final Map<String, ApprovalDecision> _answering = {};
+  final Map<String, ToolCallPart> _toolCalls = {};
+
   int _selection = 0;
 
   bool get ready => _client != null && _relay?.connected == true;
@@ -49,6 +63,30 @@ class PengbaoComputer extends ChangeNotifier {
   bool get remote => device != null && (ready || offline);
   bool get offline => _offline && _viewing != null;
   bool get pending => _connecting && _viewing != null && !ready;
+
+  /// Current or pending model of the viewed desktop session.
+  ModelSelection? get modelSelection {
+    final id = active;
+    if (id == null) return _pendingModel ?? catalog?.defaultSelection;
+    return _modelSelection ?? _sessionModel(id) ?? catalog?.defaultSelection;
+  }
+
+  /// Pending permission approvals for the session on screen.
+  List<ApprovalRequest> get approvals {
+    final id = active;
+    if (id == null) return const [];
+    return [
+      for (final request in _approvals.values)
+        if (request.sessionId == id) request,
+    ];
+  }
+
+  ApprovalDecision? approvalDecision(String eventId) => _answering[eventId];
+
+  ToolCallPart? toolCallFor(String? callId) => callId == null ? null : _toolCalls[callId];
+
+  ModelSelection? _sessionModel(String id) =>
+      sessions.where((row) => row.sessionId == id).firstOrNull?.projections.nextModel;
 
   Future<void> discover({bool auto = false}) async {
     if (_discovering) return;
@@ -141,6 +179,18 @@ class PengbaoComputer extends ChangeNotifier {
     unawaited(relay?.close());
     _connecting = false;
     loading = false;
+    _approvals.clear();
+    _answering.clear();
+    _toolCalls.clear();
+    catalog = null;
+    modelsLoading = false;
+    modelsError = null;
+    modelProblem = null;
+    _modelSwitching = false;
+    _modelSelection = null;
+    _pendingModel = null;
+    _modelEpoch++;
+    _followModelEpoch = _modelEpoch;
     if (!clearView) return;
     if (keepCache) unawaited(_cacheActive());
     _viewing = null;
@@ -236,6 +286,7 @@ class PengbaoComputer extends ChangeNotifier {
       _connecting = false;
       _hostEvents?.cancel();
       _hostEvents = client.hostEvents.listen(_onHostEvent);
+      unawaited(refreshModels());
       await refresh();
       if (resume != null && ready && sessions.any((s) => s.sessionId == resume)) open(resume);
     } catch (_) {
@@ -369,6 +420,7 @@ class PengbaoComputer extends ChangeNotifier {
 
   void open(String? id) {
     if (ready && active != null) unawaited(_cacheActive());
+    final same = id != null && id == active;
     unawaited(_events?.cancel());
     _events = null;
     active = id;
@@ -376,6 +428,15 @@ class PengbaoComputer extends ChangeNotifier {
     partial = '';
     problem = null;
     running = false;
+    _approvals.clear();
+    _answering.clear();
+    _toolCalls.clear();
+    _modelEpoch++;
+    _followModelEpoch = _modelEpoch;
+    if (!same) {
+      _pendingModel = null;
+      _modelSelection = id == null ? null : _sessionModel(id);
+    }
     if (ready && id != null) {
       final client = _client!;
       running = sessions.any((s) => s.sessionId == id && s.running);
@@ -410,10 +471,29 @@ class PengbaoComputer extends ChangeNotifier {
 
   Future<void> send(String prompt, VoidCallback accepted) => _request((client) async {
     if (active == null) {
+      final pending = _pendingModel;
       final created = await client.createSession();
       if (_client != client) return;
       if (created.sessionId.isEmpty) throw const PengbaoFailure('电脑创建会话失败');
       open(created.sessionId);
+      if (pending != null) {
+        try {
+          final selected = await client.setModelResult(
+            created.sessionId,
+            provider: pending.provider,
+            model: pending.model,
+            reasoningEffort: pending.reasoningEffort,
+          );
+          if (_client == client && active == created.sessionId) {
+            _modelSelection = selected.selected;
+            _modelEpoch++;
+            notifyListeners();
+          }
+        } catch (error) {
+          if (_client == client) problem = _describeModel(error);
+          return;
+        }
+      }
     }
     running = true;
     try {
@@ -427,10 +507,102 @@ class PengbaoComputer extends ChangeNotifier {
 
   Future<void> cancel() => _request((client) => client.cancel(active!));
 
+  /// Loads the connected desktop's `models/catalog` (kept per connection).
+  Future<void> refreshModels({bool force = false}) async {
+    final client = _client;
+    if (client == null || !ready) return;
+    if (!force && (catalog != null || modelsLoading)) return;
+    modelsLoading = true;
+    modelsError = null;
+    notifyListeners();
+    try {
+      final value = await client.listModels();
+      if (_client != client) return;
+      catalog = value;
+    } catch (error) {
+      if (_client != client) return;
+      modelsError = _describeModels(error);
+    } finally {
+      if (_client == client) {
+        modelsLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Switches the desktop session's model, or holds the choice until the new
+  /// desktop session is created.
+  Future<bool> selectModel(ModelSelection selection) async {
+    final client = _client;
+    if (client == null || !ready) return false;
+    final id = active;
+    if (id == null) {
+      _pendingModel = selection;
+      _modelSelection = selection;
+      modelProblem = null;
+      notifyListeners();
+      return true;
+    }
+    if (_modelSwitching) return false;
+    _modelSwitching = true;
+    modelProblem = null;
+    notifyListeners();
+    try {
+      final result = await client.setModelResult(
+        id,
+        provider: selection.provider,
+        model: selection.model,
+        reasoningEffort: selection.reasoningEffort,
+      );
+      if (_client != client || active != id) return false;
+      _modelSelection = result.selected;
+      _modelEpoch++;
+      return true;
+    } catch (error) {
+      if (_client == client && active == id) modelProblem = _describeModel(error);
+      return false;
+    } finally {
+      if (_client == client) {
+        _modelSwitching = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Answers one pending desktop permission approval through `$events/result`.
+  Future<bool> respondApproval(ApprovalRequest request, ApprovalDecision decision) async {
+    final client = _client;
+    if (client == null || !ready || _answering.containsKey(request.eventId)) return false;
+    if (!_approvals.containsKey(request.eventId)) return false;
+    _answering[request.eventId] = decision;
+    problem = null;
+    notifyListeners();
+    try {
+      await client.respondApproval(request, decision);
+      if (_client != client) return false;
+      _approvals.remove(request.eventId);
+      _answering.remove(request.eventId);
+      notifyListeners();
+      return true;
+    } catch (error) {
+      if (_client != client) return false;
+      _answering.remove(request.eventId);
+      problem = _describeApproval(error);
+      notifyListeners();
+      return false;
+    }
+  }
+
   void _event(DshEvent event) {
     if (event is SessionSnapshotEvent) {
       messages.clear();
       partial = '';
+      _toolCalls.clear();
+      if (_modelEpoch == _followModelEpoch) {
+        _modelSelection = event.projections.nextModel ?? _modelSelection;
+      } else {
+        _followModelEpoch = _modelEpoch;
+      }
       for (final record in event.events) {
         _apply(record);
       }
@@ -451,8 +623,20 @@ class PengbaoComputer extends ChangeNotifier {
       case UserMessageEvent(:final message):
         messages.add({'role': 'user', 'content': message.text});
       case AssistantMessageEvent(:final message):
+        for (final part in message.parts.whereType<ToolCallPart>()) {
+          if (part.id.isNotEmpty) _toolCalls[part.id] = part;
+        }
         partial = '';
         if (message.text.isNotEmpty) messages.add({'role': 'assistant', 'content': message.text});
+      case ToolCallEvent(:final callId, :final name, :final arguments):
+        if (callId.isNotEmpty) _toolCalls[callId] = ToolCallPart(id: callId, name: name, arguments: arguments);
+      case ModelSelectedEvent(:final selection):
+        if (selection != null) _modelSelection = selection;
+      case ApprovalRequestedEvent(:final request):
+        if (request.sessionId == active) _approvals[request.eventId] = request;
+      case HostRequestCancelledEvent(:final eventId):
+        _approvals.remove(eventId);
+        _answering.remove(eventId);
       case AssistantChunkEvent(chunk: TextDeltaChunk(:final text)):
         partial += text;
       case TurnStartedEvent():
@@ -464,6 +648,36 @@ class PengbaoComputer extends ChangeNotifier {
       default:
         break;
     }
+  }
+
+  bool _isGenericHostError(DshRemoteException error) =>
+      error.code == 'HOST_ERROR' || error.message.trim() == 'Desktop request failed';
+
+  String _describeModel(Object error) {
+    if (error is DshRemoteException) {
+      if (error.code == 'METHOD_NOT_ALLOWED') return '电脑端暂不支持切换模型';
+      if (error.code == 'session/not-found' || error.code == 'session/removed') return '会话已不可用，请刷新';
+      if (!_isGenericHostError(error) && error.message.trim().isNotEmpty) return error.message.trim();
+    }
+    return '切换模型失败，请稍后重试';
+  }
+
+  String _describeModels(Object error) {
+    if (error is DshRemoteException) {
+      if (error.code == 'METHOD_NOT_ALLOWED') return '电脑端暂不支持读取模型列表';
+      if (!_isGenericHostError(error) && error.message.trim().isNotEmpty) return error.message.trim();
+    }
+    return '无法读取电脑端模型列表，请稍后重试';
+  }
+
+  String _describeApproval(Object error) {
+    if (error is StateError) return '该审批已失效，请刷新会话';
+    if (error is DshRemoteException) {
+      if (error.code == 'METHOD_NOT_ALLOWED') return '电脑端暂不支持手机处理审批';
+      if (error.code == 'bot/stale' || error.message.contains('no longer')) return '该审批已失效，请刷新会话';
+      if (!_isGenericHostError(error) && error.message.trim().isNotEmpty) return error.message.trim();
+    }
+    return _describe(error);
   }
 
   @override
