@@ -49,6 +49,16 @@ class _Desk {
     },
   ];
   bool approve = true;
+  bool acceptPrompt = true;
+  bool echoPrompt = true;
+  bool failList = false;
+  bool liveDuringPage = false;
+  bool rejectOversized = false;
+  bool shrinkPages = false;
+  final frameSizes = <int>[];
+  final windows = <int>[];
+  final pageRequests = <CloudJson>[];
+
   bool offline = false;
   HttpServer? _server;
   WebSocket? _socket;
@@ -71,6 +81,7 @@ class _Desk {
     final socket = await WebSocketTransformer.upgrade(request);
     _socket = socket;
     _received = _sent = 0;
+    _follow = null;
     try {
       await for (final raw in socket) {
         final frame = jsonDecode(raw as String) as CloudJson;
@@ -103,15 +114,19 @@ class _Desk {
                 if (method == 'session/prompt') prompts.add(_object(args['request']));
                 final value = switch (method) {
                   'session/list' => {'items': sessionRows},
+                  'session/page' => _page(_object(args['request'])),
+                  'session/prompt' => {'accepted': acceptPrompt},
                   'session/create' => {'sessionId': _session},
                   _ => null,
                 };
                 _data({
                   'type': 'server-response',
                   'rpcId': payload['rpcId'],
-                  'result': {'ok': true, 'value': value},
+                  'result': method == 'session/list' && failList
+                      ? {'ok': false, 'error': {'code': 'HOST_ERROR', 'message': 'Desktop request failed'}}
+                      : {'ok': true, 'value': value},
                 });
-                if (method == 'session/prompt') await _reply();
+                if (method == 'session/prompt' && acceptPrompt && echoPrompt) await _reply();
               case 'open':
                 final endpoint = payload['endpoint'] as String;
                 opened.add(endpoint);
@@ -119,15 +134,15 @@ class _Desk {
                 if (endpoint == r'$events') {
                   _events = stream;
                   _item(_events, {'type': 'ready', 'clientId': 'desk', 'host': {}});
-                } else {
+                } else if (endpoint == 'session/follow') {
                   _follow = stream;
                   _delivered = _records.length;
                   _item(_follow, {
                     'type': 'snapshot',
                     'header': {'version': 4, 'id': _session, 'createdAt': 1},
-                    'cursor': _records.length,
-                    'records': _records,
-                    'hasMore': false,
+                    'projections': {'asOfSeq': _records.length - 1, 'values': {}},
+                    'assistantStream': {'revision': 0},
+                    ..._page(_object(_object(payload['payload'])['args'])['request'] as CloudJson),
                   });
                 }
               case 'cancel':
@@ -140,6 +155,62 @@ class _Desk {
     }
   }
 
+  bool _isMessage(CloudJson record) {
+    final type = _object(record['event'])['type'];
+    return type == 'user/message' || type == 'assistant/message';
+  }
+
+  // Matches 0.16.0.22 for an append-only, single-turn log. `shrinkPages` mirrors
+  // the post-c4e619b relay: an over-budget page keeps only the newest message
+  // group as a suffix, reports hasMore and preserves the original cursor.
+  CloudJson _page(CloudJson request) {
+    expect(request['address'], containsPair('kind', 'session'));
+    pageRequests.add(Map<String, Object?>.from(request));
+    final limit = request['maxMessages'] as int;
+    windows.add(limit);
+    final cursor = request['throughSeq'] as int? ?? _records.length - 1;
+    final end = request['beforeSeq'] as int? ?? cursor + 1;
+    var start = end;
+    var count = 0;
+    while (start > 0 && count < limit) {
+      final type = _records[--start]['event']['type'];
+      if (type == 'user/message' || type == 'assistant/message') count++;
+    }
+    if (request.containsKey('beforeSeq') && liveDuringPage) {
+      liveDuringPage = false;
+      addText('live');
+      _item(_follow, _records.last);
+      _delivered = _records.length;
+    }
+    var rows = _records.sublist(start, end);
+    if (shrinkPages && rows.length > 1) {
+      var cut = rows.length - 1;
+      while (cut > 0 && !_isMessage(rows[cut])) {
+        cut--;
+      }
+      if (cut > 0 && _isMessage(rows[cut])) {
+        rows = rows.sublist(cut);
+        start += cut;
+      }
+    }
+    return {'cursor': cursor, 'records': rows, 'hasMore': start > 0};
+  }
+
+  void addText(String text, {int padding = 0}) {
+    _event('assistant/message', _records.length, {
+      'turn': 1,
+      'step': 1,
+      'message': {
+        'role': 'assistant',
+        'content': [
+          if (padding > 0) {'type': 'reasoning', 'text': 'x' * padding},
+          {'type': 'text', 'text': text},
+        ],
+        'source': {'kind': 'model'},
+      },
+    });
+  }
+
   // What the desktop host emits once a phone prompt is accepted. A phone that
   // is not following yet reads them from its next snapshot.
   Future<void> _reply() async {
@@ -147,7 +218,7 @@ class _Desk {
     _event('user/message', seq, {
       'content': prompts.last['content'],
       'role': 'user',
-      'source': {'kind': 'user'},
+      'source': {'kind': 'user', 'rpcId': prompts.last['requestId']},
     });
     _event('turn/start', seq + 1, {'turn': 1});
     _event('assistant/message', seq + 2, {
@@ -206,11 +277,93 @@ class _Desk {
 
   void _item(String? stream, Object value) => _data({'type': 'item', 'streamId': stream, 'value': value});
 
-  void _data(CloudJson payload) {
+  // c4e619b keeps the newest complete message group of an over-budget history
+  // frame; anything else indivisible becomes a scoped FRAME_TOO_LARGE error.
+  CloudJson? _smaller(CloudJson payload) {
+    Map<String, Object?>? shrink(Map value) {
+      final records = value['records'];
+      if (records is! List || records.length < 2 || value['hasMore'] is! bool) return null;
+      var cut = records.length - 1;
+      while (cut > 0 && !_isMessage(_object(records[cut]))) {
+        cut--;
+      }
+      if (cut == 0 || !_isMessage(_object(records[cut]))) return null;
+      return {...Map<String, Object?>.from(value), 'records': records.sublist(cut), 'hasMore': true};
+    }
+
+    final value = payload['value'];
+    if (payload['type'] == 'item' && value is Map && value['type'] == 'snapshot') {
+      final next = shrink(value);
+      return next == null ? null : {...payload, 'value': next};
+    }
+    final result = payload['result'];
+    if (payload['type'] == 'server-response' && result is Map && result['ok'] == true) {
+      final body = result['value'];
+      if (body is Map && body['cursor'] is int) {
+        final next = shrink(body);
+        return next == null
+            ? null
+            : {
+                ...payload,
+                'result': {...Map<String, Object?>.from(result), 'value': next},
+              };
+      }
+    }
+    return null;
+  }
+
+  CloudJson? _rejected(CloudJson payload) {
+    const error = {'code': 'FRAME_TOO_LARGE', 'message': 'Desktop response exceeds the mobile frame limit'};
+    final stream = payload['streamId'];
+    if (payload['type'] == 'item' && stream is String) {
+      if (stream == _follow) _follow = null;
+      return {'type': 'error', 'streamId': stream, 'error': error};
+    }
+    if (payload['type'] == 'server-response' && payload['rpcId'] is String) {
+      return {
+        'type': 'server-response',
+        'rpcId': payload['rpcId'],
+        'result': {'ok': false, 'error': error},
+      };
+    }
+    return null;
+  }
+
+  void _data(CloudJson original) {
     final socket = _socket;
     if (socket == null || socket.readyState != WebSocket.open) return;
     try {
-      socket.add(jsonEncode({'type': 'data', 'session_id': _session, 'seq': ++_sent, 'payload': payload}));
+      var payload = original;
+      while (true) {
+        final seq = _sent + 1;
+        final frame = jsonEncode({'type': 'data', 'session_id': _session, 'seq': seq, 'payload': payload});
+        final size = utf8.encode(frame).length;
+        frameSizes.add(size);
+        if (size <= 1024 * 1024) {
+          _sent = seq;
+          socket.add(frame);
+          return;
+        }
+        if (!rejectOversized) {
+          socket.add(jsonEncode({'type': 'disconnected', 'session_id': _session, 'reason': 'offline'}));
+          unawaited(socket.close(1000));
+          return;
+        }
+        final smaller = _smaller(payload);
+        if (smaller != null) {
+          payload = smaller;
+          continue;
+        }
+        _sent = seq;
+        final rejected = _rejected(payload);
+        if (rejected == null) {
+          socket.add(jsonEncode({'type': 'disconnected', 'session_id': _session, 'reason': 'offline'}));
+          unawaited(socket.close(1000));
+          return;
+        }
+        socket.add(jsonEncode({'type': 'data', 'session_id': _session, 'seq': seq, 'payload': rejected}));
+        return;
+      }
     } on Object {
       // The phone hung up first.
     }
@@ -507,7 +660,9 @@ void main() {
 
     desk.known = [studio];
     await offline.discover();
-    await _until(() => offline.ready && offline.active == _session && offline.messages.length == 2);
+    await _until(
+      () => offline.ready && !offline.loading && offline.active == _session && offline.messages.length == 2,
+    );
     expect(offline.offline, isFalse);
     expect(offline.device?.online, isTrue);
     computer.dispose();
@@ -537,6 +692,202 @@ void main() {
     await _until(() => computer.ready && !computer.loading);
     expect(computer.device, const DesktopDevice(id: _uuid, name: 'Studio'));
     expect(computer.offline, isFalse);
+  });
+
+  test('desktop initial list failure keeps the channel, without opening an unselected session', () async {
+    await connect('android');
+    desk.failList = true;
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    expect(computer.problem, isNotNull);
+    var sent = false;
+    await computer.send('not synchronized', () => sent = true);
+    expect(sent, isFalse);
+    expect(desk.prompts, isEmpty);
+    desk.failList = false;
+    await computer.refresh();
+    expect(computer.sessions.single.title, 'Phone task');
+    expect(desk.opened, [r'$events']);
+    expect(desk.hellos, hasLength(1));
+  });
+
+  test('desktop paged history survives three reconnects and live events during paging', () async {
+    await connect('android');
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    final expected = [for (var i = 0; i < 20; i++) 'row-$i'];
+    for (final text in expected) {
+      desk.addText(text, padding: 96000);
+    }
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    expect(desk.windows, isEmpty);
+    desk.liveDuringPage = true;
+    computer.open(_session);
+    expected.add('live');
+    await _until(() => computer.offline || computer.messages.length == expected.length);
+    expect(computer.ready, isTrue, reason: 'frame bytes: ${desk.frameSizes}');
+    expect(computer.messages.map((m) => m['content']), expected);
+    final selected = <String?>[];
+    computer.addListener(() => selected.add(computer.active));
+    for (var i = 0; i < 3; i++) {
+      await desk.drop();
+      await _until(() => computer.offline);
+      final before = desk.windows.length;
+      await computer.discover();
+      await _until(() => desk.windows.length > before && computer.ready && !computer.syncing &&
+          computer.messages.length == expected.length);
+      expect(computer.messages.map((m) => m['content']), expected);
+    }
+    expect(desk.frameSizes, everyElement(lessThanOrEqualTo(1024 * 1024)));
+    expect(desk.hellos, hasLength(4));
+    expect(selected, everyElement(_session));
+    var accepted = false;
+    await computer.send('after reconnect', () => accepted = true);
+    await _until(() => !computer.running && computer.messages.length == expected.length + 2);
+    expect(accepted, isTrue);
+    expect(desk.prompts.single['sessionId'], _session);
+    expect(desk.hellos.last['device_id'], _uuid);
+    expect(desk._records[expected.length]['event']['data']['source']['rpcId'], desk.prompts.single['requestId']);
+    computer.open(null);
+    computer.open(_session);
+    await _until(() => computer.messages.length == expected.length + 2);
+    expect(computer.messages.map((m) => m['content']), [...expected, 'after reconnect', 'done']);
+  });
+
+  test('desktop oversized single event stops automatic replay, retains cached selection', () async {
+    await connect('android');
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    desk.addText('oversized', padding: 1024 * 1024);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    computer.open(_session);
+    await _until(() => computer.offline);
+    for (var i = 0; i < 3; i++) {
+      await computer.discover();
+      await _until(() => !computer.pending && !computer.loading && (computer.offline || computer.problem != null));
+    }
+    expect(desk.windows, [6, 1]);
+    expect(computer.active, _session);
+    expect(computer.problem, isNotNull);
+    expect(computer.ready, isTrue);
+  });
+
+  test('desktop prompt requires acceptance and the matching stored user event', () async {
+    await connect('android');
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    var accepted = false;
+    desk.acceptPrompt = false;
+    await computer.send('rejected', () => accepted = true);
+    expect(accepted, isFalse);
+    expect(computer.problem, isNotNull);
+    expect(desk._records.where((row) => _object(row['event'])['type'] == 'user/message'), isEmpty);
+    await _until(() => computer.canSend);
+    desk.acceptPrompt = true;
+    desk.echoPrompt = false;
+    final pending = computer.send('unconfirmed', () => accepted = true);
+    await _until(() => desk.prompts.length == 2);
+    desk.addText('other');
+    desk._item(desk._follow, desk._records.last);
+    await _until(() => computer.messages.isNotEmpty);
+    expect(accepted, isFalse);
+    expect(desk._records.where((row) => _object(row['event'])['type'] == 'user/message'), isEmpty);
+    await desk.drop();
+    await pending;
+    expect(accepted, isFalse);
+    await _until(() => computer.offline);
+    expect(computer.problem, isNotNull);
+  });
+
+  test('desktop shrunken history pages with hasMore and original cursor still restore every message', () async {
+    await connect('android');
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    final expected = [for (var i = 0; i < 20; i++) 'row-$i'];
+    for (final text in expected) {
+      desk.addText(text, padding: 96000);
+    }
+    desk.shrinkPages = true;
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    computer.open(_session);
+    await _until(() => computer.ready && !computer.syncing && computer.messages.length == expected.length);
+    expect(computer.messages.map((m) => m['content']), expected);
+    expect(computer.active, _session);
+    expect(desk.hellos, hasLength(1));
+    expect(desk.frameSizes, everyElement(lessThanOrEqualTo(1024 * 1024)));
+    final pages = [
+      for (final request in desk.pageRequests)
+        if (request.containsKey('beforeSeq')) request,
+    ];
+    expect(
+      pages.every((request) => request['throughSeq'] == 19 && request['maxMessages'] == 6),
+      isTrue,
+      reason: '$pages',
+    );
+    expect([for (final request in pages) request['beforeSeq']], [for (var seq = 19; seq > 0; seq--) seq]);
+  });
+
+  test('desktop oversized snapshot reports frame limit, keeps selection and stops automatic follow', () async {
+    await connect('android');
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    desk.addText('oversized', padding: 1024 * 1024);
+    desk.rejectOversized = true;
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    computer.open(_session);
+    await _until(() => computer.problem != null && !computer.syncing);
+    expect(computer.ready, isTrue);
+    expect(computer.active, _session);
+    expect(computer.canSend, isFalse);
+    expect(computer.problem, contains('过大'));
+    expect(desk.opened.where((entry) => entry == 'session/follow'), hasLength(1));
+    expect(desk.hellos, hasLength(1));
+    expect(desk.sockets, 1);
+    for (var i = 0; i < 3; i++) {
+      await computer.refresh();
+      expect(computer.loading, isFalse);
+      expect(computer.problem, contains('过大'));
+      expect(computer.active, _session);
+    }
+    expect(desk.opened.where((entry) => entry == 'session/follow'), hasLength(1));
+    expect(desk.hellos, hasLength(1));
+    expect(desk.sockets, 1);
+  });
+
+  test('desktop oversized older page keeps channel and selection, reports it and still sends', () async {
+    await connect('android');
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    desk.addText('huge', padding: 1024 * 1024);
+    final recent = [for (var i = 0; i < 7; i++) 'row-$i'];
+    for (final text in recent) {
+      desk.addText(text);
+    }
+    desk.rejectOversized = true;
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    computer.open(_session);
+    await _until(() => !computer.syncing && computer.problem != null);
+    expect(computer.ready, isTrue);
+    expect(computer.active, _session);
+    expect(computer.problem, contains('过大'));
+    expect(computer.messages.map((m) => m['content']), recent);
+    expect(desk.hellos, hasLength(1));
+    expect(desk.sockets, 1);
+    var accepted = false;
+    await computer.send('still works', () => accepted = true);
+    await _until(() => accepted && !computer.running);
+    expect(desk.prompts.single['sessionId'], _session);
+    expect(computer.messages.last, {'role': 'assistant', 'content': 'done'});
+    expect(desk.sockets, 1);
   });
 
   test('host events refresh the desktop session list and stale sessions are dropped', () async {
@@ -649,6 +1000,16 @@ void main() {
     await pumpUntil(() => find.text('desk answer').evaluate().isNotEmpty);
     expect(find.text('desk question'), findsOneWidget);
     expect(find.text('cloud answer'), findsNothing);
+
+    await tester.enterText(editor, 'unsent');
+    await tester.runAsync(() => desk.drop());
+    await pumpUntil(() => find.textContaining('仅可查看已缓存').evaluate().isNotEmpty);
+    final before = desk.hellos.length;
+    await tester.pump(const Duration(seconds: 15));
+    await pumpUntil(() => desk.hellos.length > before && find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    expect(find.text('Phone task'), findsOneWidget);
+    expect(tester.widget<TextField>(editor).controller!.text, 'unsent');
+    await tester.enterText(editor, '');
 
     // Switching back to this phone restores the cloud list and its messages.
     await openDevices(tester);

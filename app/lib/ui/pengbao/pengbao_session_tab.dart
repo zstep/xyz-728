@@ -202,10 +202,10 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _stayLocal = _draft || _turn != null || _busy;
       if (!_computer.pending) _autoConnecting = false;
     }
-    if (!_computer.ready) _remotePrompt.clear();
     final remote = _remote;
     final key = _conversationKey;
     final changed = remote != _seenRemote || key != _seenConversation;
+    final assigningSession = remote && _computer.loading && _seenConversation == 'remote:${_computer.device?.id}:new';
     _seenRemote = remote;
     _seenConversation = key;
     if (changed) {
@@ -217,7 +217,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     }
     _rebuild();
     if (changed) {
-      _restoreDraftForCurrent();
+      if (!assigningSession) _restoreDraftForCurrent();
       _restoreScrollForCurrent();
     }
   }
@@ -1196,7 +1196,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
         ? (offline
               ? '$deviceName · 离线'
               : desk.ready
-              ? (desk.loading ? '$deviceName · 同步中' : '$deviceName · 在线')
+              ? (desk.syncing ? '$deviceName · 同步中' : desk.canSend ? '$deviceName · 在线' : '$deviceName · 同步失败')
               : '$deviceName · 连接中')
         : (_ready ? '本机 · 直连鹏宝' : '连接中');
     final title = remote
@@ -1214,7 +1214,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
         (_ready &&
             _editable &&
             !offline &&
-            (remote ? desk.ready : (_model != null && _uploads.every((item) => item.file != null))));
+            (remote ? desk.canSend : (_model != null && _uploads.every((item) => item.file != null))));
     final hasAttachments = !remote && _uploads.isNotEmpty;
     final swipe = pengbaoContentSwipeEnabled(context);
     final errorText = remote ? desk.problem ?? _error : _error;
@@ -1250,7 +1250,10 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 dshSession: false,
                 backend: 'pengbao',
                 title: title,
-                status: HeaderStatus(_ready && !offline ? StatusTone.ok : StatusTone.idle, statusLabel),
+                status: HeaderStatus(
+                  (remote ? desk.canSend && !desk.syncing : _ready) ? StatusTone.ok : StatusTone.idle,
+                  statusLabel,
+                ),
                 onOpenDrawer: _openDrawer,
                 onTitleTap: _openDrawer,
                 onNewChat: _ready && _editable && !offline ? () => _open(null) : null,
