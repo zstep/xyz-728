@@ -177,7 +177,7 @@ class _KnowledgePickerSheetState extends State<_KnowledgePickerSheet> {
             const SheetTitleBar('选择资料'),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: Text('只显示你有权引用的个人、项目和团队资料；本机原件与个人记忆不会随 Bot 发布或上云。', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+              child: Text('只显示你有权引用的个人、项目和团队资料；引用仅用于当前草稿，不等同于桌面访问授权。本机原件与个人记忆不会随 Bot 发布或上云。', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
             ),
             if (_loading) const Expanded(child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
             if (_problem != null)
@@ -489,7 +489,10 @@ class _StudioSheetState extends State<_StudioSheet> {
       final outcome = await work.createBotViaHost(draft, model: work.host.team?.defaultModel);
       if (!outcome.ok) throw WorkFailure(outcome.message ?? '保存失败');
       if (!mounted) return;
-      showPengbaoBrief(context, outcome.message ?? '已在电脑端创建 Bot');
+      showPengbaoBrief(
+        context,
+        _knowledge.isEmpty ? (outcome.message ?? '已在电脑端创建 Bot') : '${outcome.message ?? '已在电脑端创建 Bot'}；所选资料仅写入说明，未授予桌面访问权限',
+      );
       Navigator.pop(context);
     });
   }
@@ -501,6 +504,11 @@ class _StudioSheetState extends State<_StudioSheet> {
     final rules = _rules.text.split(RegExp(r'\r?\n')).map((line) => line.trim()).where((line) => line.isNotEmpty).toList();
     if (rules.isEmpty) {
       setState(() => _problem = '请至少保留一条确认的规则');
+      return;
+    }
+    final messageIds = [for (final item in widget.seed.excerpts) if (item.messageId != null) item.messageId!];
+    if (messageIds.length > 10) {
+      setState(() => _problem = '云端提炼最多选择 10 条对话片段，请返回重新选择');
       return;
     }
     await _run(() async {
@@ -515,7 +523,7 @@ class _StudioSheetState extends State<_StudioSheet> {
         chatId: chatId,
         rules: rules,
         confirm: true,
-        messageIds: [for (final item in widget.seed.excerpts) if (item.messageId != null) item.messageId!],
+        messageIds: messageIds,
         materials: materials,
         name: draft.name,
         description: draft.sentence,
@@ -696,6 +704,15 @@ class _StudioSheetState extends State<_StudioSheet> {
                               ),
                           ],
                         ),
+                      if (_knowledge.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            '所选资料仅作为创建草稿的引用说明；保存到电脑走 create-bot，不会自动在桌面端授予这些资料的访问权限。',
+                            key: const ValueKey('studio-knowledge-note'),
+                            style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                          ),
+                        ),
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -824,7 +841,7 @@ class _DryRunCard extends StatelessWidget {
             if (result.knowledgeRefs.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text('资料：${result.knowledgeRefs.join('、')}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                child: Text('草稿引用（仅说明，不授予访问）：${result.knowledgeRefs.join('、')}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
               ),
             for (final check in result.checks)
               Padding(

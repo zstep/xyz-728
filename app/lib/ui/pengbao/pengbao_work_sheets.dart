@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../pengbao/pengbao_service.dart';
 import '../../pengbao/pengbao_work.dart';
@@ -525,6 +526,329 @@ class _ApprovalDetailSheetState extends State<_ApprovalDetailSheet> {
   }
 }
 
+const _phoneWorkEndpoints = {'cancel-work', 'resume-work', 'abandon-work'};
+const _handledBusinessActions = {
+  'approve',
+  'reject',
+  'retry',
+  'resume',
+  'cancel',
+  'abandon',
+  'refresh',
+  'refreshStatus',
+  'refresh_status',
+  'viewEvidence',
+  'view_evidence',
+  'openExternal',
+  'open_external',
+};
+
+/// Maps an allowed business-task action to an existing phone-allowed endpoint.
+/// Unknown or non-whitelisted endpoints are refused instead of called.
+String? businessActionEndpoint(BusinessTask task, String action) {
+  final explicit = task.allowedActions.endpointFor(action);
+  if (explicit != null && explicit.isNotEmpty) {
+    final endpoint = explicit.trim();
+    return _phoneWorkEndpoints.contains(endpoint) ? endpoint : null;
+  }
+  return switch (action) {
+    'cancel' => 'cancel-work',
+    'retry' => 'resume-work',
+    'resume' => 'resume-work',
+    'abandon' => 'abandon-work',
+    _ => null,
+  };
+}
+
+class BusinessTaskSection extends StatelessWidget {
+  const BusinessTaskSection({
+    super.key,
+    required this.work,
+    required this.workItem,
+    required this.task,
+    required this.onRefresh,
+    this.onExternalOpened,
+  });
+
+  final PengbaoWorkController work;
+  final WorkItem workItem;
+  final BusinessTask task;
+  final Future<void> Function() onRefresh;
+  final VoidCallback? onExternalOpened;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final cached = !work.host.ready;
+    final hostCanAct = work.host.ready && !work.host.readOnly;
+    final runtimeReview = task.runtimeReview;
+    final dataReview = task.dataReview;
+    final approval = task.approval;
+    final refreshing = work.isBusy('detail:${workItem.id}');
+    final acting = work.isBusy('work:${workItem.id}');
+
+    Future<void> runAction(Future<WorkActionOutcome> Function() action) async {
+      final outcome = await action();
+      if (context.mounted && outcome.message != null) showPengbaoBrief(context, outcome.message!);
+      if (outcome.ok) await onRefresh();
+    }
+
+    Future<void> decideLocal(WorkApproval approval, {required bool allow}) async {
+      final outcome = await work.decideApproval(approval, approve: allow);
+      if (context.mounted && outcome.message != null) showPengbaoBrief(context, outcome.message!);
+      if (outcome.ok) await onRefresh();
+    }
+
+    final retryEndpoint = task.allowedActions.has('retry') || task.allowedActions.has('resume')
+        ? businessActionEndpoint(task, task.allowedActions.has('retry') ? 'retry' : 'resume')
+        : null;
+    final cancelEndpoint = task.allowedActions.has('cancel') ? businessActionEndpoint(task, 'cancel') : null;
+    final showRetry = retryEndpoint == 'resume-work' && hostCanAct;
+    final showCancel = cancelEndpoint == 'cancel-work' && hostCanAct;
+    final otherActions = task.allowedActions.names.where((name) => !_handledBusinessActions.contains(name)).toList();
+    final localApproval = approval != null && !approval.isExternal ? approval : null;
+    final hostApproval = localApproval == null ? null : work.hostApprovalFor(localApproval);
+    final canApprove =
+        localApproval != null && localApproval.pending && hostApproval != null && task.allowedActions.has('approve');
+    final canReject =
+        localApproval != null && localApproval.pending && hostApproval != null && task.allowedActions.has('reject');
+
+    return Card(
+      key: const ValueKey('business-task-card'),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                WorkSourceChip(source: WorkSource.computer, cached: cached),
+                const SizedBox(width: 6),
+                Expanded(child: Text('业务任务 · ${task.statusLabel}', style: theme.textTheme.titleSmall)),
+                IconButton(
+                  key: const ValueKey('business-refresh'),
+                  tooltip: '刷新业务任务状态',
+                  onPressed: refreshing ? null : () => unawaited(onRefresh()),
+                  icon: const Icon(AppIcons.refresh, size: 18),
+                ),
+              ],
+            ),
+            Text(
+              [
+                if (task.taskId.isNotEmpty) '任务 ${task.taskId}',
+                if (task.runId.isNotEmpty) '运行 ${task.runId}',
+              ].join(' · '),
+              style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+            ),
+            if (task.title?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 4), child: Text(task.title!, style: theme.textTheme.titleSmall)),
+            if (task.message?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 3), child: Text(task.message!, style: theme.textTheme.bodySmall)),
+            if (task.error?.isNotEmpty == true) Padding(padding: const EdgeInsets.only(top: 3), child: Text('异常：${task.error}', style: theme.textTheme.bodySmall?.copyWith(color: colors.danger))),
+            if (runtimeReview != null) ...[
+              const SizedBox(height: 6),
+              RefundInspectionEvidence(review: runtimeReview),
+            ],
+            if (dataReview != null) ...[
+              const SizedBox(height: 6),
+              CloudDataRefundEvidenceView(evidence: dataReview),
+            ],
+            if (runtimeReview == null && dataReview == null && task.evidenceNote.isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text('证据摘要：${task.evidenceNote}', style: theme.textTheme.bodySmall)),
+            if (task.followUp case final followUp?)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  children: [
+                    const Icon(AppIcons.history, size: 15),
+                    const SizedBox(width: 5),
+                    Expanded(child: Text('后续复查：${followUp.label}', key: const ValueKey('business-followup'), style: theme.textTheme.bodySmall)),
+                  ],
+                ),
+              ),
+            if (approval != null) ...[
+              const Divider(height: 18),
+              if (approval.isExternal)
+                _externalApprovalBlock(context, approval, hostCanAct, refreshing)
+              else
+                _localApprovalBlock(context, approval, hostApproval, canApprove, canReject, busy: acting, onDecide: decideLocal),
+            ],
+            if (showRetry || showCancel || task.canRetry || task.active || task.awaitingApproval || task.allowedActions.names.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (showRetry)
+                    OutlinedButton(
+                      key: const ValueKey('business-retry'),
+                      onPressed: acting ? null : () => unawaited(runAction(() => work.resumeWork(workItem))),
+                      child: const Text('重试'),
+                    ),
+                  if (showCancel)
+                    OutlinedButton(
+                      key: const ValueKey('business-cancel'),
+                      onPressed: acting ? null : () => unawaited(runAction(() => work.cancelWork(workItem))),
+                      child: const Text('取消任务'),
+                    ),
+                ],
+              ),
+              if (task.canRetry && !showRetry)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    task.allowedActions.has('retry') || task.allowedActions.has('resume')
+                        ? '重试需电脑在线且可写后由原有动作处理（已连接电脑）'
+                        : '重试需在电脑端业务任务运行时处理（已连接电脑）',
+                    key: const ValueKey('business-retry-note'),
+                    style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                  ),
+                ),
+              if ((task.active || task.awaitingApproval) && !showCancel)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    task.allowedActions.has('cancel')
+                        ? '取消需电脑在线且可写后由原有动作处理（已连接电脑）'
+                        : '取消需在电脑端业务任务运行时处理（已连接电脑）',
+                    key: const ValueKey('business-cancel-note'),
+                    style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                  ),
+                ),
+              if (otherActions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('其他操作需在电脑端处理（已连接电脑）', key: const ValueKey('business-other-actions'), style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _localApprovalBlock(
+    BuildContext context,
+    BusinessApproval approval,
+    WorkApproval? hostApproval,
+    bool canApprove,
+    bool canReject, {
+    required bool busy,
+    required Future<void> Function(WorkApproval approval, {required bool allow}) onDecide,
+  }) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('审批 · ${approval.statusLabel}', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 3),
+        Text(approval.summary, style: theme.textTheme.bodySmall),
+        if (approval.pageId?.isNotEmpty == true)
+          Text('受限网页 ${approval.pageId}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+        if (approval.proposed['thresholdPp'] != null)
+          Text('阈值 ±${approval.proposed['thresholdPp']}pp · 数据时间 ${approval.proposed['asOf'] ?? '未知'}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+        if (approval.pending) ...[
+          const SizedBox(height: 8),
+          if (canApprove || canReject)
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (canApprove)
+                  FilledButton(
+                    key: const ValueKey('business-approve'),
+                    onPressed: busy || hostApproval == null ? null : () => unawaited(onDecide(hostApproval, allow: true)),
+                    child: const Text('批准'),
+                  ),
+                if (canReject)
+                  OutlinedButton(
+                    key: const ValueKey('business-reject'),
+                    onPressed: busy || hostApproval == null ? null : () => unawaited(onDecide(hostApproval, allow: false)),
+                    child: const Text('拒绝'),
+                  ),
+              ],
+            ),
+          if (!canApprove && !canReject)
+            Text(
+              hostApproval == null
+                  ? '审批需由电脑端校验真实审批人、目标与时效后确认（已连接电脑）'
+                  : '当前仅可查看；审批请在待审批列表或电脑端处理（已连接电脑）',
+              key: const ValueKey('business-approval-source'),
+              style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+            ),
+        ] else if (approval.reason?.isNotEmpty == true)
+          Text('说明：${approval.reason}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+      ],
+    );
+  }
+
+  Future<void> _openExternal(BuildContext context, BusinessApproval approval) async {
+    final id = approval.approvalId;
+    if (id == null || id.isEmpty) {
+      showPengbaoBrief(context, '缺少数智审批编号，无法打开');
+      return;
+    }
+    final uri = trustedReportApprovalUri(baseUrl: approval.url, approvalId: id, draftId: approval.draftId);
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } on Object {
+      opened = false;
+    }
+    if (opened) onExternalOpened?.call();
+    if (!context.mounted) return;
+    if (!opened) showPengbaoBrief(context, '无法打开数智审批页面：$uri');
+  }
+
+  Widget _externalApprovalBlock(BuildContext context, BusinessApproval approval, bool hostCanAct, bool refreshing) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final id = approval.approvalId ?? approval.id;
+    final uri = id != null && id.isNotEmpty ? trustedReportApprovalUri(baseUrl: approval.url, approvalId: id, draftId: approval.draftId) : null;
+    final applyLabel = approval.applyStatusLabel;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '数智报告审批 · ${approval.statusLabel}${applyLabel.isEmpty ? '' : ' · $applyLabel'}',
+          key: const ValueKey('business-external-status'),
+          style: theme.textTheme.titleSmall,
+        ),
+        if (id != null && id.isNotEmpty)
+          Text('审批 $id${approval.draftId == null ? '' : ' · 草稿 ${approval.draftId}'}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+        if (approval.appliedVersion != null)
+          Text('已更新版本 ${approval.appliedVersion}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+        const SizedBox(height: 4),
+        Text('外部报告审批须由本人打开可信的数智报告审批页核对并更新同一受限网页；App 与电脑端不会代批或后台更新。', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+        if (uri != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text('可信审批页：$uri', key: const ValueKey('business-external-url'), style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+          ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (uri != null)
+              FilledButton(
+                key: const ValueKey('business-external-open'),
+                onPressed: () => unawaited(_openExternal(context, approval)),
+                child: const Text('打开数智核对审批'),
+              ),
+            OutlinedButton(
+              key: const ValueKey('business-external-refresh'),
+              onPressed: refreshing ? null : () => unawaited(onRefresh()),
+              child: const Text('刷新审批状态'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 Future<void> showWorkDetailSheet(BuildContext context, PengbaoWorkController work, WorkItem item) {
   return showAppSheet<void>(
     context,
@@ -541,21 +865,39 @@ class _WorkDetailSheet extends StatefulWidget {
   State<_WorkDetailSheet> createState() => _WorkDetailSheetState();
 }
 
-class _WorkDetailSheetState extends State<_WorkDetailSheet> {
+class _WorkDetailSheetState extends State<_WorkDetailSheet> with WidgetsBindingObserver {
   WorkDetail? _detail;
   bool _loading = true;
+  bool _externalLaunched = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
-  Future<void> _load() async {
-    final detail = await widget.work.loadWorkDetail(widget.item.id);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _externalLaunched) {
+      _externalLaunched = false;
+      unawaited(_load(refresh: true));
+    }
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    final detail = refresh
+        ? await widget.work.refreshWorkDetail(widget.item.id)
+        : await widget.work.loadWorkDetail(widget.item.id);
     if (!mounted) return;
     setState(() {
-      _detail = detail;
+      if (detail != null) _detail = detail;
       _loading = false;
     });
   }
@@ -564,7 +906,7 @@ class _WorkDetailSheetState extends State<_WorkDetailSheet> {
     final outcome = await action();
     if (!mounted) return;
     if (outcome.message != null) showPengbaoBrief(context, outcome.message!);
-    if (outcome.ok) unawaited(_load());
+    if (outcome.ok) unawaited(_load(refresh: true));
   }
 
   @override
@@ -580,6 +922,7 @@ class _WorkDetailSheetState extends State<_WorkDetailSheet> {
           builder: (context, _) {
             final detail = _detail;
             final work = detail?.work ?? widget.item;
+            final task = detail?.businessTask ?? detail?.work.businessTask ?? widget.item.businessTask;
             final cached = !widget.work.host.ready;
             final busy = widget.work.isBusy('work:${work.id}');
             return Column(
@@ -615,33 +958,42 @@ class _WorkDetailSheetState extends State<_WorkDetailSheet> {
                     ],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      if (work.active && work.status != 'stopping')
-                        OutlinedButton(
-                          key: const ValueKey('work-cancel'),
-                          onPressed: busy || !widget.work.host.ready ? null : () => unawaited(_act(() => widget.work.cancelWork(work))),
-                          child: const Text('取消工作'),
-                        ),
-                      if (work.status == 'paused' || work.status == 'waiting')
-                        FilledButton(
-                          key: const ValueKey('work-resume'),
-                          onPressed: busy || !widget.work.host.ready ? null : () => unawaited(_act(() => widget.work.resumeWork(work))),
-                          child: const Text('继续'),
-                        ),
-                      if (work.status == 'waiting')
-                        TextButton(
-                          key: const ValueKey('work-abandon'),
-                          onPressed: busy || !widget.work.host.ready ? null : () => unawaited(_act(() => widget.work.abandonWork(work))),
-                          child: const Text('放弃等待'),
-                        ),
-                    ],
+                if (task == null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (work.active && work.status != 'stopping')
+                          OutlinedButton(
+                            key: const ValueKey('work-cancel'),
+                            onPressed: busy || !widget.work.host.ready ? null : () => unawaited(_act(() => widget.work.cancelWork(work))),
+                            child: const Text('取消工作'),
+                          ),
+                        if (work.status == 'paused' || work.status == 'waiting')
+                          FilledButton(
+                            key: const ValueKey('work-resume'),
+                            onPressed: busy || !widget.work.host.ready ? null : () => unawaited(_act(() => widget.work.resumeWork(work))),
+                            child: const Text('继续'),
+                          ),
+                        if (work.status == 'waiting')
+                          TextButton(
+                            key: const ValueKey('work-abandon'),
+                            onPressed: busy || !widget.work.host.ready ? null : () => unawaited(_act(() => widget.work.abandonWork(work))),
+                            child: const Text('放弃等待'),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
+                if (task != null)
+                  BusinessTaskSection(
+                    work: widget.work,
+                    workItem: work,
+                    task: task,
+                    onRefresh: () => _load(refresh: true),
+                    onExternalOpened: () => _externalLaunched = true,
+                  ),
                 if (_loading)
                   const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
                 if (!_loading && detail == null)
@@ -810,6 +1162,191 @@ Future<void> showCloudTaskSheet(BuildContext context, PengbaoWorkController work
   );
 }
 
+/// Evidence from a cloud task driving the `pengbao_data` refund inspection.
+/// Shows trusted snapshot (business day / comparison / freshness), calibre
+/// rates and percentage-point changes, anomalies with basis records and
+/// non-causal verification guidance, and data-quality findings.
+class CloudDataRefundEvidenceView extends StatelessWidget {
+  const CloudDataRefundEvidenceView({super.key, required this.evidence});
+  final CloudDataRefundEvidence evidence;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final danger = evidence.attention ? colors.danger : theme.colorScheme.primary;
+    return Card(
+      key: const ValueKey('data-refund-evidence'),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(evidence.attention ? AppIcons.warning : AppIcons.done, size: 17, color: danger),
+                const SizedBox(width: 6),
+                Expanded(child: Text('经营退款巡检 · ${evidence.statusLabel}', style: theme.textTheme.titleSmall)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text('可信快照：${evidence.snapshotLabel}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+            if (evidence.sourceLabel.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(evidence.sourceLabel, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+              ),
+            const SizedBox(height: 6),
+            Text(evidence.statusMessage, style: theme.textTheme.bodySmall),
+            for (final calibre in evidence.calibres) ...[
+              const Divider(height: 18),
+              Row(
+                children: [
+                  Expanded(child: Text(calibre.label, style: theme.textTheme.titleSmall)),
+                  Text(calibre.statusLabel, style: theme.textTheme.labelSmall?.copyWith(color: calibre.status == 'anomaly' ? colors.danger : colors.textTertiary)),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '订单退款率 当前 ${calibre.orderRateLabel} · 上周同日 ${calibre.previousOrderLabel} · ${calibre.orderDeltaLabel}',
+                style: theme.textTheme.bodySmall,
+              ),
+              Text(
+                '退款金额占比 当前 ${calibre.amountRateLabel} · 上周同日 ${calibre.previousAmountLabel} · ${calibre.amountDeltaLabel}',
+                style: theme.textTheme.bodySmall,
+              ),
+              Text(calibre.volumeLabel, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+            ],
+            if (evidence.anomalies.isNotEmpty) ...[
+              const Divider(height: 18),
+              Text('异常与核对依据（${evidence.anomalies.length}）', style: theme.textTheme.labelMedium),
+              for (final item in evidence.anomalies) ...[
+                const SizedBox(height: 8),
+                Text('${item.codeLabel} · ${item.calibreLabel}', style: theme.textTheme.titleSmall?.copyWith(color: colors.danger)),
+                Text(item.rateSummary, style: theme.textTheme.bodySmall),
+                if (item.thresholdLabel.isNotEmpty)
+                  Text('${item.thresholdLabel}${item.numeratorOrders == null ? '' : ' · ${item.numeratorOrders} / ${item.denominatorOrders ?? '—'} 单'}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                if (item.sourceLabel.isNotEmpty)
+                  Text('依据：${item.sourceLabel}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                Text(item.evidenceSummary, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                for (final suggestion in item.suggestions.take(4))
+                  Padding(padding: const EdgeInsets.only(top: 2), child: Text('· $suggestion', style: theme.textTheme.labelSmall)),
+                if (item.factorsToVerify.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text('待核实因素：${item.factorsToVerify.join('、')}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                  ),
+                if (item.causalityNote?.isNotEmpty == true)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(item.causalityNote!, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                  ),
+              ],
+            ],
+            if (evidence.findings.isNotEmpty) ...[
+              const Divider(height: 18),
+              Text('数据质量提示', style: theme.textTheme.labelMedium),
+              for (final finding in evidence.findings) ...[
+                const SizedBox(height: 6),
+                Text('${finding.codeLabel}${finding.detail.isEmpty ? '' : ' · ${finding.detail}'}', style: theme.textTheme.bodySmall),
+                for (final suggestion in finding.suggestions.take(3))
+                  Padding(padding: const EdgeInsets.only(top: 2), child: Text('· $suggestion', style: theme.textTheme.labelSmall)),
+                if (finding.causalityNote?.isNotEmpty == true)
+                  Padding(padding: const EdgeInsets.only(top: 2), child: Text(finding.causalityNote!, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary))),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ExternalApprovalCard extends StatelessWidget {
+  const ExternalApprovalCard({super.key, required this.work, required this.run, required this.approval});
+  final PengbaoWorkController work;
+  final CloudRun run;
+  final ExternalApproval approval;
+
+  Future<void> _open(BuildContext context) async {
+    if (approval.approvalId.isEmpty) {
+      showPengbaoBrief(context, '未提供数智审批编号');
+      return;
+    }
+    final target = trustedReportApprovalUri(
+      baseUrl: approval.url,
+      approvalId: approval.approvalId,
+      draftId: approval.draftId,
+    );
+    var opened = false;
+    try {
+      opened = await launchUrl(target, mode: LaunchMode.externalApplication);
+    } on Object {
+      opened = false;
+    }
+    if (!context.mounted) return;
+    if (!opened) showPengbaoBrief(context, '无法打开数智审批页面，请复制链接在浏览器打开');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    final busy = work.isBusy('external:${run.id}');
+    return Card(
+      key: const ValueKey('external-approval-card'),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const WorkSourceChip(source: WorkSource.cloud),
+                const SizedBox(width: 6),
+                Expanded(child: Text('数智报告审批 · ${approval.statusLabel}', style: theme.textTheme.titleSmall)),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text('${approval.summary}${approval.draftId == null ? '' : ' · 草稿 ${approval.draftId}'}', style: theme.textTheme.bodySmall),
+            if (approval.appliedVersionId?.isNotEmpty == true)
+              Text('更新版本 ${approval.appliedVersionId}${approval.previousVersionId == null ? '' : '（上一版本 ${approval.previousVersionId}）'}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+            if (approval.lastCheckedAt != null)
+              Text('上次核对 ${_formatTime(approval.lastCheckedAt)}', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+            const SizedBox(height: 4),
+            Text('审批与更新受限网页须由本人在数智核对确认；云端只回读状态，不代批、不更新网页。', style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (approval.approvalId.isNotEmpty)
+                  FilledButton(
+                    key: const ValueKey('external-approval-open'),
+                    onPressed: () => unawaited(_open(context)),
+                    child: const Text('打开数智核对审批'),
+                  ),
+                OutlinedButton(
+                  key: const ValueKey('external-approval-refresh'),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final outcome = await work.refreshExternalApproval(run);
+                          if (context.mounted && outcome.message != null) showPengbaoBrief(context, outcome.message!);
+                        },
+                  child: const Text('刷新审批状态'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class CloudRunTile extends StatelessWidget {
   const CloudRunTile({super.key, required this.work, required this.run});
   final PengbaoWorkController work;
@@ -820,20 +1357,25 @@ class CloudRunTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final audit = run.refundAudit;
+    final data = run.dataRefund;
+    final external = run.externalApproval;
+    final attention = run.waitingApproval || (external?.pending ?? false) || (data?.attention ?? false);
     return Card(
       key: ValueKey('cloud-run-${run.id}'),
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: ListTile(
         dense: true,
         leading: Icon(
-          run.waitingApproval ? AppIcons.permissions : (run.errorDetail != null ? AppIcons.error : AppIcons.done),
+          attention ? AppIcons.permissions : (run.errorDetail != null ? AppIcons.error : AppIcons.done),
           size: 19,
-          color: run.waitingApproval ? theme.colorScheme.primary : colors.textTertiary,
+          color: attention ? theme.colorScheme.primary : colors.textTertiary,
         ),
         title: Text('${run.statusLabel} · ${run.triggerLabel}${run.taskName.isEmpty ? '' : ' · ${run.taskName}'}'),
         subtitle: Text(
           [
+            if (data != null) '${data.statusLabel} · 业务日 ${data.businessDate ?? '—'} · 异常 ${data.anomalies.length}',
             if (audit != null) '扫描 ${audit.scanned} · 异常 ${audit.anomalyCount} · ${audit.severitySummary}',
+            if (external != null) external.summary,
             if (run.errorLabel.isNotEmpty) run.errorLabel,
             _formatTime(run.createdAt),
           ].join(' · '),
@@ -893,8 +1435,11 @@ class _CloudRunSheetState extends State<_CloudRunSheet> {
         child: ListenableBuilder(
           listenable: widget.work,
           builder: (context, _) {
-            final run = _detail?.run ?? widget.run;
+            final live = widget.work.cloudWork.runs.where((item) => item.id == widget.run.id).firstOrNull;
+            final run = live ?? _detail?.run ?? widget.run;
             final audit = run.refundAudit;
+            final data = run.dataRefund;
+            final external = run.externalApproval;
             final approvals = _detail?.approvals ?? const <CloudApproval>[];
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -921,6 +1466,16 @@ class _CloudRunSheetState extends State<_CloudRunSheet> {
                   ),
                 ),
                 if (_loading) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+                if (data != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: CloudDataRefundEvidenceView(evidence: data),
+                  ),
+                if (external != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: ExternalApprovalCard(work: widget.work, run: run, approval: external),
+                  ),
                 if (audit != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -930,7 +1485,7 @@ class _CloudRunSheetState extends State<_CloudRunSheet> {
                       expectedRevision: _detail?.approvals.firstOrNull?.payload['expectedRevision']?.toString(),
                     ),
                   ),
-                if (audit == null && run.output['report'] is Map && workStringFromMap(run.output['report'], 'markdown').isNotEmpty)
+                if (data == null && audit == null && run.output['report'] is Map && workStringFromMap(run.output['report'], 'markdown').isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Card(
@@ -1314,20 +1869,31 @@ class WorkItemsSection extends StatelessWidget {
               ),
             ),
             for (final item in items.take(20))
-              Card(
-                key: ValueKey('work-row-${item.id}'),
-                margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
-                child: ListTile(
-                  dense: true,
-                  title: Text(item.titleLabel, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                    [item.assigneeLabel, item.statusLabel, item.summary ?? '', item.error ?? ''].where((v) => v.isNotEmpty).join(' · '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: Text(item.statusLabel, style: theme.textTheme.labelSmall?.copyWith(color: item.active ? theme.colorScheme.primary : colors.textTertiary)),
-                  onTap: () => showWorkDetailSheet(context, work, item),
-                ),
+              Builder(
+                builder: (context) {
+                  final task = item.businessTask;
+                  final statusLabel = task?.statusLabel ?? item.statusLabel;
+                  final pendingApproval = task?.approval?.pending == true;
+                  final subtitle = [
+                    item.assigneeLabel,
+                    if (task != null) '业务任务 · ${task.statusLabel}' else item.statusLabel,
+                    if (pendingApproval) (task!.approval!.isExternal ? '数智审批待处理' : '待审批'),
+                    item.summary ?? '',
+                    if (task == null) item.error ?? '',
+                  ].where((v) => v.isNotEmpty).join(' · ');
+                  final attention = item.active || (task?.active ?? false) || pendingApproval;
+                  return Card(
+                    key: ValueKey('work-row-${item.id}'),
+                    margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
+                    child: ListTile(
+                      dense: true,
+                      title: Text(item.titleLabel, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      trailing: Text(statusLabel, style: theme.textTheme.labelSmall?.copyWith(color: attention ? theme.colorScheme.primary : colors.textTertiary)),
+                      onTap: () => showWorkDetailSheet(context, work, item),
+                    ),
+                  );
+                },
               ),
           ],
         );

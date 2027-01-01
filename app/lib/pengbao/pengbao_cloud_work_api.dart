@@ -350,7 +350,7 @@ class CloudRun {
   final DateTime? updatedAt;
   final String taskName;
 
-  bool get terminal => const {'succeeded', 'failed', 'cancelled', 'waiting_approval', 'completed'}.contains(status) || _terminalStatuses.contains(status);
+  bool get terminal => _terminalStatuses.contains(status);
   bool get running => const {'queued', 'running'}.contains(status);
   bool get waitingApproval => status == 'waiting_approval' || status == 'awaiting_approval';
   CloudRefundAudit? get refundAudit => CloudRefundAudit.fromOutput(output);
@@ -361,6 +361,8 @@ class CloudRun {
     'succeeded' || 'completed' || 'success' => '已完成',
     'failed' => '失败',
     'cancelled' => '已取消',
+    'revoked' => '已撤销',
+    'skipped' => '已跳过',
     _ => status.isEmpty ? '未知' : status,
   };
   String get triggerLabel => switch (triggerType) {
@@ -390,7 +392,7 @@ class CloudRun {
   };
 }
 
-const _terminalStatuses = <String>{'succeeded', 'completed', 'success', 'failed', 'cancelled'};
+const _terminalStatuses = <String>{'succeeded', 'completed', 'success', 'failed', 'cancelled', 'revoked', 'skipped'};
 
 class CloudApproval {
   const CloudApproval({
@@ -540,9 +542,12 @@ class CloudNotification {
   bool get unread => readAt == null;
   String get kindLabel => switch (kind) {
     'approval_required' => '待审批',
-    'task_failed' => '任务失败',
-    'task_succeeded' => '任务完成',
-    'task_cancelled' => '任务取消',
+    'external_approval_updated' => '数智审批更新',
+    'run_succeeded' => '运行完成',
+    'run_failed' => '运行失败',
+    'run_cancelled' => '运行取消',
+    'task_paused' => '任务暂停',
+    'install_status_changed' => '副本状态变化',
     _ => kind.isEmpty ? '通知' : kind,
   };
 
@@ -958,6 +963,24 @@ extension CloudWorkApi on PengbaoCloud {
     reply.ensureOk('运行云端任务失败');
     final map = reply.map ?? const <String, dynamic>{};
     return map['run'] is Map ? CloudRun.fromJson(map['run']) : null;
+  }
+
+  /// Reads back the external data-service approval state; the cloud endpoint
+  /// never approves or applies anything on the user's behalf.
+  Future<({CloudRun run, Map<String, dynamic> externalApproval})?> refreshCloudRunExternalApproval(String runId) async {
+    final caps = _capsFor(this);
+    if (caps['cw.externalApproval'] == false) return null;
+    final reply = await _cloud('POST', '/api/v1/bots/runs/${Uri.encodeComponent(runId)}/refresh-external-approval');
+    if (reply.missingRoute) {
+      caps['cw.externalApproval'] = false;
+      return null;
+    }
+    reply.ensureOk('刷新数智审批状态失败');
+    caps['cw.externalApproval'] = true;
+    final map = reply.map ?? const <String, dynamic>{};
+    final run = map['run'] is Map ? CloudRun.fromJson(map['run']) : null;
+    if (run == null) return null;
+    return (run: run, externalApproval: _mMap(map['externalApproval']));
   }
 
   Future<CloudRun?> cancelCloudRun(String runId, {String reason = ''}) async {

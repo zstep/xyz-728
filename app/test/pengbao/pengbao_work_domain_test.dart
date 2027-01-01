@@ -273,6 +273,151 @@ void main() {
     });
   });
 
+  group('business task extension', () {
+    test('parses optional businessTask on works and work detail', () {
+      final item = WorkItem.fromJson({
+        'id': 'w-biz',
+        'ref': 'W9',
+        'botId': 'fin',
+        'botName': '经营分析',
+        'kind': 'biztask',
+        'status': 'running',
+        'title': '退款巡检',
+        'businessTask': {
+          'taskId': 'refund-inspection',
+          'runId': 'run-9',
+          'status': 'awaiting_approval',
+          'title': '退款巡检',
+          'message': '退款巡检异常（阈值 ±2pp）',
+          'evidence': {
+            'status': 'anomaly',
+            'asOf': '2027-01-01T08:00:00Z',
+            'thresholdPp': 2,
+            'stale': false,
+            'stages': {
+              'beforeShipment': {
+                'label': '发货前',
+                'currentRatePct': 6,
+                'lastWeekRatePct': 3.5,
+                'deltaPp': 2.5,
+                'anomaly': true,
+              },
+            },
+            'attribution': {'status': 'unknown', 'note': '数据口径未提供变动原因，不推测；请人工核查。'},
+          },
+          'followUp': {'scheduledFor': 1798886400000, 'done': false},
+          'approval': {
+            'id': 'biz-apr',
+            'action': 'webpage.update',
+            'pageId': 'page-ops',
+            'status': 'pending',
+            'requiresApproval': true,
+            'proposed': {'summary': '发货前退款率上涨 2.5pp', 'thresholdPp': 2, 'asOf': '2027-01-01T08:00:00Z'},
+          },
+          'allowedActions': {'approve': true, 'reject': true, 'retry': false, 'cancel': true, 'cancel-work': {'allowed': false}},
+          'ignoredSecret': 'sk-should-never-show',
+        },
+      });
+      final task = item.businessTask!;
+      expect(task.taskId, 'refund-inspection');
+      expect(task.runId, 'run-9');
+      expect(task.statusLabel, '待审批');
+      expect(task.awaitingApproval, isTrue);
+      expect(task.externalApproval, isFalse);
+      expect(task.runtimeReview, isNotNull);
+      expect(task.runtimeReview!.stages['beforeShipment']!.deltaLabel, '+2.5pp');
+      expect(task.runtimeReview!.attributionLabel, contains('不推测'));
+      expect(task.dataReview, isNull);
+      expect(task.followUp!.done, isFalse);
+      expect(task.followUp!.label, contains('待复查'));
+      expect(task.approval!.pending, isTrue);
+      expect(task.approval!.pageId, 'page-ops');
+      expect(task.approval!.isExternal, isFalse);
+      expect(task.approval!.summary, '发货前退款率上涨 2.5pp');
+      expect(task.allowedActions.has('approve'), isTrue);
+      expect(task.allowedActions.has('reject'), isTrue);
+      expect(task.allowedActions.has('retry'), isFalse);
+      expect(task.allowedActions.has('cancel'), isTrue);
+      expect(task.evidenceNote, isNot(contains('sk-should-never-show')));
+      expect(jsonEncode(item.toJson()), contains('"taskId":"refund-inspection"'));
+      final round = WorkItem.fromJson(item.toJson());
+      expect(round.businessTask!.runId, 'run-9');
+
+      final detail = WorkDetail.fromJson({
+        'work': {'id': 'w-biz', 'status': 'running', 'title': '退款巡检'},
+        'businessTask': {
+          'taskId': 'refund-inspection',
+          'runId': 'run-9',
+          'status': 'data_delayed',
+          'evidence': {
+            'status': 'data_delayed',
+            'business_date': '2027-01-01',
+            'compare_date': '2026-12-25',
+            'calibres': {
+              'pre_shipment': {
+                'status': 'data_delayed',
+                'previous': {'available': false},
+              },
+            },
+            'findings': [
+              {'code': 'data_delayed', 'basis': {'latest_business_date': '2026-12-30', 'lag_days': 2}},
+            ],
+            'source': {'project_slug': 'pengbao-data', 'latest_business_date': '2026-12-30', 'lag_days': 2},
+          },
+          'approval': {
+            'service': 'pengbao-data',
+            'interactiveOnly': true,
+            'approvalId': 'appr-9',
+            'draftId': 'draft-9',
+            'status': 'pending',
+            'url': 'https://evil.example/report-approvals',
+          },
+          'allowedActions': ['viewEvidence', {'action': 'approve', 'allowed': false}, {'action': 'retry', 'endpoint': 'resume-work'}],
+        },
+        'calls': <Object?>[],
+        'waits': <Object?>[],
+        'inbox': <Object?>[],
+      });
+      expect(detail.work.businessTask, isNotNull);
+      expect(detail.businessTask!.status, 'data_delayed');
+      expect(detail.businessTask!.dataReview, isNotNull);
+      expect(detail.businessTask!.dataReview!.statusLabel, '数据延迟');
+      expect(detail.businessTask!.dataReview!.findings.single.codeLabel, '数据延迟');
+      expect(detail.businessTask!.approval!.isExternal, isTrue);
+      expect(detail.businessTask!.allowedActions.has('approve'), isFalse);
+      expect(detail.businessTask!.allowedActions.has('retry'), isTrue);
+      expect(detail.businessTask!.allowedActions.endpointFor('retry'), 'resume-work');
+      expect(detail.businessTask!.allowedActions.has('viewEvidence'), isTrue);
+      final detailRound = WorkDetail.fromJson({
+        'work': detail.work.toJson(),
+        'businessTask': detail.businessTask!.toJson(),
+      });
+      expect(detailRound.businessTask!.approval!.approvalId, 'appr-9');
+
+      // Old endpoints without the optional field keep working.
+      final oldItem = WorkItem.fromJson({'id': 'w-old', 'status': 'running'});
+      expect(oldItem.businessTask, isNull);
+      final oldDetail = WorkDetail.fromJson({'work': {'id': 'w-old', 'status': 'done'}});
+      expect(oldDetail.businessTask, isNull);
+      expect(detail.businessTask!.evidenceNote, isNot(contains('evil')));
+    });
+
+    test('builds trusted data approval links and never follows payload hosts', () {
+      final fixed = trustedReportApprovalUri(approvalId: 'appr-1', draftId: 'draft-1');
+      expect(fixed.toString(), 'https://data.ecombus.net/report-approvals?approval_id=appr-1&draft_id=draft-1');
+      final ignored = trustedReportApprovalUri(baseUrl: 'https://evil.example/report-approvals', approvalId: 'appr-1');
+      expect(ignored.host, 'data.ecombus.net');
+      expect(ignored.path, '/report-approvals');
+      expect(ignored.queryParameters, {'approval_id': 'appr-1'});
+      final accepted = trustedReportApprovalUri(baseUrl: 'https://data.ecombus.net/report-approvals?x=1', approvalId: 'a 2', draftId: 'd/3');
+      expect(accepted.toString(), 'https://data.ecombus.net/report-approvals?approval_id=a+2&draft_id=d%2F3');
+      final otherScheme = trustedReportApprovalUri(baseUrl: 'http://data.ecombus.net/report-approvals', approvalId: 'a');
+      expect(otherScheme.scheme, 'https');
+      final otherHost = trustedReportApprovalUri(baseUrl: 'https://data.ecombus.net.evil.example/report-approvals', approvalId: 'a');
+      expect(otherHost.host, 'data.ecombus.net');
+    });
+  });
+
   group('creation drafts and local fallbacks', () {
     test('generates the same template roles for natural-language sentences', () {
       final refund = localBotDraft('叫做小数的 Bot，帮我每天巡检退款，比较上周同日的发货前后退款率');
@@ -525,6 +670,202 @@ void main() {
       expect(missing.hasAny, isFalse);
       expect(missing.limitation, contains('尚未提供云端 Bot 工作区'));
       expect(snapshot.copyWith(tasks: const []).tasks, isEmpty);
+    });
+
+    test('parses pengbao_data refund inspection evidence and external approvals', () {
+      final output = {
+        'scenario': 'refund_inspection',
+        'sourceAdapter': 'pengbao_data',
+        'contractVersion': '2027-01-01',
+        'dataStatus': 'anomaly',
+        'hasAnomalies': true,
+        'dataRunId': 'dr1',
+        'reportDraftId': 'draft-1',
+        'generatedAt': '2027-01-02T02:00:00Z',
+        'externalApproval': {
+          'service': 'pengbao-data',
+          'draftId': 'draft-1',
+          'approvalId': 'appr-1',
+          'status': 'pending',
+          'applyStatus': 'none',
+          'url': 'https://data.ecombus.net/report-approvals',
+          'interactiveOnly': true,
+        },
+        'dataService': {
+          'contract_version': '2027-01-01',
+          'run_id': 'dr1',
+          'status': 'anomaly',
+          'business_date': '2027-01-01',
+          'compare_date': '2026-12-25',
+          'timezone': 'Asia/Shanghai',
+          'has_anomalies': true,
+          'calibres': {
+            'pre_shipment': {
+              'label': '发货前',
+              'status': 'anomaly',
+              'numerator': {'orders': 12, 'amount': 1200.0},
+              'denominator': {'orders': 200, 'amount': 20000.0},
+              'rates_percent': {'order_refund_rate': 6.0, 'amount_refund_rate': 6.0},
+              'pp_change': {'order_refund_rate': 2.5, 'amount_refund_rate': 2.5},
+              'previous': {
+                'available': true,
+                'rates_percent': {'order_refund_rate': 3.5, 'amount_refund_rate': 3.5},
+              },
+            },
+            'post_shipment': {
+              'label': '发货后',
+              'status': 'normal',
+              'rates_percent': {'order_refund_rate': 1.5, 'amount_refund_rate': 1.5},
+              'pp_change': {'order_refund_rate': 0.0, 'amount_refund_rate': 0.0},
+              'previous': {
+                'available': true,
+                'rates_percent': {'order_refund_rate': 1.5, 'amount_refund_rate': 1.5},
+              },
+            },
+          },
+          'anomalies': [
+            {
+              'code': 'refund_rate_spike',
+              'level': 'anomaly',
+              'calibre': 'pre_shipment',
+              'metric': 'order_refund_rate',
+              'current_rate_percent': 6.0,
+              'previous_rate_percent': 3.5,
+              'pp_change': 2.5,
+              'threshold': {'kind': 'pp_change_abs', 'value': 2.0, 'unit': 'percentage_points'},
+              'numerator': {'orders': 12},
+              'denominator': {'orders': 200},
+              'basis': {
+                'metrics': {
+                  'current_rate_percent': 6.0,
+                  'previous_rate_percent': 3.5,
+                  'pp_change': 2.5,
+                  'threshold': {'kind': 'pp_change_abs', 'value': 2.0, 'unit': 'percentage_points'},
+                  'numerator': {'orders': 12},
+                  'denominator': {'orders': 200},
+                },
+                'source': {
+                  'type': 'semantic_model',
+                  'project_slug': 'pengbao-data',
+                  'mdl_version': 12,
+                  'business_date': '2027-01-01',
+                  'compare_date': '2026-12-25',
+                },
+                'records': [
+                  {'refund_id': 'RF1', 'order_id': 'TD1', 'shop_id': 'SP1', 'refund_amount': 100.0, 'status': 'FINISHED'},
+                ],
+                'records_available': true,
+                'records_error': null,
+              },
+              'suggestions': ['核对当日退款单状态与审核时间'],
+              'factors_to_verify': ['数据延迟与分区就绪时间', '时区与业务日边界'],
+              'causality_note': '以上为待核实因素与核对建议，不构成因果结论。',
+            },
+          ],
+          'findings': [],
+          'source': {
+            'type': 'semantic_model',
+            'project_slug': 'pengbao-data',
+            'mdl_version': 12,
+            'updated_at': '2027-01-02T01:30:00Z',
+            'availability': 'available',
+            'latest_business_date': '2027-01-01',
+            'lag_days': 0,
+            'citation': {'label': '经营数据口径'},
+          },
+        },
+      };
+      final evidence = CloudDataRefundEvidence.fromOutput(output)!;
+      expect(evidence.status, 'anomaly');
+      expect(evidence.statusLabel, '异常');
+      expect(evidence.hasAnomalies, isTrue);
+      expect(evidence.businessDate, '2027-01-01');
+      expect(evidence.compareDate, '2026-12-25');
+      expect(evidence.snapshotLabel, contains('业务日 2027-01-01'));
+      expect(evidence.snapshotLabel, contains('对比上周同日 2026-12-25'));
+      expect(evidence.snapshotLabel, contains('滞后 0 天'));
+      expect(evidence.sourceLabel, contains('项目 pengbao-data'));
+      expect(evidence.sourceLabel, contains('MDL v12'));
+      expect(evidence.sourceLabel, contains('依据 经营数据口径'));
+      expect(evidence.calibres, hasLength(2));
+      final before = evidence.calibres.first;
+      expect(before.label, '发货前');
+      expect(before.orderRateLabel, '6.00%');
+      expect(before.previousOrderLabel, '3.50%');
+      expect(before.orderDeltaLabel, '+2.50pp');
+      expect(before.volumeLabel, '12 / 200 单（退款 / 分母）');
+      expect(evidence.calibres.last.statusLabel, '正常');
+      final anomaly = evidence.anomalies.single;
+      expect(anomaly.codeLabel, '退款率上涨');
+      expect(anomaly.calibreLabel, '发货前');
+      expect(anomaly.metricLabel, '退款单量占比');
+      expect(anomaly.rateSummary, contains('当前 6.00%'));
+      expect(anomaly.rateSummary, contains('上周同日 3.50%'));
+      expect(anomaly.rateSummary, contains('+2.50pp'));
+      expect(anomaly.thresholdLabel, '阈值 2.0pp');
+      expect(anomaly.sourceLabel, contains('项目 pengbao-data'));
+      expect(anomaly.evidenceSummary, contains('原始记录证据 1 条'));
+      expect(anomaly.evidenceSummary, contains('refund_id=RF1'));
+      expect(anomaly.factorsToVerify, contains('时区与业务日边界'));
+      expect(anomaly.causalityNote, contains('不构成因果结论'));
+      expect(evidence.statusMessage, contains('发货前'));
+      expect(evidence.reportDraftId, 'draft-1');
+
+      final external = ExternalApproval.fromOutput(output)!;
+      expect(external.approvalId, 'appr-1');
+      expect(external.draftId, 'draft-1');
+      expect(external.pending, isTrue);
+      expect(external.interactiveOnly, isTrue);
+      expect(external.statusLabel, '待审批');
+      expect(external.applyStatusLabel, '未更新');
+      expect(external.summary, contains('数智报告审批 appr-1'));
+      expect(external.url, 'https://data.ecombus.net/report-approvals');
+      final applied = external.copyWith(status: 'approved', applyStatus: 'applied', appliedVersion: 2);
+      expect(applied.applied, isTrue);
+      expect(applied.applyStatusLabel, '已更新网页 · 版本 2');
+
+      final delayed = CloudDataRefundEvidence.fromOutput({
+        'scenario': 'refund_inspection',
+        'sourceAdapter': 'pengbao_data',
+        'dataStatus': 'data_delayed',
+        'dataService': {
+          'status': 'data_delayed',
+          'business_date': '2027-01-01',
+          'compare_date': '2026-12-25',
+          'source': {'latest_business_date': '2026-12-30', 'lag_days': 2},
+          'calibres': {
+            'pre_shipment': {
+              'status': 'data_delayed',
+              'previous': {'available': false},
+            },
+          },
+          'findings': [
+            {
+              'code': 'data_delayed',
+              'business_date': '2027-01-01',
+              'basis': {
+                'latest_business_date': '2026-12-30',
+                'lag_days': 2,
+                'source': {'project_slug': 'pengbao-data', 'mdl_version': 12},
+              },
+              'suggestions': ['等待数据管道完成目标业务日分区后再复检'],
+              'factors_to_verify': ['数据延迟与分区就绪时间'],
+              'causality_note': '不构成因果结论',
+            },
+          ],
+        },
+      })!;
+      expect(delayed.attention, isTrue);
+      expect(delayed.statusLabel, '数据延迟');
+      expect(delayed.snapshotLabel, contains('数据源最新业务日 2026-12-30'));
+      expect(delayed.statusMessage, contains('数据尚未就绪'));
+      expect(delayed.calibres.single.statusLabel, '数据延迟');
+      expect(delayed.calibres.single.previousOrderLabel, '—');
+      expect(delayed.findings.single.codeLabel, '数据延迟');
+      expect(delayed.findings.single.detail, contains('滞后 2 天'));
+      expect(delayed.findings.single.suggestions.single, contains('等待数据管道'));
+      expect(CloudDataRefundEvidence.fromOutput({'scenario': 'refund_audit', 'analysis': {'scanned': 1}}), isNull);
+      expect(CloudDataRefundEvidence.fromOutput({'scenario': 'refund_inspection', 'dataService': <String, dynamic>{}}), isNull);
     });
 
     test('cloud refund output without analysis is not treated as refund evidence', () {

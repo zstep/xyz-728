@@ -15,6 +15,11 @@ import 'pengbao_chat_cache.dart';
 import 'pengbao_service.dart';
 import 'pengbao_work.dart';
 
+extension CloudRunWorkEvidence on CloudRun {
+  CloudDataRefundEvidence? get dataRefund => CloudDataRefundEvidence.fromOutput(output);
+  ExternalApproval? get externalApproval => ExternalApproval.fromOutput(output);
+}
+
 class WorkActionOutcome {
   const WorkActionOutcome.ok([this.message]) : ok = true;
   const WorkActionOutcome.failed(this.message) : ok = false;
@@ -150,6 +155,41 @@ class PengbaoWorkController extends ChangeNotifier {
       ));
     }
     for (final work in _works.works) {
+      final task = work.businessTask;
+      if (task != null) {
+        final approval = task.approval;
+        if (approval != null && approval.pending) {
+          out.add((
+            id: 'business-approval:${work.id}',
+            title: '${approval.isExternal ? '数智报告待审批' : '业务任务待审批'}：${task.title ?? (task.taskId.isEmpty ? work.titleLabel : task.taskId)}',
+            subtitle: approval.summary,
+            source: WorkSource.computer,
+            kind: approval.isExternal ? 'externalApproval' : 'businessApproval',
+          ));
+        }
+        final followUp = task.followUp;
+        if (followUp != null && !followUp.done) {
+          out.add((
+            id: 'business-followup:${work.id}',
+            title: '待复查：${task.title ?? (task.taskId.isEmpty ? work.titleLabel : task.taskId)}',
+            subtitle: followUp.label,
+            source: WorkSource.computer,
+            kind: 'businessFollowup',
+          ));
+        }
+        if (approval == null || !approval.pending) {
+          if (work.status == 'needs_verification' || work.status == 'waiting' || work.status == 'paused' || task.canRetry) {
+            out.add((
+              id: 'work:${work.id}',
+              title: task.canRetry ? '待处理：${task.title ?? work.titleLabel}' : work.titleLabel,
+              subtitle: '${task.statusLabel}${task.error == null ? '' : ' · ${task.error}'}',
+              source: work.source,
+              kind: 'work',
+            ));
+          }
+        }
+        continue;
+      }
       if (work.status == 'needs_verification' || work.status == 'waiting' || work.status == 'paused') {
         out.add((
           id: 'work:${work.id}',
@@ -160,14 +200,25 @@ class PengbaoWorkController extends ChangeNotifier {
         ));
       }
     }
-    for (final run in _cloud.runs.where((run) => run.waitingApproval)) {
-      out.add((
-        id: 'cloudrun:${run.id}',
-        title: '云端任务待审批：${run.taskName.isEmpty ? run.taskId : run.taskName}',
-        subtitle: run.refundAudit?.snapshotLabel ?? '等待审批后继续',
-        source: WorkSource.cloud,
-        kind: 'cloudrun',
-      ));
+    for (final run in _cloud.runs) {
+      final external = run.externalApproval;
+      if (external != null && external.pending) {
+        out.add((
+          id: 'external:${run.id}',
+          title: '数智报告待审批：${run.taskName.isEmpty ? run.taskId : run.taskName}',
+          subtitle: '${external.summary}${run.dataRefund == null ? '' : ' · ${run.dataRefund!.snapshotLabel}'}',
+          source: WorkSource.cloud,
+          kind: 'externalApproval',
+        ));
+      } else if (run.waitingApproval) {
+        out.add((
+          id: 'cloudrun:${run.id}',
+          title: '云端任务待审批：${run.taskName.isEmpty ? run.taskId : run.taskName}',
+          subtitle: run.refundAudit?.snapshotLabel ?? run.dataRefund?.snapshotLabel ?? '等待审批后继续',
+          source: WorkSource.cloud,
+          kind: 'cloudrun',
+        ));
+      }
     }
     final roomId = host.activeRoomId;
     if (roomId != null) {
@@ -404,18 +455,36 @@ class PengbaoWorkController extends ChangeNotifier {
     }
   }
 
-  Future<WorkDetail?> loadWorkDetail(String id) async {
-    final cached = _details[id];
-    if (cached != null) return cached;
+  /// A matching desktop approval from `state.work.approvals`; local business
+  /// task decisions are only offered when `approval-answer` can validate this
+  /// real approval (answerable, owner, target and freshness are host-checked).
+  WorkApproval? hostApprovalFor(BusinessApproval approval) {
+    final id = approval.id;
+    if (id == null || id.isEmpty) return null;
+    for (final item in host.approvals) {
+      if (item.id == id) {
+        return WorkApproval.fromDsBot(item, botName: host.team?.bot(item.botId)?.name);
+      }
+    }
+    return null;
+  }
+
+  Future<WorkDetail?> loadWorkDetail(String id, {bool refresh = false}) async {
+    if (!refresh) {
+      final cached = _details[id];
+      if (cached != null) return cached;
+    }
     final device = _deviceKey;
-    final rawCached = _cache?.workData(account, 'detail:$device:$id');
-    if (rawCached != null) {
-      try {
-        final detail = WorkDetail.fromJson(rawCached);
-        _details[id] = detail;
-        return detail;
-      } on Object {
-        // Ignore a damaged cache row and refetch.
+    if (!refresh) {
+      final rawCached = _cache?.workData(account, 'detail:$device:$id');
+      if (rawCached != null) {
+        try {
+          final detail = WorkDetail.fromJson(rawCached);
+          _details[id] = detail;
+          return detail;
+        } on Object {
+          // Ignore a damaged cache row and refetch.
+        }
       }
     }
     if (!host.ready || _caps['works'] == false) return null;
@@ -435,8 +504,23 @@ class PengbaoWorkController extends ChangeNotifier {
     }
   }
 
+  /// Refreshes one work detail from the desktop host (busy-guarded for
+  /// repeated taps and re-reads after external approval).
+  Future<WorkDetail?> refreshWorkDetail(String id) async {
+    final key = 'detail:$id';
+    if (!_busy.add(key)) return _details[id];
+    _safeNotify();
+    try {
+      return await loadWorkDetail(id, refresh: true);
+    } finally {
+      _busy.remove(key);
+      _safeNotify();
+    }
+  }
+
   Map<String, dynamic> _detailJson(WorkDetail detail) => {
     'work': detail.work.toJson(),
+    if (detail.businessTask != null) 'businessTask': detail.businessTask!.raw,
     'calls': [
       for (final call in detail.calls)
         {
@@ -729,6 +813,61 @@ class PengbaoWorkController extends ChangeNotifier {
     } catch (error) {
       final failure = workFailureOf(error);
       if (failure.status == 409) unawaited(loadCloudWork(quiet: true));
+      return WorkActionOutcome.failed(failure.message);
+    } finally {
+      _busy.remove(key);
+      _safeNotify();
+    }
+  }
+
+  Future<WorkActionOutcome> refreshExternalApproval(CloudRun run) async {
+    final key = 'external:${run.id}';
+    if (!_busy.add(key)) return const WorkActionOutcome.failed('正在查询，请稍候');
+    _safeNotify();
+    try {
+      final result = await cloud.refreshCloudRunExternalApproval(run.id);
+      if (result == null) {
+        _cloudProblem = '当前服务端尚未提供数智审批状态回读';
+        return const WorkActionOutcome.failed('当前服务端尚未提供数智审批状态回读');
+      }
+      final updated = result.run;
+      final approval = ExternalApproval.fromOutput({'externalApproval': result.externalApproval});
+      final merged = CloudRun(
+        id: updated.id,
+        taskId: updated.taskId,
+        installId: updated.installId,
+        triggerType: updated.triggerType,
+        triggeredBy: updated.triggeredBy,
+        executionUserId: updated.executionUserId,
+        status: updated.status,
+        dedupeKey: updated.dedupeKey,
+        occurrenceAt: updated.occurrenceAt,
+        attempt: updated.attempt,
+        maxAttempts: updated.maxAttempts,
+        cancelRequested: updated.cancelRequested,
+        input: updated.input,
+        output: {
+          ...updated.output,
+          if (approval != null) 'externalApproval': approval.raw,
+        },
+        artifactRefs: updated.artifactRefs,
+        errorCode: updated.errorCode,
+        errorDetail: updated.errorDetail,
+        startedAt: updated.startedAt,
+        finishedAt: updated.finishedAt,
+        createdAt: updated.createdAt,
+        updatedAt: updated.updatedAt,
+        taskName: updated.taskName.isEmpty ? run.taskName : updated.taskName,
+      );
+      _cloud = _cloud.copyWith(runs: [for (final item in _cloud.runs) if (item.id == run.id) merged else item]);
+      _cache?.saveWorkData(account, 'cloud:work', _cloud.toJson());
+      final note = approval?.summary ?? '已刷新数智审批状态';
+      return WorkActionOutcome.ok(note);
+    } catch (error) {
+      final failure = workFailureOf(error);
+      if (failure.status == 409 || failure.status == 410 || failure.status == 404) {
+        unawaited(loadCloudWork(quiet: true));
+      }
       return WorkActionOutcome.failed(failure.message);
     } finally {
       _busy.remove(key);

@@ -165,6 +165,7 @@ class WorkItem {
   const WorkItem({
     required this.id,
     this.ref,
+    this.businessTask,
     this.botId,
     this.botName,
     this.kind,
@@ -188,6 +189,7 @@ class WorkItem {
     final map = workMap(json);
     return WorkItem(
       id: workString(map['id']),
+      businessTask: BusinessTask.fromJson(map['businessTask'] ?? map['business_task']),
       ref: workStringOrNull(map['ref']),
       botId: workStringOrNull(map['botId']),
       botName: workStringOrNull(map['botName']),
@@ -210,6 +212,7 @@ class WorkItem {
   }
 
   final String id;
+  final BusinessTask? businessTask;
   final String? ref;
   final String? botId;
   final String? botName;
@@ -254,8 +257,32 @@ class WorkItem {
     _ => status.isEmpty ? '未知' : status,
   };
 
+  WorkItem withBusinessTask(BusinessTask? task) => WorkItem(
+    id: id,
+    businessTask: task ?? businessTask,
+    ref: ref,
+    botId: botId,
+    botName: botName,
+    kind: kind,
+    status: status,
+    roomId: roomId,
+    roomName: roomName,
+    parentId: parentId,
+    rootId: rootId,
+    title: title,
+    summary: summary,
+    resultRef: resultRef,
+    error: error,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    startedAt: startedAt,
+    finishedAt: finishedAt,
+    source: source,
+  );
+
   Map<String, dynamic> toJson() => {
     'id': id,
+    if (businessTask != null) 'businessTask': businessTask!.raw,
     if (ref != null) 'ref': ref,
     if (botId != null) 'botId': botId,
     if (botName != null) 'botName': botName,
@@ -359,20 +386,26 @@ class WorkInboxRow {
 }
 
 class WorkDetail {
-  const WorkDetail({required this.work, this.calls = const [], this.waits = const [], this.inbox = const []});
+  const WorkDetail({required this.work, this.calls = const [], this.waits = const [], this.inbox = const [], this.businessTask});
   factory WorkDetail.fromJson(Object? json) {
     final map = workMap(json);
+    final topTask = BusinessTask.fromJson(map['businessTask'] ?? map['business_task']);
+    final work = topTask == null || WorkItem.fromJson(map['work']).businessTask != null
+        ? WorkItem.fromJson(map['work'])
+        : WorkItem.fromJson(map['work']).withBusinessTask(topTask);
     return WorkDetail(
-      work: WorkItem.fromJson(map['work']),
+      work: work,
       calls: [for (final row in workList(map['calls'])) WorkCall.fromJson(row)],
       waits: [for (final row in workList(map['waits'])) WorkWait.fromJson(row)],
       inbox: [for (final row in workList(map['inbox'])) WorkInboxRow.fromJson(row)],
+      businessTask: work.businessTask ?? topTask,
     );
   }
   final WorkItem work;
   final List<WorkCall> calls;
   final List<WorkWait> waits;
   final List<WorkInboxRow> inbox;
+  final BusinessTask? businessTask;
 }
 
 class WorkWorks {
@@ -1737,6 +1770,868 @@ class WorkFeedback {
     if (reason != null) 'reason': reason,
     'at': at.millisecondsSinceEpoch,
   };
+}
+
+/// Trusted data-service report approval page; only the fixed data host and
+/// path are accepted. Payload URLs on other hosts are ignored.
+Uri trustedReportApprovalUri({String? baseUrl, required String approvalId, String? draftId}) {
+  const trustedHost = 'data.ecombus.net';
+  const trustedPath = '/report-approvals';
+  Uri base = Uri.https(trustedHost, trustedPath);
+  final raw = baseUrl?.trim() ?? '';
+  if (raw.isNotEmpty) {
+    final parsed = Uri.tryParse(raw);
+    if (parsed != null &&
+        parsed.scheme == 'https' &&
+        parsed.host == trustedHost &&
+        (parsed.path.isEmpty || parsed.path == '/' || parsed.path == trustedPath)) {
+      base = Uri(scheme: 'https', host: trustedHost, path: trustedPath);
+    }
+  }
+  return base.replace(queryParameters: {
+    'approval_id': approvalId,
+    if (draftId != null && draftId.trim().isNotEmpty) 'draft_id': draftId.trim(),
+  });
+}
+
+// ── Optional businessTask extension on pengbao-works / pengbao-work-detail ──
+
+class BusinessFollowUp {
+  const BusinessFollowUp({this.scheduledFor, this.done = false, this.runId, this.reviewStatus, this.reviewedAt, this.raw = const {}});
+  factory BusinessFollowUp.fromJson(Object? json) {
+    final map = workMap(json);
+    return BusinessFollowUp(
+      scheduledFor: workTime(map['scheduledFor']),
+      done: workBool(map['done']),
+      runId: workStringOrNull(map['runId']),
+      reviewStatus: workStringOrNull(map['reviewStatus']),
+      reviewedAt: workTime(map['reviewedAt']),
+      raw: map,
+    );
+  }
+  final DateTime? scheduledFor;
+  final bool done;
+  final String? runId;
+  final String? reviewStatus;
+  final DateTime? reviewedAt;
+  final Map<String, dynamic> raw;
+
+  String get label {
+    if (done) {
+      return [
+        '已完成复查',
+        if (reviewStatus?.isNotEmpty == true) _businessStatusLabel(reviewStatus!),
+        if (reviewedAt != null) workTimeLabel(reviewedAt),
+      ].where((part) => part.isNotEmpty).join(' · ');
+    }
+    if (scheduledFor == null) return '待安排复查';
+    return '待复查 · 计划 ${workTimeLabel(scheduledFor)}';
+  }
+}
+
+String _businessStatusLabel(String status) => switch (status) {
+  'running' => '进行中',
+  'awaiting_approval' => '待审批',
+  'pending_data' => '等待数据',
+  'normal' => '正常',
+  'stale' => '数据过期',
+  'anomaly' => '异常',
+  'done' => '已完成',
+  'completed' => '已完成',
+  'failed' => '失败',
+  'cancelled' => '已取消',
+  _ => status.isEmpty ? '未知' : status,
+};
+
+class BusinessApproval {
+  const BusinessApproval({
+    this.id,
+    this.approvalId,
+    this.draftId,
+    this.taskId,
+    this.runId,
+    this.action,
+    this.pageId,
+    this.status = 'pending',
+    this.decision,
+    this.reason,
+    this.decidedAt,
+    this.expiresAt,
+    this.createdAt,
+    this.requiresApproval = true,
+    this.proposed = const {},
+    this.service,
+    this.applyStatus,
+    this.appliedVersion,
+    this.external = false,
+    this.interactiveOnly = false,
+    this.url,
+    this.raw = const {},
+  });
+
+  factory BusinessApproval.fromJson(Object? json) {
+    final map = workMap(json);
+    final service = workStringOrNull(map['service']);
+    final interactive = workBool(map['interactiveOnly']) || workBool(map['interactive_only']);
+    final draft = workStringOrNull(map['draftId']) ?? workStringOrNull(map['draft_id']);
+    final action = workStringOrNull(map['action']) ?? workStringOrNull(map['actionType']) ?? workStringOrNull(map['action_type']);
+    final id = workStringOrNull(map['id']) ?? workStringOrNull(map['approvalId']) ?? workStringOrNull(map['approval_id']);
+    final approvalId = workStringOrNull(map['approvalId']) ?? workStringOrNull(map['approval_id']) ?? id;
+    return BusinessApproval(
+      id: id,
+      approvalId: approvalId,
+      draftId: draft,
+      taskId: workStringOrNull(map['taskId']) ?? workStringOrNull(map['task_id']),
+      runId: workStringOrNull(map['runId']) ?? workStringOrNull(map['run_id']),
+      action: action,
+      pageId: workStringOrNull(map['pageId']) ?? workStringOrNull(map['page_id']) ?? workStringOrNull(workMap(map['target'])['webpageId']) ?? workStringOrNull(workMap(map['target'])['pageId']),
+      status: workString(map['status']).isEmpty ? 'pending' : workString(map['status']),
+      decision: workStringOrNull(map['decision']),
+      reason: workStringOrNull(map['reason']) ?? workStringOrNull(map['decisionNote']),
+      decidedAt: workTime(map['decidedAt'] ?? map['decided_at']),
+      expiresAt: workTime(map['expiresAt'] ?? map['expires_at']),
+      createdAt: workTime(map['createdAt'] ?? map['created_at']),
+      requiresApproval: map['requiresApproval'] != false,
+      proposed: workMap(map['proposed'] ?? map['payload']),
+      service: service,
+      applyStatus: workStringOrNull(map['applyStatus']) ?? workStringOrNull(map['apply_status']),
+      appliedVersion: map['appliedVersion'] ?? map['applied_version'],
+      external: workBool(map['external']) || workBool(map['reportApproval']) || workBool(map['report_approval']),
+      interactiveOnly: interactive,
+      url: workStringOrNull(map['url']),
+      raw: map,
+    );
+  }
+
+  final String? id;
+  final String? approvalId;
+  final String? draftId;
+  final String? taskId;
+  final String? runId;
+  final String? action;
+  final String? pageId;
+  final String status;
+  final String? decision;
+  final String? reason;
+  final DateTime? decidedAt;
+  final DateTime? expiresAt;
+  final DateTime? createdAt;
+  final bool requiresApproval;
+  final Map<String, dynamic> proposed;
+  final String? service;
+  final String? applyStatus;
+  final Object? appliedVersion;
+  final bool external;
+  final bool interactiveOnly;
+  final String? url;
+  final Map<String, dynamic> raw;
+
+  /// Report approvals from pengbao-data are interactive-only and must open the
+  /// trusted data page; the cloud/desktop never approves on the user's behalf.
+  bool get isExternal =>
+      external ||
+      interactiveOnly ||
+      service == 'pengbao-data' ||
+      draftId != null ||
+      (action ?? '').contains('report');
+  bool get pending => status == 'pending';
+  String get statusLabel => switch (status) {
+    'pending' => '待审批',
+    'approved' => '已批准',
+    'rejected' => '已拒绝',
+    'expired' => '已过期',
+    'cancelled' => '已取消',
+    'applied' => '已应用',
+    _ => status.isEmpty ? '未知' : _businessStatusLabel(status),
+  };
+  String get applyStatusLabel => switch (applyStatus) {
+    'none' => '未更新',
+    'pending' => '更新中',
+    'applied' => '已更新网页${appliedVersion == null ? '' : ' · 版本 $appliedVersion'}',
+    'failed' => '更新失败',
+    'conflict' => '版本冲突',
+    _ => applyStatus ?? '',
+  };
+  String get summary {
+    final proposedSummary = proposed['summary'];
+    if (proposedSummary is String && proposedSummary.trim().isNotEmpty) return proposedSummary.trim();
+    final reasonText = reason?.trim();
+    if (reasonText != null && reasonText.isNotEmpty) return reasonText;
+    if (isExternal) {
+      return '数智报告审批${approvalId == null ? '' : ' $approvalId'} · $statusLabel${applyStatusLabel.isEmpty ? '' : ' · $applyStatusLabel'}';
+    }
+    return '${action ?? 'update_webpage'}${pageId == null ? '' : ' · 网页 $pageId'} · $statusLabel';
+  }
+
+  Map<String, dynamic> toJson() => raw;
+}
+
+class BusinessAllowedActions {
+  const BusinessAllowedActions({this.actions = const {}, this.endpoints = const {}});
+  factory BusinessAllowedActions.fromJson(Object? json) {
+    final actions = <String>{};
+    final endpoints = <String, String>{};
+    void add(String name, [Object? endpoint]) {
+      final key = name.trim();
+      if (key.isEmpty) return;
+      actions.add(key);
+      if (endpoint is String && endpoint.trim().isNotEmpty) endpoints[key] = endpoint.trim();
+    }
+    if (json is List) {
+      for (final item in json) {
+        if (item is String) add(item);
+        if (item is Map) {
+          final map = workMap(item);
+          if (map['allowed'] == false) continue;
+          final action = workString(map['action'] ?? map['name'] ?? map['id']);
+          add(action, map['endpoint']);
+        }
+      }
+    } else if (json is Map) {
+      for (final entry in json.entries) {
+        final value = entry.value;
+        if (value == true) add(entry.key);
+        if (value is Map) {
+          final map = workMap(value);
+          if (map['allowed'] != false) add(entry.key, map['endpoint']);
+        }
+        if (value is String && value.isNotEmpty) add(entry.key, value);
+      }
+    }
+    return BusinessAllowedActions(actions: actions, endpoints: endpoints);
+  }
+
+  final Set<String> actions;
+  final Map<String, String> endpoints;
+
+  bool has(String action) => actions.contains(action);
+  bool get isEmpty => actions.isEmpty;
+  Iterable<String> get names => actions;
+  String? endpointFor(String action) => endpoints[action];
+}
+
+class BusinessTask {
+  const BusinessTask({
+    required this.taskId,
+    required this.runId,
+    required this.status,
+    this.title,
+    this.message,
+    this.error,
+    this.evidence = const {},
+    this.followUp,
+    this.approval,
+    this.allowedActions = const BusinessAllowedActions(),
+    this.raw = const {},
+  });
+
+  static BusinessTask? fromJson(Object? json) {
+    final map = workMap(json);
+    if (map.isEmpty) return null;
+    final taskId = workStringOrNull(map['taskId']) ?? workStringOrNull(map['task_id']);
+    final runId = workStringOrNull(map['runId']) ?? workStringOrNull(map['run_id']);
+    if (taskId == null && runId == null) return null;
+    final evidenceRaw = workMap(map['evidence']);
+    final approvalRaw = map['approval'];
+    return BusinessTask(
+      taskId: taskId ?? '',
+      runId: runId ?? '',
+      status: workString(map['status']).isEmpty ? 'unknown' : workString(map['status']),
+      title: workStringOrNull(map['title']),
+      message: workStringOrNull(map['message']) ?? workStringOrNull(workMap(evidenceRaw)['message']),
+      error: workStringOrNull(map['error']),
+      evidence: evidenceRaw,
+      followUp: map['followUp'] is Map ? BusinessFollowUp.fromJson(map['followUp']) : null,
+      approval: approvalRaw is Map && approvalRaw.isNotEmpty ? BusinessApproval.fromJson(approvalRaw) : null,
+      allowedActions: BusinessAllowedActions.fromJson(map['allowedActions'] ?? map['allowed_actions']),
+      raw: map,
+    );
+  }
+
+  final String taskId;
+  final String runId;
+  final String status;
+  final String? title;
+  final String? message;
+  final String? error;
+
+  /// Authorized minimal evidence filtered by the host for this account/team.
+  final Map<String, dynamic> evidence;
+  final BusinessFollowUp? followUp;
+  final BusinessApproval? approval;
+  final BusinessAllowedActions allowedActions;
+  final Map<String, dynamic> raw;
+
+  bool get active => const {'running', 'awaiting_approval', 'pending_data', 'waiting'}.contains(status);
+  bool get failed => status == 'failed';
+  bool get pendingData => status == 'pending_data';
+  bool get awaitingApproval => status == 'awaiting_approval' || (approval?.pending ?? false);
+  bool get externalApproval => approval?.isExternal == true;
+  bool get canRetry => failed || pendingData;
+  String get statusLabel => _businessStatusLabel(status);
+  String get label => '业务任务 ${taskId.isEmpty ? runId : taskId}';
+
+  /// Runtime-style refund evidence (stages, pp delta, definitions, attribution).
+  RefundInspectionReview? get runtimeReview {
+    if (evidence.isEmpty) return null;
+    if (evidence['stages'] is Map ||
+        evidence['thresholdPp'] != null ||
+        evidence['dataDefinitions'] is List ||
+        evidence['attribution'] is Map ||
+        evidence['asOf'] != null) {
+      return RefundInspectionReview.fromResult({
+        'status': evidence['status'] ?? status,
+        ...evidence,
+      });
+    }
+    return null;
+  }
+
+  /// pengbao_data-style refund evidence (calibres, anomalies, findings, source).
+  CloudDataRefundEvidence? get dataReview => CloudDataRefundEvidence.fromEvidence(evidence);
+
+  /// Only known scalar evidence fields are shown when the structure is not one
+  /// of the recognized refund shapes; unknown keys are never dumped.
+  String get evidenceNote {
+    if (evidence.isEmpty) return '';
+    final parts = <String>[];
+    final asOf = workString(evidence['asOf'] ?? evidence['businessDate'] ?? evidence['business_date']);
+    if (asOf.isNotEmpty) parts.add('数据时间 $asOf');
+    final compare = workString(evidence['compareDate'] ?? evidence['compare_date']);
+    if (compare.isNotEmpty) parts.add('对比 $compare');
+    final threshold = evidence['thresholdPp'];
+    if (threshold is num) parts.add('阈值 ±$threshold pp');
+    final note = workString(evidence['note'] ?? evidence['attributionNote']);
+    if (note.isNotEmpty) parts.add(note);
+    return parts.join(' · ');
+  }
+
+  Map<String, dynamic> toJson() => raw;
+}
+
+// ── Data-service refund inspection evidence (pengbao_data output) ───────────
+
+class DataRefundCalibre {
+  const DataRefundCalibre({
+    required this.key,
+    required this.label,
+    this.status = '',
+    this.orderRatePct,
+    this.amountRatePct,
+    this.previousOrderPct,
+    this.previousAmountPct,
+    this.orderDeltaPp,
+    this.amountDeltaPp,
+    this.numeratorOrders,
+    this.denominatorOrders,
+    this.previousAvailable = false,
+  });
+
+  factory DataRefundCalibre.fromJson(String key, Object? json) {
+    final map = workMap(json);
+    final rates = workMap(map['rates_percent']);
+    final previous = workMap(map['previous']);
+    final previousRates = workMap(previous['rates_percent']);
+    final pp = workMap(map['pp_change']);
+    final numerator = workMap(map['numerator']);
+    final denominator = workMap(map['denominator']);
+    return DataRefundCalibre(
+      key: key,
+      label: workString(map['label']).isNotEmpty
+          ? workString(map['label'])
+          : switch (key) {
+              'pre_shipment' => '发货前',
+              'post_shipment' => '发货后',
+              'total' => '全部退款',
+              _ => key,
+            },
+      status: workString(map['status']),
+      orderRatePct: workDouble(rates['order_refund_rate']),
+      amountRatePct: workDouble(rates['amount_refund_rate']),
+      previousOrderPct: workDouble(previousRates['order_refund_rate']),
+      previousAmountPct: workDouble(previousRates['amount_refund_rate']),
+      orderDeltaPp: workDouble(pp['order_refund_rate']),
+      amountDeltaPp: workDouble(pp['amount_refund_rate']),
+      numeratorOrders: workInt(numerator['orders']),
+      denominatorOrders: workInt(denominator['orders']),
+      previousAvailable: workBool(previous['available']),
+    );
+  }
+
+  final String key;
+  final String label;
+  final String status;
+  final double? orderRatePct;
+  final double? amountRatePct;
+  final double? previousOrderPct;
+  final double? previousAmountPct;
+  final double? orderDeltaPp;
+  final double? amountDeltaPp;
+  final int? numeratorOrders;
+  final int? denominatorOrders;
+  final bool previousAvailable;
+
+  String get statusLabel => switch (status) {
+    'normal' => '正常',
+    'anomaly' => '异常',
+    'data_delayed' => '数据延迟',
+    'missing_day' => '缺天',
+    'zero_denominator' => '零分母',
+    _ => status.isEmpty ? '—' : status,
+  };
+  String get orderRateLabel => orderRatePct == null ? '—' : '${orderRatePct!.toStringAsFixed(2)}%';
+  String get amountRateLabel => amountRatePct == null ? '—' : '${amountRatePct!.toStringAsFixed(2)}%';
+  String get previousOrderLabel => previousOrderPct == null ? '—' : '${previousOrderPct!.toStringAsFixed(2)}%';
+  String get previousAmountLabel => previousAmountPct == null ? '—' : '${previousAmountPct!.toStringAsFixed(2)}%';
+  String get orderDeltaLabel => _ppLabel(orderDeltaPp);
+  String get amountDeltaLabel => _ppLabel(amountDeltaPp);
+  String get volumeLabel =>
+      '${numeratorOrders ?? '—'} / ${denominatorOrders ?? '—'} 单（退款 / 分母）';
+}
+
+String _ppLabel(double? value) {
+  if (value == null) return '—';
+  final sign = value > 0 ? '+' : '';
+  return '$sign${value.toStringAsFixed(2)}pp';
+}
+
+class DataRefundAnomaly {
+  const DataRefundAnomaly({
+    required this.code,
+    this.level = 'anomaly',
+    this.calibre = '',
+    this.metric = '',
+    this.currentRatePercent,
+    this.previousRatePercent,
+    this.ppChange,
+    this.thresholdKind = '',
+    this.thresholdValue,
+    this.thresholdUnit = '',
+    this.numeratorOrders,
+    this.denominatorOrders,
+    this.source = const {},
+    this.records = const [],
+    this.recordsAvailable = false,
+    this.recordsError,
+    this.suggestions = const [],
+    this.factorsToVerify = const [],
+    this.causalityNote,
+  });
+
+  factory DataRefundAnomaly.fromJson(Object? json) {
+    final map = workMap(json);
+    final basis = workMap(map['basis']);
+    final metrics = workMap(basis['metrics']);
+    final threshold = workMap(metrics['threshold'] ?? map['threshold']);
+    final source = workMap(basis['source'] ?? map['source']);
+    final numerator = workMap(metrics['numerator'] ?? map['numerator']);
+    final denominator = workMap(metrics['denominator'] ?? map['denominator']);
+    return DataRefundAnomaly(
+      code: workString(map['code']),
+      level: workString(map['level']).isEmpty ? 'anomaly' : workString(map['level']),
+      calibre: workString(map['calibre']),
+      metric: workString(map['metric']),
+      currentRatePercent: workDouble(map['current_rate_percent'] ?? metrics['current_rate_percent']),
+      previousRatePercent: workDouble(map['previous_rate_percent'] ?? metrics['previous_rate_percent']),
+      ppChange: workDouble(map['pp_change'] ?? metrics['pp_change']),
+      thresholdKind: workString(threshold['kind']),
+      thresholdValue: workDouble(threshold['value']),
+      thresholdUnit: workString(threshold['unit']),
+      numeratorOrders: workInt(numerator['orders']),
+      denominatorOrders: workInt(denominator['orders']),
+      source: source,
+      records: [for (final row in workList(basis['records'])) workMap(row)],
+      recordsAvailable: workBool(basis['records_available']),
+      recordsError: workStringOrNull(basis['records_error']),
+      suggestions: workStrings(map['suggestions']),
+      factorsToVerify: workStrings(map['factors_to_verify']),
+      causalityNote: workStringOrNull(map['causality_note']),
+    );
+  }
+
+  final String code;
+  final String level;
+  final String calibre;
+  final String metric;
+  final double? currentRatePercent;
+  final double? previousRatePercent;
+  final double? ppChange;
+  final String thresholdKind;
+  final double? thresholdValue;
+  final String thresholdUnit;
+  final int? numeratorOrders;
+  final int? denominatorOrders;
+  final Map<String, dynamic> source;
+  final List<Map<String, dynamic>> records;
+  final bool recordsAvailable;
+  final String? recordsError;
+  final List<String> suggestions;
+  final List<String> factorsToVerify;
+  final String? causalityNote;
+
+  String get codeLabel => switch (code) {
+    'refund_rate_spike' => '退款率上涨',
+    'refund_rate_drop' => '退款率下降',
+    'refund_rate_high' => '退款率偏高',
+    'amount_refund_rate_spike' => '退款金额占比上涨',
+    'amount_refund_rate_drop' => '退款金额占比下降',
+    'amount_refund_rate_high' => '退款金额占比偏高',
+    _ => code.isEmpty ? '异常' : code,
+  };
+  String get calibreLabel => switch (calibre) {
+    'pre_shipment' => '发货前',
+    'post_shipment' => '发货后',
+    'total' => '全部退款',
+    _ => calibre.isEmpty ? '未标注口径' : calibre,
+  };
+  String get metricLabel => switch (metric) {
+    'order_refund_rate' => '退款单量占比',
+    'amount_refund_rate' => '退款金额占比',
+    _ => metric.isEmpty ? '退款率' : metric,
+  };
+  String get thresholdLabel {
+    if (thresholdValue == null) return '';
+    final unit = switch (thresholdUnit) {
+      'percentage_points' => 'pp',
+      'percent' => '%',
+      _ => thresholdUnit,
+    };
+    return '阈值 $thresholdValue$unit';
+  }
+  String get rateSummary {
+    final current = currentRatePercent == null ? '—' : '${currentRatePercent!.toStringAsFixed(2)}%';
+    final previous = previousRatePercent == null ? '—' : '${previousRatePercent!.toStringAsFixed(2)}%';
+    return '$metricLabel 当前 $current · 上周同日 $previous · ${_ppLabel(ppChange)}';
+  }
+  String get sourceLabel {
+    final project = workString(source['project_slug']);
+    final mdl = source['mdl_version'];
+    final business = workString(source['business_date']);
+    final compare = workString(source['compare_date']);
+    return [
+      if (project.isNotEmpty) '项目 $project',
+      if (mdl != null) '模型版本 $mdl',
+      if (business.isNotEmpty) '业务日 $business',
+      if (compare.isNotEmpty) '对比 $compare',
+    ].join(' · ');
+  }
+  String get evidenceSummary {
+    if (records.isEmpty) {
+      if (recordsError?.isNotEmpty == true) return '记录证据读取失败：$recordsError';
+      return recordsAvailable ? '未返回可展示的记录摘要' : '记录证据未随结果返回';
+    }
+    return '原始记录证据 ${records.length} 条：${records.take(3).map((row) => row.entries.map((e) => '${e.key}=${e.value}').join(', ')).join('；')}';
+  }
+}
+
+class DataRefundFinding {
+  const DataRefundFinding({
+    required this.code,
+    this.level = 'data_quality',
+    this.businessDate,
+    this.source = const {},
+    this.latestBusinessDate,
+    this.lagDays,
+    this.zeroDenominatorCalibres = const [],
+    this.suggestions = const [],
+    this.factorsToVerify = const [],
+    this.causalityNote,
+  });
+
+  factory DataRefundFinding.fromJson(Object? json) {
+    final map = workMap(json);
+    final basis = workMap(map['basis']);
+    final source = workMap(basis['source']);
+    return DataRefundFinding(
+      code: workString(map['code']),
+      level: workString(map['level']).isEmpty ? 'data_quality' : workString(map['level']),
+      businessDate: workStringOrNull(map['business_date']) ?? workStringOrNull(basis['business_date']),
+      source: source,
+      latestBusinessDate: workStringOrNull(basis['latest_business_date']) ?? workStringOrNull(source['latest_business_date']),
+      lagDays: workInt(basis['lag_days'] ?? source['lag_days']),
+      zeroDenominatorCalibres: workStrings(basis['zero_denominator_calibres']),
+      suggestions: workStrings(map['suggestions']),
+      factorsToVerify: workStrings(map['factors_to_verify']),
+      causalityNote: workStringOrNull(map['causality_note']),
+    );
+  }
+
+  final String code;
+  final String level;
+  final String? businessDate;
+  final Map<String, dynamic> source;
+  final String? latestBusinessDate;
+  final int? lagDays;
+  final List<String> zeroDenominatorCalibres;
+  final List<String> suggestions;
+  final List<String> factorsToVerify;
+  final String? causalityNote;
+
+  String get codeLabel => switch (code) {
+    'data_delayed' => '数据延迟',
+    'missing_day' => '业务日缺天',
+    'zero_denominator' => '分母为零',
+    'comparison_data_delayed' => '上周同日数据延迟',
+    'comparison_missing_day' => '上周同日缺天',
+    'comparison_zero_denominator' => '上周同日分母为零',
+    _ => code.isEmpty ? '数据质量提示' : code,
+  };
+  String get detail {
+    final parts = <String>[
+      if (businessDate?.isNotEmpty == true) '业务日 $businessDate',
+      if (latestBusinessDate?.isNotEmpty == true) '数据源最新业务日 $latestBusinessDate',
+      if (lagDays != null) '滞后 ${lagDays!} 天',
+      if (zeroDenominatorCalibres.isNotEmpty) '零分母口径：${zeroDenominatorCalibres.join('、')}',
+    ];
+    return parts.join(' · ');
+  }
+}
+
+/// Evidence from a cloud task using the `pengbao_data` adapter (`output.dataService`).
+class CloudDataRefundEvidence {
+  const CloudDataRefundEvidence({
+    required this.status,
+    this.contractVersion = '',
+    this.hasAnomalies = false,
+    this.businessDate,
+    this.compareDate,
+    this.timezone = '',
+    this.calibres = const [],
+    this.anomalies = const [],
+    this.findings = const [],
+    this.source = const {},
+    this.calibreDefinition = const {},
+    this.reportDraftId,
+    this.generatedAt,
+  });
+
+  /// Parses a direct evidence map (or one nested under `dataService`).
+  static CloudDataRefundEvidence? fromEvidence(Map<String, dynamic> evidence) {
+    if (evidence.isEmpty) return null;
+    final nested = workMap(evidence['dataService']);
+    final source = nested.isNotEmpty ? nested : evidence;
+    if (source['calibres'] is Map || source['findings'] is List || (source['status'] is String && source['anomalies'] is List)) {
+      return fromOutput({
+        'scenario': 'refund_inspection',
+        if (evidence['dataStatus'] != null) 'dataStatus': evidence['dataStatus'],
+        if (evidence['reportDraftId'] != null) 'reportDraftId': evidence['reportDraftId'],
+        if (evidence['generatedAt'] != null) 'generatedAt': evidence['generatedAt'],
+        'dataService': source,
+      });
+    }
+    return null;
+  }
+
+  /// Parses `run.output`; null when this run is not a pengbao_data refund inspection.
+  static CloudDataRefundEvidence? fromOutput(Map<String, dynamic> output) {
+    final dataService = workMap(output['dataService']);
+    if (dataService.isEmpty) return null;
+    final scenario = workString(output['scenario']);
+    if (scenario.isNotEmpty && scenario != 'refund_inspection') return null;
+    final status = workString(dataService['status']).isNotEmpty
+        ? workString(dataService['status'])
+        : workString(output['dataStatus']);
+    if (status.isEmpty) return null;
+    final calibreMap = workMap(dataService['calibres']);
+    final calibres = <DataRefundCalibre>[
+      for (final key in const ['pre_shipment', 'post_shipment', 'total'])
+        if (calibreMap[key] is Map) DataRefundCalibre.fromJson(key, calibreMap[key]),
+      for (final entry in calibreMap.entries)
+        if (!const ['pre_shipment', 'post_shipment', 'total'].contains(entry.key) && entry.value is Map)
+          DataRefundCalibre.fromJson(entry.key, entry.value),
+    ];
+    return CloudDataRefundEvidence(
+      status: status,
+      contractVersion: workString(dataService['contract_version'] ?? output['contractVersion']),
+      hasAnomalies: workBool(dataService['has_anomalies'] ?? output['hasAnomalies']),
+      businessDate: workStringOrNull(dataService['business_date']),
+      compareDate: workStringOrNull(dataService['compare_date']),
+      timezone: workString(dataService['timezone']),
+      calibres: calibres,
+      anomalies: [for (final row in workList(dataService['anomalies'])) DataRefundAnomaly.fromJson(row)],
+      findings: [for (final row in workList(dataService['findings'])) DataRefundFinding.fromJson(row)],
+      source: workMap(dataService['source']),
+      calibreDefinition: workMap(dataService['calibre_definition']),
+      reportDraftId: workStringOrNull(output['reportDraftId']) ?? workStringOrNull(workMap(workMap(dataService['report_draft']))['id']),
+      generatedAt: workTime(output['generatedAt']),
+    );
+  }
+
+  final String status;
+  final String contractVersion;
+  final bool hasAnomalies;
+  final String? businessDate;
+  final String? compareDate;
+  final String timezone;
+  final List<DataRefundCalibre> calibres;
+  final List<DataRefundAnomaly> anomalies;
+  final List<DataRefundFinding> findings;
+  final Map<String, dynamic> source;
+  final Map<String, dynamic> calibreDefinition;
+  final String? reportDraftId;
+  final DateTime? generatedAt;
+
+  String get statusLabel => switch (status) {
+    'normal' => '正常',
+    'anomaly' => '异常',
+    'data_delayed' => '数据延迟',
+    'missing_day' => '缺天',
+    'zero_denominator' => '零分母',
+    _ => status,
+  };
+  bool get attention => status != 'normal';
+
+  /// Trusted snapshot header: business day, comparison day, timezone and source freshness.
+  String get snapshotLabel {
+    final latest = workString(source['latest_business_date']);
+    final lag = source['lag_days'];
+    final availability = workString(source['availability']);
+    return [
+      if (businessDate?.isNotEmpty == true) '业务日 $businessDate',
+      if (compareDate?.isNotEmpty == true) '对比上周同日 $compareDate',
+      if (timezone.isNotEmpty) timezone,
+      if (latest.isNotEmpty) '数据源最新业务日 $latest',
+      if (lag != null) '滞后 $lag 天',
+      if (availability.isNotEmpty) '可用性 $availability',
+    ].join(' · ');
+  }
+
+  String get sourceLabel {
+    final project = workString(source['project_slug']);
+    final type = workString(source['type']);
+    final mdl = source['mdl_version'];
+    final updated = workString(source['updated_at'] ?? source['data_updated_at']);
+    final citation = workString(workMap(source['citation'])['label'] ?? workMap(source['citation'])['url'] ?? source['citation']);
+    return [
+      if (project.isNotEmpty) '项目 $project',
+      if (type.isNotEmpty) '来源 $type',
+      if (mdl != null) 'MDL v$mdl',
+      if (updated.isNotEmpty) '数据时间 $updated',
+      if (citation.isNotEmpty) '依据 $citation',
+    ].join(' · ');
+  }
+
+  String get statusMessage {
+    if (status == 'data_delayed') {
+      final latest = workString(source['latest_business_date']);
+      return '目标业务日 $businessDate 数据尚未就绪${latest.isEmpty ? '' : '（数据源最新业务日 $latest）'}，不做结论，等待数据后复检。';
+    }
+    if (status == 'missing_day') return '目标业务日 $businessDate 缺少数据，但已有更晚业务日数据，请检查缺失原因。';
+    if (status == 'zero_denominator') return '目标业务日存在数据但分母订单为 0，无法计算百分比，请核对分母口径。';
+    if (status == 'normal') return '所有口径均在阈值内，无异常。';
+    final top = anomalies.where((item) => item.code.contains('spike') || item.code.contains('high')).toList();
+    if (top.isEmpty) return '发现 ${anomalies.length} 项异常，请核对依据与待核实因素。';
+    return top.map((item) => '${item.calibreLabel}${item.rateSummary}').join('；');
+  }
+}
+
+/// External data-service report approval referenced by a cloud run.
+class ExternalApproval {
+  const ExternalApproval({
+    required this.approvalId,
+    this.service = 'pengbao-data',
+    this.draftId,
+    this.status = 'pending',
+    this.approvalStatus,
+    this.effectiveStatus,
+    this.applyStatus = 'none',
+    this.appliedVersionId,
+    this.appliedVersion,
+    this.previousVersionId,
+    this.decidedAt,
+    this.dataUpdatedAt,
+    this.lastCheckedAt,
+    this.draftStatus,
+    this.url,
+    this.interactiveOnly = true,
+    this.raw = const {},
+  });
+
+  static ExternalApproval? fromOutput(Map<String, dynamic> output) {
+    final map = workMap(output['externalApproval']);
+    if (map.isEmpty) return null;
+    final id = workString(map['approvalId']);
+    if (id.isEmpty) return null;
+    return ExternalApproval(
+      approvalId: id,
+      service: workString(map['service']).isEmpty ? 'pengbao-data' : workString(map['service']),
+      draftId: workStringOrNull(map['draftId']),
+      status: workString(map['status']).isEmpty ? 'pending' : workString(map['status']),
+      approvalStatus: workStringOrNull(map['approvalStatus']),
+      effectiveStatus: workStringOrNull(map['effectiveStatus']),
+      applyStatus: workString(map['applyStatus']).isEmpty ? 'none' : workString(map['applyStatus']),
+      appliedVersionId: workStringOrNull(map['appliedVersionId']),
+      appliedVersion: map['appliedVersion'],
+      previousVersionId: workStringOrNull(map['previousVersionId']),
+      decidedAt: workTime(map['decidedAt']),
+      dataUpdatedAt: workTime(map['dataUpdatedAt']),
+      lastCheckedAt: workTime(map['lastCheckedAt']),
+      draftStatus: workStringOrNull(map['draftStatus']),
+      url: workStringOrNull(map['url']),
+      interactiveOnly: map['interactiveOnly'] != false,
+      raw: map,
+    );
+  }
+
+  final String approvalId;
+  final String service;
+  final String? draftId;
+  final String status;
+  final String? approvalStatus;
+  final String? effectiveStatus;
+  final String applyStatus;
+  final String? appliedVersionId;
+  final Object? appliedVersion;
+  final String? previousVersionId;
+  final DateTime? decidedAt;
+  final DateTime? dataUpdatedAt;
+  final DateTime? lastCheckedAt;
+  final String? draftStatus;
+  final String? url;
+  final bool interactiveOnly;
+  final Map<String, dynamic> raw;
+
+  bool get pending => status == 'pending';
+  bool get applied => applyStatus == 'applied';
+
+  String get statusLabel => switch (status) {
+    'pending' => '待审批',
+    'approved' => '已批准',
+    'rejected' => '已拒绝',
+    'expired' => '已过期',
+    'cancelled' => '已取消',
+    _ => status,
+  };
+  String get applyStatusLabel => switch (applyStatus) {
+    'none' => '未更新',
+    'pending' => '更新中',
+    'applied' => '已更新网页${appliedVersion == null ? '' : ' · 版本 $appliedVersion'}',
+    'failed' => '更新失败',
+    'conflict' => '版本冲突',
+    _ => applyStatus,
+  };
+  String get summary => '数智报告审批 $approvalId · $statusLabel · $applyStatusLabel';
+
+  ExternalApproval copyWith({String? status, String? applyStatus, Object? appliedVersion, String? appliedVersionId, String? url}) =>
+      ExternalApproval(
+        approvalId: approvalId,
+        service: service,
+        draftId: draftId,
+        status: status ?? this.status,
+        approvalStatus: approvalStatus,
+        effectiveStatus: effectiveStatus,
+        applyStatus: applyStatus ?? this.applyStatus,
+        appliedVersionId: appliedVersionId ?? this.appliedVersionId,
+        appliedVersion: appliedVersion ?? this.appliedVersion,
+        previousVersionId: previousVersionId,
+        decidedAt: decidedAt,
+        dataUpdatedAt: dataUpdatedAt,
+        lastCheckedAt: lastCheckedAt,
+        draftStatus: draftStatus,
+        url: url ?? this.url,
+        interactiveOnly: interactiveOnly,
+        raw: raw,
+      );
 }
 
 // ── Local creation fallbacks (same rules as the desktop runtime) ────────────

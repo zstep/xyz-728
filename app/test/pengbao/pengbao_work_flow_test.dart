@@ -546,6 +546,107 @@ void main() {
       expect(desk.calls.where((call) => _computerOnly.contains(call.endpoint)), isEmpty);
     });
 
+    test('reads optional businessTask on works/detail, gates local decisions via host approvals and refreshes external ones', () async {
+      final desk = _Desk();
+      addTearDown(desk.close);
+      (desk.state['work'] as Map)['approvals'] = <Map<String, dynamic>>[
+        {'id': 'biz-apr', 'sessionId': 'main-sess', 'botId': 'main-1', 'tool': 'webpage.update', 'reason': '更新受限网页 page-ops', 'answerable': true},
+      ];
+      final businessTask = <String, dynamic>{
+        'taskId': 'refund-inspection',
+        'runId': 'run-9',
+        'status': 'awaiting_approval',
+        'title': '退款巡检',
+        'message': '退款巡检异常（阈值 ±2pp）',
+        'evidence': {
+          'status': 'anomaly',
+          'asOf': '2027-01-01T08:00:00Z',
+          'thresholdPp': 2,
+          'stages': {
+            'beforeShipment': {'label': '发货前', 'currentRatePct': 6, 'lastWeekRatePct': 3.5, 'deltaPp': 2.5, 'anomaly': true},
+          },
+          'attribution': {'status': 'unknown', 'note': '数据口径未提供变动原因，不推测；请人工核查。'},
+        },
+        'followUp': {'scheduledFor': 1798886400000, 'done': false},
+        'approval': {
+          'id': 'biz-apr',
+          'action': 'webpage.update',
+          'pageId': 'page-ops',
+          'status': 'pending',
+          'requiresApproval': true,
+          'proposed': {'summary': '发货前退款率上涨 2.5pp', 'thresholdPp': 2, 'asOf': '2027-01-01T08:00:00Z'},
+        },
+        'allowedActions': {'approve': true, 'reject': true, 'retry': false, 'cancel': true},
+      };
+      ((desk.works['works'] as List)[0] as Map)['businessTask'] = businessTask;
+      desk.detail['businessTask'] = businessTask;
+
+      final env = await _cloud(connectDesk: true, desk: desk);
+      addTearDown(env.service.close);
+      final computer = PengbaoComputer(env.cloud);
+      addTearDown(computer.dispose);
+      final host = PengbaoBotHost(env.cloud, computer);
+      addTearDown(host.dispose);
+      final work = PengbaoWorkController(host);
+      addTearDown(work.dispose);
+      await computer.discover(auto: true);
+      await _until(() => computer.ready && host.ready && work.works.works.isNotEmpty && work.works.works.first.businessTask != null);
+
+      final item = work.works.works.first;
+      final task = item.businessTask!;
+      expect(task.taskId, 'refund-inspection');
+      expect(task.statusLabel, '待审批');
+      expect(task.runtimeReview!.stages['beforeShipment']!.deltaLabel, '+2.5pp');
+      expect(task.followUp!.done, isFalse);
+      expect(task.approval!.pending, isTrue);
+      expect(work.todos.any((todo) => todo.id == 'business-approval:w1'), isTrue);
+      expect(work.todos.any((todo) => todo.id == 'business-followup:w1'), isTrue);
+      expect(work.todos.any((todo) => todo.kind == 'externalApproval'), isFalse);
+
+      // Local approval is only offered when state.work.approvals has the real
+      // answerable approval; unknown ids are not sent to approval-answer.
+      final hostApproval = work.hostApprovalFor(task.approval!);
+      expect(hostApproval, isNotNull);
+      expect(hostApproval!.id, 'biz-apr');
+      expect(work.hostApprovalFor(const BusinessApproval(id: 'not-in-state', status: 'pending')), isNull);
+      final outcome = await work.decideApproval(hostApproval, approve: true);
+      expect(outcome.ok, isTrue);
+      expect(desk.calls.lastWhere((call) => call.endpoint == 'approval-answer').payload, {'id': 'biz-apr', 'choice': 'allow'});
+
+      final detail = await work.loadWorkDetail('w1');
+      expect(detail!.businessTask!.taskId, 'refund-inspection');
+      expect(detail.work.businessTask, isNotNull);
+
+      // External report approval: read back by refreshing detail; never calls
+      // approval-answer or data-service approve paths.
+      final detailCalls = desk.calls.where((call) => call.endpoint == 'pengbao-work-detail').length;
+      desk.detail['businessTask'] = {
+        ...businessTask,
+        'status': 'done',
+        'approval': {
+          'service': 'pengbao-data',
+          'interactiveOnly': true,
+          'approvalId': 'appr-9',
+          'draftId': 'draft-9',
+          'status': 'approved',
+          'applyStatus': 'applied',
+          'appliedVersion': 2,
+          'url': 'https://evil.example/report-approvals',
+        },
+        'allowedActions': <String>[],
+      };
+      final refreshed = await work.refreshWorkDetail('w1');
+      expect(desk.calls.where((call) => call.endpoint == 'pengbao-work-detail').length, detailCalls + 1);
+      expect(refreshed!.businessTask!.approval!.isExternal, isTrue);
+      expect(refreshed.businessTask!.approval!.statusLabel, '已批准');
+      expect(refreshed.businessTask!.approval!.applyStatusLabel, '已更新网页 · 版本 2');
+      expect(refreshed.businessTask!.approval!.approvalId, 'appr-9');
+      expect(work.hostApprovalFor(refreshed.businessTask!.approval!), isNull);
+      // Repeated refresh taps are guarded while one is in flight; stale endpoints untouched.
+      expect(desk.calls.where((call) => _computerOnly.contains(call.endpoint)), isEmpty);
+      expect(desk.calls.where((call) => call.payload['id'] == 'appr-9'), isEmpty);
+    });
+
     test('uses room todo and task actions on the existing endpoints', () async {
       final desk = _Desk();
       addTearDown(desk.close);
@@ -849,6 +950,25 @@ void main() {
       expect(decision.body['note'], '要求修改：补充口径');
       expect(work.cloudWork.pendingApprovals, isEmpty);
 
+      // Permission revoked after opening the approval surfaces a stable message.
+      final revokedApi = fullCloud();
+      revokedApi.on('POST', '/api/v1/bots/approvals/ca-1/decision', (_) async => _json({'detail': 'approval_forbidden'}, 403));
+      final revokedEnv = await _cloud(api: revokedApi);
+      addTearDown(revokedEnv.service.close);
+      final revokedComputer = PengbaoComputer(revokedEnv.cloud);
+      addTearDown(revokedComputer.dispose);
+      final revokedHost = PengbaoBotHost(revokedEnv.cloud, revokedComputer);
+      addTearDown(revokedHost.dispose);
+      final revokedWork = PengbaoWorkController(revokedHost);
+      addTearDown(revokedWork.dispose);
+      await revokedWork.loadCloudWork();
+      final revoked = await revokedWork.decideApproval(
+        revokedWork.pendingApprovals.singleWhere((item) => item.kind == WorkApprovalKind.cloudTask),
+        approve: true,
+      );
+      expect(revoked.ok, isFalse);
+      expect(revoked.message, '当前账号无权审批该任务');
+
       // Notifications mark read and feedback syncs to the cloud run.
       final read = await work.markCloudNotificationsRead(id: 'n1');
       expect(read.ok, isTrue);
@@ -888,6 +1008,151 @@ void main() {
       expect(work.cloudWork.tasks, isNotEmpty);
       expect(work.cloudProblem, isNotNull);
       expect(work.cloudWork.installs.single.kindLabel, '团队共用');
+    });
+
+    test('reads back external pengbao_data approval status without approving it', () async {
+      final api = _Api();
+      var refreshed = false;
+      Map<String, dynamic> runOutputOf(bool done) => {
+        'scenario': 'refund_inspection',
+        'sourceAdapter': 'pengbao_data',
+        'dataStatus': 'anomaly',
+        'hasAnomalies': true,
+        'reportDraftId': 'draft-1',
+        'dataService': {
+          'contract_version': '2027-01-01',
+          'status': 'anomaly',
+          'business_date': '2027-01-01',
+          'compare_date': '2026-12-25',
+          'timezone': 'Asia/Shanghai',
+          'has_anomalies': true,
+          'calibres': {
+            'pre_shipment': {
+              'label': '发货前',
+              'status': 'anomaly',
+              'rates_percent': {'order_refund_rate': 6.0, 'amount_refund_rate': 5.5},
+              'pp_change': {'order_refund_rate': 2.5, 'amount_refund_rate': 2.0},
+              'previous': {'available': true, 'rates_percent': {'order_refund_rate': 3.5, 'amount_refund_rate': 3.5}},
+            },
+          },
+          'anomalies': [
+            {
+              'code': 'refund_rate_spike',
+              'calibre': 'pre_shipment',
+              'metric': 'order_refund_rate',
+              'current_rate_percent': 6.0,
+              'previous_rate_percent': 3.5,
+              'pp_change': 2.5,
+              'basis': {
+                'source': {'project_slug': 'pengbao-data', 'mdl_version': 12},
+                'records': [
+                  {'refund_id': 'RF1', 'order_id': 'TD1'},
+                ],
+                'records_available': true,
+              },
+              'suggestions': ['核对当日退款单状态与审核时间'],
+              'factors_to_verify': ['时区与业务日边界'],
+              'causality_note': '不构成因果结论',
+            },
+          ],
+          'findings': [],
+          'source': {'project_slug': 'pengbao-data', 'mdl_version': 12, 'latest_business_date': '2027-01-01', 'lag_days': 0, 'availability': 'available'},
+        },
+        'generatedAt': '2027-01-02T02:00:00Z',
+        'externalApproval': {
+          'service': 'pengbao-data',
+          'draftId': 'draft-1',
+          'approvalId': 'appr-1',
+          'status': done ? 'approved' : 'pending',
+          if (done) 'applyStatus': 'applied',
+          if (done) 'appliedVersion': 2,
+          if (done) 'appliedVersionId': 'ver-2',
+          'url': 'https://data.ecombus.net/report-approvals',
+          'interactiveOnly': true,
+        },
+      };
+      api.on('GET', '/api/v1/bots/installs', (_) async => _json({
+        'installs': [
+          {'id': 'i-team', 'scope': 'team', 'source': {'version': '1.2.0'}},
+        ],
+      }));
+      api.on('GET', '/api/v1/bots/installs/i-team/tasks', (_) async => _json({
+        'tasks': [
+          {
+            'id': 'task-r',
+            'installId': 'i-team',
+            'name': '经营退款巡检',
+            'scenario': 'refund_audit',
+            'source': {'adapter': 'pengbao_data', 'operation': 'refund_inspection.run'},
+            'triggerType': 'schedule',
+            'triggerConfig': {'rrule': 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0'},
+            'timezone': 'Asia/Shanghai',
+            'status': 'active',
+            'definition': {'source': {'adapter': 'pengbao_data', 'operation': 'refund_inspection.run'}},
+          },
+        ],
+      }));
+      api.on('GET', '/api/v1/bots/tasks/task-r/runs', (_) async => _json({
+        'runs': [
+          {
+            'id': 'run-r',
+            'taskId': 'task-r',
+            'installId': 'i-team',
+            'status': 'succeeded',
+            'triggerType': 'schedule',
+            'output': runOutputOf(refreshed),
+          },
+        ],
+      }));
+      api.on('GET', '/api/v1/bots/approvals', (_) async => _json({'approvals': <Object?>[]}));
+      api.on('GET', '/api/v1/bots/notifications', (_) async => _json({'items': <Object?>[], 'unreadCount': 0}));
+      api.on('POST', '/api/v1/bots/runs/run-r/refresh-external-approval', (_) async {
+        refreshed = true;
+        final output = runOutputOf(true);
+        return _json({
+          'run': {
+            'id': 'run-r',
+            'taskId': 'task-r',
+            'installId': 'i-team',
+            'status': 'succeeded',
+            'triggerType': 'schedule',
+            'output': output,
+          },
+          'externalApproval': output['externalApproval'],
+        });
+      });
+      final env = await _cloud(api: api);
+      addTearDown(env.service.close);
+      final computer = PengbaoComputer(env.cloud);
+      addTearDown(computer.dispose);
+      final host = PengbaoBotHost(env.cloud, computer);
+      addTearDown(host.dispose);
+      final work = PengbaoWorkController(host);
+      addTearDown(work.dispose);
+
+      await work.loadCloudWork();
+      final run = work.cloudWork.runs.single;
+      final evidence = run.dataRefund!;
+      expect(evidence.statusLabel, '异常');
+      expect(evidence.snapshotLabel, contains('业务日 2027-01-01'));
+      expect(evidence.calibres.single.orderDeltaLabel, '+2.50pp');
+      expect(evidence.anomalies.single.evidenceSummary, contains('refund_id=RF1'));
+      final external = run.externalApproval!;
+      expect(external.pending, isTrue);
+      expect(external.interactiveOnly, isTrue);
+      expect(external.url, 'https://data.ecombus.net/report-approvals');
+      expect(work.todos.any((todo) => todo.id == 'external:run-r'), isTrue);
+
+      final outcome = await work.refreshExternalApproval(run);
+      expect(outcome.ok, isTrue);
+      expect(outcome.message, contains('已更新网页'));
+      final refreshedRun = work.cloudWork.runs.single;
+      expect(refreshedRun.externalApproval!.statusLabel, '已批准');
+      expect(refreshedRun.externalApproval!.applied, isTrue);
+      expect(work.todos.any((todo) => todo.id == 'external:run-r'), isFalse);
+      expect(api.requests.where((r) => r.path == '/api/v1/bots/runs/run-r/refresh-external-approval').single.method, 'POST');
+      // Never calls any data-service approval decision or webpage update path.
+      expect(api.requests.where((r) => r.path.contains('report-approvals') || r.path.contains('webpages')), isEmpty);
     });
 
     test('old server missing cloud workspace paths reports honest limitations', () async {
@@ -1353,6 +1618,10 @@ void main() {
         ],
       });
       cache.saveWorkData('acc-a', 'cloud:work', {'tasks': [], 'unreadCount': 0, 'loadedAt': '2027-01-01T00:00:00Z'});
+      cache.saveWorkData('acc-a', 'detail:dev-1:w1', {
+        'work': {'id': 'w1', 'status': 'running', 'title': 'A 的业务任务'},
+        'businessTask': {'taskId': 'refund-inspection', 'runId': 'run-a', 'status': 'awaiting_approval'},
+      });
       cache.saveWorkData('acc-b', 'works:dev-1', {
         'works': [
           {'id': 'wb', 'status': 'done', 'title': 'B 的工作'},
@@ -1365,6 +1634,7 @@ void main() {
       expect(cache.workData('acc-a', 'works:dev-1'), isNull);
       expect(cache.workData('acc-a', 'dispatches:dev-1'), isNull);
       expect(cache.workData('acc-a', 'cloud:work'), isNull);
+      expect(cache.workData('acc-a', 'detail:dev-1:w1'), isNull);
       expect(cache.workData('acc-b', 'works:dev-1'), isNotNull);
 
       // A controller for account B loads only B's cached works.

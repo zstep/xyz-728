@@ -401,6 +401,8 @@ class MarketInstall {
   String? get statusLabel => switch (status) {
     'active' => '使用中',
     'paused' => '已暂停',
+    'withdrawn' => '已撤回',
+    'revoked' => '已撤销',
     'disabled' => '已停用',
     _ => status,
   };

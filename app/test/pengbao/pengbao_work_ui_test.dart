@@ -30,7 +30,7 @@ const _relaySession = '00000000-0000-4000-8000-0000000000bb';
 
 class _Desk {
   _Desk() {
-    state = {
+    state = <String, dynamic>{
       'revision': 2,
       'mainBotIds': ['main-1'],
       'bots': [
@@ -58,8 +58,8 @@ class _Desk {
           'parts': <String>[],
         },
       ],
-      'work': {
-        'approvals': [
+      'work': <String, dynamic>{
+        'approvals': <Map<String, dynamic>>[
           {'id': 'apr-perm', 'sessionId': 'main-sess', 'botId': 'main-1', 'tool': 'bash', 'reason': '运行测试命令', 'answerable': true},
         ],
       },
@@ -83,6 +83,8 @@ class _Desk {
   List<Map<String, dynamic>> roomTodos = [
     {'id': 'todo-1', 'text': '补充退款口径', 'done': false},
   ];
+  final Map<String, Map<String, dynamic>> detailOverrides = {};
+  void Function(String id)? approvalAnswered;
 
   final works = {
     'works': [
@@ -207,6 +209,7 @@ class _Desk {
   Map<String, dynamic> _dsBot(String endpoint, Map<String, dynamic> body) {
     if (endpoint == 'approval-answer') {
       ((state['work'] as Map)['approvals'] as List).removeWhere((entry) => (entry as Map)['id'] == body['id']);
+      approvalAnswered?.call(body['id'] as String? ?? '');
       return _ok(true);
     }
     switch (endpoint) {
@@ -229,7 +232,7 @@ class _Desk {
       case 'pengbao-works':
         return _ok(works);
       case 'pengbao-work-detail':
-        return _ok(detail);
+        return _ok(detailOverrides[body['id']] ?? detail);
       case 'notices':
         return _ok(notices);
       case 'schedules':
@@ -445,6 +448,7 @@ void main() {
     // Work detail shows real collaboration evidence and actions use allowed RPCs.
     await tapMobile(tester, find.byKey(const ValueKey('work-row-w1')));
     await pumpUntil(tester, () => find.text('快照已就绪，等待核对').evaluate().isNotEmpty);
+    expect(find.byKey(const ValueKey('business-task-card')), findsNothing);
     expect(find.text('协作进度'), findsOneWidget);
     expect(find.text('主理鹏宝 → 经营分析 · delivered'), findsOneWidget);
     await tapMobile(tester, find.byKey(const ValueKey('work-cancel')));
@@ -484,6 +488,207 @@ void main() {
     await tapMobile(tester, find.descendant(of: find.byKey(const ValueKey('room-todo-todo-1')), matching: find.byType(IconButton)).first);
     await pumpUntil(tester, () => desk.calls.any((call) => call.endpoint == 'room-todo'));
     expect(desk.calls.lastWhere((call) => call.endpoint == 'room-todo').payload, {'roomId': 'room-1', 'id': 'todo-1', 'done': true});
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('businessTask shows evidence, follow-up, gated approvals and trusted external approval refresh', (tester) async {
+    late _Desk desk;
+    await tester.runAsync(() async {
+      desk = _Desk();
+      await desk.bound;
+    });
+    addTearDown(desk.close);
+    (desk.state['work'] as Map<String, dynamic>)['approvals'] = <Map<String, dynamic>>[
+      {'id': 'biz-apr', 'sessionId': 'main-sess', 'botId': 'main-1', 'tool': 'webpage.update', 'reason': '更新受限网页 page-ops', 'answerable': true},
+    ];
+    Map<String, dynamic> localTask({String status = 'awaiting_approval', String approvalStatus = 'pending'}) => {
+      'taskId': 'refund-inspection',
+      'runId': 'run-9',
+      'status': status,
+      'title': '退款巡检',
+      'message': '退款巡检异常（阈值 ±2pp）',
+      'evidence': {
+        'status': 'anomaly',
+        'asOf': '2027-01-01T08:00:00Z',
+        'thresholdPp': 2,
+        'stages': {
+          'beforeShipment': {'label': '发货前', 'currentRatePct': 6, 'lastWeekRatePct': 3.5, 'deltaPp': 2.5, 'anomaly': true},
+        },
+        'dataDefinitions': [
+          {'key': 'refund_rate_before_shipment', 'label': '发货前退款率', 'formula': 'beforeShipmentRefunds / paidOrders * 100', 'unit': '%'},
+        ],
+        'attribution': {'status': 'unknown', 'note': '数据口径未提供变动原因，不推测；请人工核查。'},
+      },
+      'followUp': {'scheduledFor': 1798886400000, 'done': false},
+      'approval': {
+        'id': 'biz-apr',
+        'action': 'webpage.update',
+        'pageId': 'page-ops',
+        'status': approvalStatus,
+        'requiresApproval': true,
+        'proposed': {'summary': '发货前退款率上涨 2.5pp', 'thresholdPp': 2, 'asOf': '2027-01-01T08:00:00Z'},
+      },
+      'allowedActions': {'approve': true, 'reject': true, 'cancel': true},
+    };
+    final w1 = (desk.works['works'] as List)[0] as Map<String, dynamic>;
+    w1['kind'] = 'biztask';
+    w1['businessTask'] = localTask();
+    desk.detail['businessTask'] = localTask();
+
+    final externalTask = <String, dynamic>{
+      'taskId': 'refund-inspection',
+      'runId': 'run-ext',
+      'status': 'pending_data',
+      'title': '退款巡检补数',
+      'evidence': {
+        'status': 'data_delayed',
+        'business_date': '2027-01-01',
+        'compare_date': '2026-12-25',
+        'calibres': {
+          'pre_shipment': {'label': '发货前', 'status': 'data_delayed', 'previous': {'available': false}},
+        },
+        'findings': [
+          {'code': 'data_delayed', 'basis': {'latest_business_date': '2026-12-30', 'lag_days': 2}},
+        ],
+        'source': {'project_slug': 'pengbao-data', 'latest_business_date': '2026-12-30', 'lag_days': 2},
+      },
+      'followUp': {'scheduledFor': 1798886400000, 'done': false},
+      'approval': {
+        'service': 'pengbao-data',
+        'interactiveOnly': true,
+        'approvalId': 'appr-9',
+        'draftId': 'draft-9',
+        'status': 'pending',
+        'url': 'https://evil.example/report-approvals',
+      },
+      'allowedActions': {
+        'viewEvidence': true,
+        'retry': false,
+        'cancel': {'allowed': true, 'endpoint': 'pengbao-biztask-cancel'},
+      },
+    };
+    (desk.works['works'] as List).add({
+      'id': 'w2',
+      'botId': 'fin-1',
+      'botName': '经营分析',
+      'kind': 'biztask',
+      'status': 'running',
+      'title': '退款巡检补数',
+      'summary': '等待数据就绪',
+      'updatedAt': 1798800070000,
+      'businessTask': externalTask,
+    });
+    desk.detailOverrides['w2'] = {
+      'work': {'id': 'w2', 'status': 'running', 'title': '退款巡检补数', 'botName': '经营分析'},
+      'calls': <Object?>[],
+      'waits': <Object?>[],
+      'inbox': <Object?>[],
+      'businessTask': externalTask,
+    };
+    desk.approvalAnswered = (id) {
+      if (id != 'biz-apr') return;
+      final approved = localTask(status: 'done', approvalStatus: 'approved');
+      desk.detail['businessTask'] = approved;
+      w1['businessTask'] = approved;
+    };
+
+    final api = _Api()..desktopOnline = true;
+    final service = await makeService(api, desk: desk);
+    addTearDown(service.close);
+    await pumpMobile(tester, service);
+    await switchTab(tester, 'Bots');
+    await pumpUntil(
+      tester,
+      () =>
+          find.byKey(const ValueKey('bots-create')).evaluate().isNotEmpty &&
+          desk.calls.any((call) => call.endpoint == 'pengbao-works'),
+    );
+    await tester.dragFrom(const Offset(382, 320), const Offset(-160, 0));
+    await settle(tester);
+    await pumpUntil(tester, () => find.byKey(const ValueKey('work-row-w1')).evaluate().isNotEmpty);
+    expect(find.textContaining('业务任务 · 待审批'), findsWidgets);
+    expect(find.textContaining('数智审批待处理'), findsWidgets);
+    expect(find.byKey(const ValueKey('todo-row-business-approval:w1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('todo-row-business-followup:w1')), findsOneWidget);
+
+    // Local approval: evidence, follow-up and gated approval-answer actions.
+    await tester.ensureVisible(find.byKey(const ValueKey('work-row-w1')));
+    await settle(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('work-row-w1')));
+    await pumpUntil(tester, () => find.byKey(const ValueKey('business-task-card')).evaluate().isNotEmpty);
+    expect(find.text('业务任务 · 待审批'), findsWidgets);
+    expect(find.textContaining('任务 refund-inspection · 运行 run-9'), findsWidgets);
+    expect(find.textContaining('退款巡检 · 异常'), findsWidgets);
+    expect(find.textContaining('阈值 ±2pp · 对比上周同日'), findsWidgets);
+    expect(find.textContaining('发货前退款率：beforeShipmentRefunds / paidOrders * 100'), findsWidgets);
+    expect(find.textContaining('数据口径未提供变动原因，不推测'), findsWidgets);
+    expect(find.byKey(const ValueKey('business-followup')), findsOneWidget);
+    expect(find.byKey(const ValueKey('business-approve')), findsOneWidget);
+    expect(find.byKey(const ValueKey('business-reject')), findsOneWidget);
+    // Approved work shows supported cancel; retry is not offered for awaiting approval.
+    expect(find.byKey(const ValueKey('business-cancel')), findsOneWidget);
+    await tapMobile(tester, find.byKey(const ValueKey('business-cancel')));
+    await pumpUntil(tester, () => desk.calls.any((call) => call.endpoint == 'cancel-work'));
+    expect(desk.calls.lastWhere((call) => call.endpoint == 'cancel-work').payload, {'id': 'w1'});
+    await pumpUntil(tester, () {
+      final button = tester.widget<FilledButton>(find.byKey(const ValueKey('business-approve')));
+      return button.onPressed != null;
+    });
+    await tester.ensureVisible(find.byKey(const ValueKey('business-approve')));
+    await settle(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('business-approve')));
+    await pumpUntil(tester, () => desk.calls.any((call) => call.endpoint == 'approval-answer'));
+    expect(desk.calls.lastWhere((call) => call.endpoint == 'approval-answer').payload, {'id': 'biz-apr', 'choice': 'allow'});
+    await pumpUntil(tester, () => find.textContaining('审批 · 已批准').evaluate().isNotEmpty);
+    expect(find.byKey(const ValueKey('business-approve')), findsNothing);
+    expect(desk.calls.where((call) => call.endpoint.startsWith('pengbao-biztask')), isEmpty);
+    await closeSheet(tester);
+
+    // External report approval on w2: trusted data URL, no in-app approve,
+    // unsupported actions clearly point to the computer.
+    await tester.ensureVisible(find.byKey(const ValueKey('work-row-w2')));
+    await settle(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('work-row-w2')));
+    await pumpUntil(tester, () => find.textContaining('数智报告审批 · 待审批').evaluate().isNotEmpty);
+    expect(find.textContaining('https://data.ecombus.net/report-approvals?approval_id=appr-9&draft_id=draft-9'), findsWidgets);
+    expect(find.textContaining('evil.example'), findsNothing);
+    expect(find.byKey(const ValueKey('business-external-open')), findsOneWidget);
+    expect(find.byKey(const ValueKey('business-external-refresh')), findsOneWidget);
+    expect(find.byKey(const ValueKey('business-approve')), findsNothing);
+    expect(find.byKey(const ValueKey('business-reject')), findsNothing);
+    expect(find.byKey(const ValueKey('business-retry')), findsNothing);
+    expect(find.byKey(const ValueKey('business-cancel')), findsNothing);
+    expect(find.textContaining('重试需在电脑端业务任务运行时处理（已连接电脑）'), findsWidgets);
+    expect(find.textContaining('取消需电脑在线且可写后由原有动作处理（已连接电脑）'), findsWidgets);
+    expect(find.textContaining('数据尚未就绪'), findsWidgets);
+    // Refresh re-reads pengbao-work-detail; server returns the approved/applied state.
+    desk.detailOverrides['w2'] = {
+      'work': {'id': 'w2', 'status': 'done', 'title': '退款巡检补数', 'botName': '经营分析'},
+      'calls': <Object?>[],
+      'waits': <Object?>[],
+      'inbox': <Object?>[],
+      'businessTask': {
+        ...externalTask,
+        'status': 'done',
+        'approval': {
+          ...(externalTask['approval'] as Map<String, dynamic>),
+          'status': 'approved',
+          'applyStatus': 'applied',
+          'appliedVersion': 2,
+        },
+      },
+    };
+    final detailCalls = desk.calls.where((call) => call.endpoint == 'pengbao-work-detail').length;
+    await tapMobile(tester, find.byKey(const ValueKey('business-external-refresh')));
+    await pumpUntil(tester, () => find.textContaining('数智报告审批 · 已批准 · 已更新网页 · 版本 2').evaluate().isNotEmpty);
+    expect(desk.calls.where((call) => call.endpoint == 'pengbao-work-detail').length, greaterThan(detailCalls));
+    expect(desk.calls.where((call) => call.payload['id'] == 'appr-9'), isEmpty);
+    expect(desk.calls.where((call) => call.endpoint.startsWith('pengbao-biztask')), isEmpty);
+    expect(api.calls.where((call) => call.path.contains('report-approvals')), isEmpty);
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -583,6 +788,8 @@ void main() {
     await tapMobile(tester, find.byKey(const ValueKey('studio-knowledge-confirm')));
     expect(find.textContaining('个人 · 我的退款口径 · 可管理'), findsOneWidget);
     expect(find.textContaining('团队 · 团队退款口径 · 可引用'), findsOneWidget);
+    expect(find.byKey(const ValueKey('studio-knowledge-note')), findsOneWidget);
+    expect(find.textContaining('不会自动在桌面端授予这些资料的访问权限'), findsOneWidget);
 
     await tapMobile(tester, find.byKey(const ValueKey('studio-dry-run')));
     expect(find.byKey(const ValueKey('studio-dry-run-result')), findsOneWidget);
@@ -755,6 +962,252 @@ void main() {
     await tapMobile(tester, find.byKey(const ValueKey('cloud-task-run')));
     await pumpUntil(tester, () => api.calls.any((call) => call.method == 'POST' && call.path == '/api/v1/bots/tasks/task-1/runs'));
     expect(api.calls.lastWhere((call) => call.method == 'POST' && call.path == '/api/v1/bots/tasks/task-1/runs').body['idempotencyKey'], isNotEmpty);
+  });
+
+  testWidgets('pengbao_data refund evidence shows delay/pp/basis and only reads back external approval', (tester) async {
+    final api = _Api();
+    var refreshed = false;
+    Map<String, dynamic> anomalyOutput(bool applied) => {
+      'scenario': 'refund_inspection',
+      'sourceAdapter': 'pengbao_data',
+      'dataStatus': 'anomaly',
+      'hasAnomalies': true,
+      'reportDraftId': 'draft-ops-1',
+      'generatedAt': '2027-01-02T02:00:00Z',
+      'dataService': {
+        'contract_version': '2027-01-01',
+        'run_id': 'dr-anom',
+        'status': 'anomaly',
+        'business_date': '2027-01-01',
+        'compare_date': '2026-12-25',
+        'timezone': 'Asia/Shanghai',
+        'has_anomalies': true,
+        'calibres': {
+          'pre_shipment': {
+            'label': '发货前',
+            'status': 'anomaly',
+            'numerator': {'orders': 12},
+            'denominator': {'orders': 200},
+            'rates_percent': {'order_refund_rate': 6.0, 'amount_refund_rate': 5.5},
+            'pp_change': {'order_refund_rate': 2.5, 'amount_refund_rate': 2.0},
+            'previous': {
+              'available': true,
+              'rates_percent': {'order_refund_rate': 3.5, 'amount_refund_rate': 3.5},
+            },
+          },
+          'post_shipment': {
+            'label': '发货后',
+            'status': 'normal',
+            'rates_percent': {'order_refund_rate': 1.5, 'amount_refund_rate': 1.5},
+            'pp_change': {'order_refund_rate': 0.0, 'amount_refund_rate': 0.0},
+            'previous': {
+              'available': true,
+              'rates_percent': {'order_refund_rate': 1.5, 'amount_refund_rate': 1.5},
+            },
+          },
+        },
+        'anomalies': [
+          {
+            'code': 'refund_rate_spike',
+            'level': 'anomaly',
+            'calibre': 'pre_shipment',
+            'metric': 'order_refund_rate',
+            'current_rate_percent': 6.0,
+            'previous_rate_percent': 3.5,
+            'pp_change': 2.5,
+            'threshold': {'kind': 'pp_change_abs', 'value': 2.0, 'unit': 'percentage_points'},
+            'numerator': {'orders': 12},
+            'denominator': {'orders': 200},
+            'basis': {
+              'source': {'project_slug': 'pengbao-data', 'mdl_version': 12, 'business_date': '2027-01-01', 'compare_date': '2026-12-25'},
+              'records': [
+                {'refund_id': 'RF1', 'order_id': 'TD1', 'shop_id': 'SP1', 'refund_amount': 100.0},
+              ],
+              'records_available': true,
+            },
+            'suggestions': ['核对当日退款单状态与审核时间'],
+            'factors_to_verify': ['时区与业务日边界', '重复退款或拆单'],
+            'causality_note': '以上为待核实因素与核对建议，不构成因果结论。',
+          },
+        ],
+        'findings': [],
+        'source': {
+          'type': 'semantic_model',
+          'project_slug': 'pengbao-data',
+          'mdl_version': 12,
+          'availability': 'available',
+          'latest_business_date': '2027-01-01',
+          'lag_days': 0,
+          'updated_at': '2027-01-02T01:30:00Z',
+          'citation': {'label': '经营退款口径'},
+        },
+      },
+      'externalApproval': {
+        'service': 'pengbao-data',
+        'draftId': 'draft-ops-1',
+        'approvalId': 'appr-ops-1',
+        'status': applied ? 'approved' : 'pending',
+        'applyStatus': applied ? 'applied' : 'none',
+        if (applied) 'appliedVersion': 2,
+        if (applied) 'appliedVersionId': 'ver-2',
+        'url': 'https://data.ecombus.net/report-approvals',
+        'interactiveOnly': true,
+      },
+    };
+    final delayOutput = {
+      'scenario': 'refund_inspection',
+      'sourceAdapter': 'pengbao_data',
+      'dataStatus': 'data_delayed',
+      'hasAnomalies': false,
+      'generatedAt': '2027-01-02T02:00:00Z',
+      'dataService': {
+        'contract_version': '2027-01-01',
+        'status': 'data_delayed',
+        'business_date': '2027-01-01',
+        'compare_date': '2026-12-25',
+        'timezone': 'Asia/Shanghai',
+        'has_anomalies': false,
+        'calibres': {
+          'pre_shipment': {
+            'label': '发货前',
+            'status': 'data_delayed',
+            'previous': {'available': false},
+          },
+        },
+        'anomalies': <Object?>[],
+        'findings': [
+          {
+            'code': 'data_delayed',
+            'level': 'data_quality',
+            'business_date': '2027-01-01',
+            'basis': {
+              'latest_business_date': '2026-12-30',
+              'lag_days': 2,
+              'source': {'project_slug': 'pengbao-data', 'mdl_version': 12},
+            },
+            'suggestions': ['等待数据管道完成目标业务日分区后再复检'],
+            'factors_to_verify': ['数据延迟与分区就绪时间'],
+            'causality_note': '不构成因果结论',
+          },
+        ],
+        'source': {
+          'type': 'semantic_model',
+          'project_slug': 'pengbao-data',
+          'mdl_version': 12,
+          'availability': 'delayed',
+          'latest_business_date': '2026-12-30',
+          'lag_days': 2,
+        },
+      },
+    };
+    api.json('GET', '/api/v1/bots/installs', {
+      'installs': [
+        {'id': 'i-data', 'scope': 'team', 'source': {'version': '1.2.0'}},
+      ],
+    });
+    api.json('GET', '/api/v1/bots/installs/i-data/tasks', {
+      'tasks': [
+        {
+          'id': 'task-data',
+          'installId': 'i-data',
+          'name': '经营退款巡检',
+          'scenario': 'refund_audit',
+          'triggerType': 'schedule',
+          'triggerConfig': {'rrule': 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0'},
+          'timezone': 'Asia/Shanghai',
+          'status': 'active',
+          'definition': {
+            'source': {'adapter': 'pengbao_data', 'operation': 'refund_inspection.run'},
+          },
+          'permissions': {'canRun': true, 'canManage': true},
+        },
+      ],
+    });
+    api.on('GET', '/api/v1/bots/tasks/task-data/runs', (_) async => _json({
+      'runs': [
+        {
+          'id': 'run-anom',
+          'taskId': 'task-data',
+          'installId': 'i-data',
+          'status': 'succeeded',
+          'triggerType': 'schedule',
+          'output': anomalyOutput(refreshed),
+          'createdAt': '2027-01-02T02:00:00Z',
+        },
+        {
+          'id': 'run-delay',
+          'taskId': 'task-data',
+          'installId': 'i-data',
+          'status': 'succeeded',
+          'triggerType': 'schedule',
+          'output': delayOutput,
+          'createdAt': '2027-01-01T02:00:00Z',
+        },
+      ],
+    }));
+    api.json('GET', '/api/v1/bots/approvals', {'approvals': <Object?>[]});
+    api.json('GET', '/api/v1/bots/notifications', {'items': <Object?>[], 'unreadCount': 0});
+    api.on('POST', '/api/v1/bots/runs/run-anom/refresh-external-approval', (_) async {
+      refreshed = true;
+      final output = anomalyOutput(true);
+      return _json({
+        'run': {
+          'id': 'run-anom',
+          'taskId': 'task-data',
+          'installId': 'i-data',
+          'status': 'succeeded',
+          'triggerType': 'schedule',
+          'output': output,
+        },
+        'externalApproval': output['externalApproval'],
+      });
+    });
+    final service = await makeService(api);
+    addTearDown(service.close);
+    await pumpMobile(tester, service);
+    await switchTab(tester, 'Bots');
+    await pumpUntil(tester, () => find.byKey(const ValueKey('bots-create')).evaluate().isNotEmpty);
+    await tester.dragFrom(const Offset(382, 320), const Offset(-160, 0));
+    await settle(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('cloud-load')));
+    await pumpUntil(tester, () => find.byKey(const ValueKey('cloud-run-run-anom')).evaluate().isNotEmpty);
+    expect(find.textContaining('数智报告待审批：经营退款巡检'), findsOneWidget);
+    expect(find.byKey(const ValueKey('todo-row-external:run-anom')), findsOneWidget);
+
+    // Anomaly run: trusted snapshot, comparison day, pp changes, anomaly basis and guidance.
+    await tapMobile(tester, find.byKey(const ValueKey('cloud-run-run-anom')));
+    await pumpUntil(tester, () => find.textContaining('经营退款巡检 · 异常').evaluate().isNotEmpty);
+    expect(find.textContaining('可信快照：业务日 2027-01-01 · 对比上周同日 2026-12-25'), findsWidgets);
+    expect(find.textContaining('数据源最新业务日 2027-01-01 · 滞后 0 天'), findsWidgets);
+    expect(find.textContaining('项目 pengbao-data'), findsWidgets);
+    expect(find.textContaining('MDL v12'), findsWidgets);
+    expect(find.textContaining('订单退款率 当前 6.00% · 上周同日 3.50% · +2.50pp'), findsWidgets);
+    expect(find.textContaining('退款金额占比 当前 5.50% · 上周同日 3.50% · +2.00pp'), findsWidgets);
+    expect(find.text('12 / 200 单（退款 / 分母）'), findsWidgets);
+    expect(find.textContaining('退款率上涨 · 发货前'), findsWidgets);
+    expect(find.textContaining('原始记录证据 1 条'), findsWidgets);
+    expect(find.textContaining('refund_id=RF1'), findsWidgets);
+    expect(find.textContaining('核对当日退款单状态与审核时间'), findsWidgets);
+    expect(find.textContaining('时区与业务日边界'), findsWidgets);
+    expect(find.textContaining('不构成因果结论'), findsWidgets);
+    expect(find.byKey(const ValueKey('external-approval-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('external-approval-open')), findsOneWidget);
+    expect(find.textContaining('数智报告审批 appr-ops-1 · 待审批 · 未更新'), findsWidgets);
+    await tester.ensureVisible(find.byKey(const ValueKey('external-approval-refresh')));
+    await settle(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('external-approval-refresh')));
+    await pumpUntil(tester, () => refreshed && find.textContaining('数智报告审批 appr-ops-1 · 已批准 · 已更新网页 · 版本 2').evaluate().isNotEmpty);
+    expect(api.calls.where((call) => call.method == 'POST' && call.path == '/api/v1/bots/runs/run-anom/refresh-external-approval'), hasLength(1));
+    expect(api.calls.where((call) => call.path.contains('report-approvals') || call.path.contains('webpages')), isEmpty);
+    await closeSheet(tester);
+
+    // Delayed data run: shows delay finding and does not pretend a conclusion.
+    await tapMobile(tester, find.byKey(const ValueKey('cloud-run-run-delay')));
+    await pumpUntil(tester, () => find.textContaining('经营退款巡检 · 数据延迟').evaluate().isNotEmpty);
+    expect(find.textContaining('数据源最新业务日 2026-12-30 · 滞后 2 天'), findsWidgets);
+    expect(find.textContaining('数据尚未就绪'), findsWidgets);
+    expect(find.textContaining('等待数据后复检'), findsWidgets);
+    expect(find.textContaining('等待数据管道完成目标业务日分区后再复检'), findsWidgets);
   });
 
   testWidgets('team market uses shared instances, favorites, reviews and updates with honest limitations', (tester) async {
