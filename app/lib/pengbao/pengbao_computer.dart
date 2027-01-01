@@ -109,6 +109,14 @@ class PengbaoComputer extends ChangeNotifier {
   bool _awaitingSnapshot = false;
   SessionSnapshotEvent? _paging;
   ({String id, Completer<bool> seen})? _prompt;
+  // Table of contents of the log currently in [messages]. A follow snapshot
+  // that reconnects (or resyncs) must merge into this instead of replacing the
+  // paged history, otherwise the phone's list jumps and loses its position.
+  bool _snapshotSeen = false;
+  int _lastSeq = -1;
+  int? _oldestSeq;
+  int? _historyThroughSeq;
+  bool _moreHistory = false;
   bool get syncing => ready && (loading || _awaitingSnapshot || _paging != null);
   bool get canSend => ready && _listed && !loading && (active == null || (_events != null && !_awaitingSnapshot));
 
@@ -122,45 +130,68 @@ class PengbaoComputer extends ChangeNotifier {
     _events = null;
   }
 
+  void _resetHistory() {
+    _snapshotSeen = false;
+    _lastSeq = -1;
+    _oldestSeq = null;
+    _historyThroughSeq = null;
+    _moreHistory = false;
+  }
+
   Future<void> _older(SessionSnapshotEvent snapshot) async {
-    final client = _client!;
+    final client = _client;
+    if (client == null) return;
     _paging = snapshot;
-    var events = snapshot.events;
     var count = 0;
     var turns = 0;
+    for (final row in snapshot.events) {
+      if (row is UserMessageEvent || row is AssistantMessageEvent) count++;
+      if (row is TurnStartedEvent) turns++;
+    }
     try {
-      while (events.isNotEmpty) {
-        for (final row in events) {
-          if (row is UserMessageEvent || row is AssistantMessageEvent) count++;
-          if (row is TurnStartedEvent) turns++;
+      // Keep the original DSH history window, read in small pages at a
+      // fixed cursor. New live events continue to append independently.
+      while (count < 500 && (count < 50 || turns < 2)) {
+        final beforeSeq = _oldestSeq;
+        if (beforeSeq == null || beforeSeq <= 0) {
+          _moreHistory = false;
+          break;
         }
-        // Keep the original DSH history window, read in small pages at a
-        // fixed cursor. New live events continue to append independently.
-        if (count >= 500 || (count >= 50 && turns >= 2)) break;
         final page = await client.history(
           snapshot.sessionId,
-          throughSeq: snapshot.cursor,
-          beforeSeq: events.first.seq,
+          throughSeq: _historyThroughSeq ?? snapshot.cursor,
+          beforeSeq: beforeSeq,
           maxMessages: _window,
         );
         if (_paging != snapshot) return;
-        if (page.events.isEmpty || page.events.last.seq != events.first.seq - 1) {
+        if (page.events.isEmpty || page.events.last.seq != beforeSeq - 1) {
           throw const DshProtocolException('电脑会话历史不连续');
         }
-        events = page.events;
         messages.insertAll(0, [
-          for (final row in events) ..._remoteMessages(row),
+          for (final row in page.events) ..._remoteMessages(row),
         ]);
+        _oldestSeq = page.events.first.seq;
+        for (final row in page.events) {
+          if (row is UserMessageEvent || row is AssistantMessageEvent) count++;
+          if (row is TurnStartedEvent) turns++;
+        }
         notifyListeners();
-        if (!page.hasMore || _paging != snapshot) break;
+        if (!page.hasMore) {
+          _moreHistory = false;
+          break;
+        }
       }
+      if (count >= 500 || (count >= 50 && turns >= 2)) _moreHistory = false;
     } catch (error) {
       if (_paging == snapshot && ready) problem = _describe(error);
+      if (_paging == snapshot) _moreHistory = false;
     } finally {
       if (_paging == snapshot && ready) {
         _paging = null;
         unawaited(_cacheActive());
         notifyListeners();
+      } else if (_paging == snapshot) {
+        _paging = null;
       }
     }
   }
@@ -310,6 +341,7 @@ class PengbaoComputer extends ChangeNotifier {
     if (keepCache) unawaited(_cacheActive());
     _window = _pageSize;
     _followBlocked = false;
+    _resetHistory();
     _viewing = null;
     _offline = false;
     sessions = [];
@@ -541,6 +573,7 @@ class PengbaoComputer extends ChangeNotifier {
           // stale id or feeding it to a follow request.
           _stopWatching();
           active = null;
+          _resetHistory();
           messages.clear();
           partial = '';
           running = false;
@@ -556,6 +589,7 @@ class PengbaoComputer extends ChangeNotifier {
     _stopWatching();
     _window = _pageSize;
     _followBlocked = false;
+    _resetHistory();
     active = id;
     messages.clear();
     partial = '';
@@ -597,6 +631,7 @@ class PengbaoComputer extends ChangeNotifier {
             if (error is DshRemoteException && error.code == 'FRAME_TOO_LARGE') _followBlocked = true;
             if (error is DshRemoteException && (error.code == 'session/not-found' || error.code == 'session/removed')) {
               active = null;
+              _resetHistory();
               messages.clear();
               partial = '';
               _scheduleRefresh();
@@ -738,22 +773,66 @@ class PengbaoComputer extends ChangeNotifier {
     }
   }
 
+  /// Rebuilds the streaming bubble from a follow snapshot's active attempt,
+  /// which carries every chunk so far after a resync.
+  String _activeAttemptText(SessionSnapshotEvent event) {
+    final attempt = event.activeAttempt;
+    if (attempt == null) return '';
+    final text = StringBuffer();
+    for (final timed in attempt.chunks) {
+      final chunk = timed.chunk;
+      if (chunk is TextDeltaChunk) text.write(chunk.text);
+    }
+    return text.toString();
+  }
+
+  void _rememberToolCalls(Message message) {
+    for (final part in message.parts.whereType<ToolCallPart>()) {
+      if (part.id.isNotEmpty) _toolCalls[part.id] = part;
+    }
+  }
+
   void _event(DshEvent event) {
     if (event is SessionSnapshotEvent) {
       _awaitingSnapshot = false;
       _paging = null;
-      messages.clear();
-      partial = '';
-      _toolCalls.clear();
       if (_modelEpoch == _followModelEpoch) {
         _modelSelection = event.projections.nextModel ?? _modelSelection;
       } else {
         _followModelEpoch = _modelEpoch;
       }
-      for (final record in event.events) {
-        _apply(record);
+      // A second snapshot of the same open conversation is a reconnect or a
+      // follow resync. The host only sends its recent window, so replacing
+      // [messages] would drop the paged history and move the reading position;
+      // merge the records we have not seen instead.
+      final continuing = _snapshotSeen;
+      final overlaps =
+          !continuing ||
+          (event.events.isEmpty ? event.cursor <= _lastSeq : event.events.first.seq <= _lastSeq + 1);
+      if (continuing && overlaps) {
+        for (final record in event.events) {
+          if (record.seq > _lastSeq) {
+            _apply(record);
+          } else if (record is AssistantMessageEvent) {
+            _rememberToolCalls(record.message);
+          }
+        }
+        if (event.cursor > _lastSeq) _lastSeq = event.cursor;
+      } else {
+        messages.clear();
+        _toolCalls.clear();
+        _lastSeq = -1;
+        _snapshotSeen = true;
+        for (final record in event.events) {
+          _apply(record);
+        }
+        if (event.cursor > _lastSeq) _lastSeq = event.cursor;
+        _oldestSeq = event.events.isEmpty ? event.cursor + 1 : event.events.first.seq;
+        _historyThroughSeq = event.cursor;
+        _moreHistory = event.hasMore && event.events.isNotEmpty && (_oldestSeq ?? 0) > 0;
       }
-      if (event.hasMore) unawaited(_older(event));
+      partial = _activeAttemptText(event);
+      if (_moreHistory && _paging == null) unawaited(_older(event));
     } else {
       _apply(event);
     }
@@ -767,6 +846,7 @@ class PengbaoComputer extends ChangeNotifier {
   }
 
   void _apply(DshEvent event) {
+    if (event is SessionLogEvent && event.seq > _lastSeq) _lastSeq = event.seq;
     switch (event) {
       case UserMessageEvent():
         final pending = _prompt;
@@ -775,9 +855,7 @@ class PengbaoComputer extends ChangeNotifier {
         }
         messages.addAll(_remoteMessages(event));
       case AssistantMessageEvent(:final message):
-        for (final part in message.parts.whereType<ToolCallPart>()) {
-          if (part.id.isNotEmpty) _toolCalls[part.id] = part;
-        }
+        _rememberToolCalls(message);
         partial = '';
         messages.addAll(_remoteMessages(event));
       case ToolCallEvent(:final callId, :final name, :final arguments):

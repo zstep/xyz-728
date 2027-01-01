@@ -396,13 +396,15 @@ class _PengbaoContentSwipeState extends State<PengbaoContentSwipe> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
+    // Keep the same wrapper when disabled: swapping between the bare child and
+    // a GestureDetector would unmount the conversation list (and reset its
+    // scroll position) whenever a drawer toggles before a rebuild.
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: _start,
-      onHorizontalDragUpdate: _update,
-      onHorizontalDragEnd: _end,
-      onHorizontalDragCancel: _cancel,
+      onHorizontalDragStart: widget.enabled ? _start : null,
+      onHorizontalDragUpdate: widget.enabled ? _update : null,
+      onHorizontalDragEnd: widget.enabled ? _end : null,
+      onHorizontalDragCancel: widget.enabled ? _cancel : null,
       child: widget.child,
     );
   }

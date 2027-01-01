@@ -390,6 +390,12 @@ Future<void> _until(bool Function() ready, [String Function()? why]) async {
   expect(ready(), isTrue, reason: why?.call());
 }
 
+
+Finder get _messageList => find.byKey(const ValueKey('pengbao-message-list'));
+
+ScrollPosition _messageScroll(WidgetTester tester) =>
+    tester.state<ScrollableState>(find.descendant(of: _messageList, matching: find.byType(Scrollable))).position;
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dsh/secrets');
@@ -1072,5 +1078,107 @@ void main() {
     expect(find.text('登录'), findsOneWidget);
     expect(find.textContaining('DeepSeek'), findsNothing);
     expect(find.textContaining('API Key'), findsNothing);
+  });
+
+  testWidgets('switching between the computer and cloud conversations starts each at its newest message', (tester) async {
+    final cloudRaw = {
+      'id': 'cloud-1',
+      'user_id': 'owner',
+      'title': 'Cloud long',
+      'updated_at': 1,
+      'chat': {
+        'models': ['m'],
+        'params': {},
+        'history': {
+          'messages': {
+            for (var i = 0; i < 18; i++)
+              'c$i': {
+                'id': 'c$i',
+                'role': i.isEven ? 'user' : 'assistant',
+                if (i > 0) 'parentId': 'c${i - 1}',
+                'content': i == 17 ? '[云端最新]\n\n${'云端最新内容。' * 12}' : '[云端-$i]\n\n${'云端历史内容。' * 12}',
+                if (i.isOdd) 'done': true,
+              },
+          },
+          'currentId': 'c17',
+        },
+      },
+      'write_access': true,
+    };
+    await connect(
+      'android',
+      chatRows: [
+        {'id': 'cloud-1', 'title': 'Cloud long'},
+      ],
+      cloudChat: cloudRaw,
+    );
+    desk.known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+    for (var i = 0; i < 18; i++) {
+      desk.addText('[desk-$i]\n\n${'电脑历史内容。' * 12}');
+    }
+    await pumpMobile(tester, service);
+    Future<void> pumpUntil(bool Function() ready) async {
+      for (var i = 0; i < 400 && !ready(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(ready(), isTrue);
+    }
+
+    await pumpUntil(() => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await pumpUntil(() => find.textContaining('[desk-17]').evaluate().isNotEmpty);
+    await pumpUntil(() => desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length >= 2);
+    await pumpUntil(() => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(
+      tester.getRect(find.textContaining('[desk-17]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+
+    // Leaving a scrolled remote conversation and opening a cloud one starts at the latest.
+    await tester.drag(_messageList, const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(_messageScroll(tester).pixels, greaterThan(100));
+    await openDevices(tester);
+    await tapMobile(tester, find.text('使用本机'));
+    await settle(tester);
+    await drawer(tester);
+    await pumpUntil(() => find.byKey(const ValueKey('cloud-session-cloud-1')).evaluate().isNotEmpty);
+    await tapMobile(tester, find.byKey(const ValueKey('cloud-session-cloud-1')));
+    await pumpUntil(() => find.textContaining('[云端最新]').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(find.textContaining('[云端-0]'), findsNothing);
+    expect(
+      tester.getRect(find.textContaining('[云端最新]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+
+    // Coming back to the same remote session also lands at its newest message.
+    await tester.drag(_messageList, const Offset(0, 250));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(_messageScroll(tester).pixels, greaterThan(100));
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('drawer-device-$_uuid')));
+    await pumpUntil(() => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    await pumpUntil(() => find.text('Phone task').evaluate().isNotEmpty);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await pumpUntil(() => find.textContaining('[desk-17]').evaluate().isNotEmpty);
+    await pumpUntil(() => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(
+      tester.getRect(find.textContaining('[desk-17]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   });
 }

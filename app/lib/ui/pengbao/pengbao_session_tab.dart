@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
@@ -73,7 +74,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   final _prompt = TextEditingController();
   final _remotePrompt = TextEditingController();
   final _filter = TextEditingController();
-  final _scroll = ScrollController();
+  final _scroll = ScrollController(keepScrollOffset: false);
   final _edges = ChatScrollEdges();
   final _uploads = <PengbaoUpload>[];
   final _streamTick = ValueNotifier<int>(0);
@@ -101,11 +102,9 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   bool _seenRemote = false;
   Completer<void>? _cancel;
   int _openSeq = 0;
-  int _scrollSeq = 0;
+  int _conversationEpoch = 0;
   Timer? _draftTimer;
-  Timer? _scrollTimer;
   bool _restoringDraft = false;
-  bool _restoringScroll = false;
 
   PengbaoService get _service => _session.service;
   PengbaoCloud get _cloud => _session.cloud;
@@ -143,7 +142,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _prompt.addListener(_draftChanged);
     _remotePrompt.addListener(_draftChanged);
     _filter.addListener(_filterChanged);
-    _scroll.addListener(_scrollChanged);
     final cache = _cache;
     _lastChatId = cache?.lastChat(_account);
     final cachedTitles = _cloud.cachedTitles();
@@ -165,7 +163,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _draftTimer?.cancel();
-    _scrollTimer?.cancel();
     _voice?.cancel();
     _cloudVoice.dispose();
     _remoteVoice.dispose();
@@ -221,10 +218,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _conflict = false;
     }
     _rebuild();
-    if (changed) {
-      if (!assigningSession) _restoreDraftForCurrent();
-      _restoreScrollForCurrent();
-    }
+    if (changed && !assigningSession) _restoreDraftForCurrent();
   }
 
   void _filterChanged() => _rebuild();
@@ -259,34 +253,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     } finally {
       _restoringDraft = false;
     }
-  }
-
-  void _scrollChanged() {
-    if (_restoringScroll) return;
-    _scrollTimer?.cancel();
-    _scrollTimer = Timer(const Duration(milliseconds: 250), _saveScrollNow);
-  }
-
-  void _saveScrollNow() {
-    final cache = _cache;
-    if (cache == null || !_scroll.hasClients) return;
-    cache.saveScrollOffset(_account, _conversationKey, _scroll.offset);
-  }
-
-  void _restoreScrollForCurrent() {
-    final seq = ++_scrollSeq;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || seq != _scrollSeq || !_scroll.hasClients) return;
-      final offset = _cache?.scrollOffset(_account, _conversationKey);
-      if (offset != null) {
-        _restoringScroll = true;
-        final max = _scroll.position.maxScrollExtent;
-        _scroll.jumpTo(offset.clamp(0.0, max));
-        _restoringScroll = false;
-      } else {
-        _bottom();
-      }
-    });
   }
 
   Future<void> _connect() async {
@@ -324,7 +290,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
           unawaited(_open(_lastChatId, refresh: true));
         }
       }
-      _restoreScrollForCurrent();
       unawaited(_reloadHistory());
       unawaited(_discover(_computer));
     } catch (error) {
@@ -405,8 +370,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (_draft && id != (_chat?.id) && !await confirmPengbao(context, '切换会话并舍弃未发送的草稿？')) return;
     if (!mounted) return;
     _saveDraftNow();
-    _saveScrollNow();
     _resetDraft();
+    _conversationEpoch++;
     final seq = ++_openSeq;
     final cached = id == null ? null : _cloud.cachedChat(id);
     if (cached != null) {
@@ -417,7 +382,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _rememberChat(id);
       _restoreDraftForCurrent();
       _rebuild();
-      _restoreScrollForCurrent();
       unawaited(_refreshChat(id!, seq));
       return;
     }
@@ -428,10 +392,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _rememberChat(id);
     _restoreDraftForCurrent();
     _rebuild();
-    if (id == null) {
-      _bottom();
-      return;
-    }
+    if (id == null) return;
     try {
       final fresh = await _cloud.open(id);
       if (!mounted || seq != _openSeq) return;
@@ -440,7 +401,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _selectModel(fresh.model);
       _restoreDraftForCurrent();
       _rebuild();
-      _restoreScrollForCurrent();
     } catch (error) {
       if (!mounted || seq != _openSeq) return;
       _loadingChat = false;
@@ -570,6 +530,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _saveDraftNow();
       _rebuild();
     }
+    _scrollToLatest();
     final turn = _turn!;
     final cancel = _cancel = Completer<void>();
     if (mounted) setState(() {});
@@ -582,7 +543,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
         answer.write(part);
         turn.assistant['content'] = answer.toString();
         _streamTick.value++;
-        _bottom();
       }
       if (cancel.isCompleted || answer.isEmpty) throw const PengbaoFailure('未完成生成，请重试');
     } catch (error) {
@@ -609,7 +569,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (chat.tip != turn.assistant['id']) _error = '已保存到原分支，当前显示网页端最新分支';
     _streamTick.value++;
     _rebuild();
-    _bottom();
   }
 
   Future<void> _archiveTaskArtifacts(CloudChat chat, CloudTurn turn) async {
@@ -728,7 +687,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (_remotePrompt.text.isNotEmpty && target.id.isNotEmpty && !await confirmPengbao(context, '切换设备并舍弃电脑会话的草稿？')) return;
     if (!mounted || _computer != desk) return;
     _saveDraftNow();
-    _saveScrollNow();
     _remotePrompt.clear();
     _autoConnecting = false;
     _error = null;
@@ -750,7 +708,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (!mounted || !_inited) return;
     final desk = _computer;
     _saveDraftNow();
-    _saveScrollNow();
     _remotePrompt.clear();
     _autoConnecting = false;
     _stayLocal = false;
@@ -796,7 +753,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _loadError = null;
     _restoreDraftForCurrent();
     _rebuild();
-    _restoreScrollForCurrent();
     unawaited(_reloadHistory());
     if (_chat != null) {
       await _refreshChat(_chat!.id, ++_openSeq);
@@ -813,7 +769,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       if (_remotePrompt.text.isNotEmpty && !await confirmPengbao(context, '切换回本机并舍弃电脑会话的草稿？')) return;
       if (!mounted) return;
       _saveDraftNow();
-      _saveScrollNow();
       _remotePrompt.clear();
       _autoConnecting = false;
       _stayLocal = true;
@@ -833,14 +788,13 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     if (_remotePrompt.text.isNotEmpty && !await confirmPengbao(context, '切换会话并舍弃电脑会话的草稿？')) return;
     if (!mounted || !_remote) return;
     _saveDraftNow();
-    _saveScrollNow();
     _remotePrompt.clear();
     _error = null;
     _loadError = null;
+    _conversationEpoch++;
     _computer.open(id);
     _restoreDraftForCurrent();
     _rebuild();
-    _restoreScrollForCurrent();
   }
 
   void _openDrawer() {
@@ -870,9 +824,13 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     return false;
   }
 
-  void _bottom() {
+  /// The list is reversed: its leading edge (minimum scroll extent) is the
+  /// newest message. Used when the person sends something from further up.
+  void _scrollToLatest() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      if (!mounted || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      if (position.pixels != position.minScrollExtent) position.jumpTo(position.minScrollExtent);
     });
   }
 
@@ -1275,14 +1233,12 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     Widget body = _SessionConversationBody(
       state: this,
       l10n: l10n,
-      messages: remote ? _messagesFor(desk.messages, desk.partial) : _messagesFor(const [], ''),
       edges: _edges,
       scroll: _scroll,
       loadingChat: _loadingChat || (_loading && !_ready),
       ready: _ready,
       offline: offline,
       chatSuggestions: settings.$1,
-      onBottom: _bottom,
     );
     if (swipe) {
       body = PengbaoContentSwipe(left: _drawer, right: _right, enabled: !_drawer.isOpen && !_right.isOpen, child: body);
@@ -1374,7 +1330,9 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                               final draft = prompt.text;
                               unawaited(
                                 desk.send(draft.trim(), () {
-                                  if (mounted && prompt.text == draft) prompt.clear();
+                                  if (!mounted) return;
+                                  if (prompt.text == draft) prompt.clear();
+                                  _scrollToLatest();
                                 }),
                               );
                             }
@@ -1439,26 +1397,22 @@ class _SessionConversationBody extends StatelessWidget {
   const _SessionConversationBody({
     required this.state,
     required this.l10n,
-    required this.messages,
     required this.edges,
     required this.scroll,
     required this.loadingChat,
     required this.ready,
     required this.offline,
     required this.chatSuggestions,
-    required this.onBottom,
   });
 
   final PengbaoSessionTabState state;
   final L10n l10n;
-  final List<CloudJson> messages;
   final ChatScrollEdges edges;
   final ScrollController scroll;
   final bool loadingChat;
   final bool ready;
   final bool offline;
   final bool chatSuggestions;
-  final VoidCallback onBottom;
 
   @override
   Widget build(BuildContext context) {
@@ -1532,36 +1486,252 @@ class _SessionConversationBody extends StatelessWidget {
         final remote = state._remote
             ? PengbaoMessageRemote(computer: state._computer, sessionId: state._computer.active)
             : null;
-        return NotificationListener<ScrollNotification>(
-          onNotification: (event) {
-            edges.reportTop(event.metrics);
-            edges.reportBottom(event.metrics);
-            return false;
+        final partialTail = state._remote && state._computer.partial.isNotEmpty;
+        return _ChatMessageList(
+          // Another conversation starts at its newest message, never at the
+          // previous conversation's reading position.
+          key: ValueKey('${state._conversationKey}#${state._conversationEpoch}'),
+          messages: messages,
+          partialTail: partialTail,
+          generating: generating,
+          scroll: scroll,
+          edges: edges,
+          itemBuilder: (context, message, streaming) {
+            final text = message['content'] is String ? message['content'] as String : '';
+            return pengbaoMessageBubble(
+              context,
+              message,
+              streaming: streaming,
+              remote: remote,
+              onReadAloud: state._busy || (state._remote && state._computer.running)
+                  ? null
+                  : () => state._readAloud(maskSecrets(text, mark: '')),
+            );
           },
-          child: KeyboardBottomFollower(
-            controller: scroll,
-            child: ListView.builder(
-              controller: scroll,
-              padding: const EdgeInsets.all(16),
-              itemCount: messages.length,
-              itemBuilder: (context, index) {
-                final message = messages[index];
-                final streaming = generating && index == messages.length - 1 && message['role'] == 'assistant';
-                final text = message['content'] is String ? message['content'] as String : '';
-                return pengbaoMessageBubble(
-                  context,
-                  message,
-                  streaming: streaming,
-                  remote: remote,
-                  onReadAloud: state._busy || (state._remote && state._computer.running)
-                      ? null
-                      : () => state._readAloud(maskSecrets(text, mark: '')),
-                );
-              },
-            ),
-          ),
         );
       },
     );
+  }
+}
+
+const _partialMessageKey = ValueKey<String>('pengbao:partial');
+
+/// Reversed message list anchored at the newest message (scroll offset zero).
+///
+/// Following the bottom is therefore free: growing or appended content at the
+/// bottom keeps the newest line in view without post-frame jumps. When the
+/// person scrolls back into history the list stays where it is: layout changes
+/// keep the bottom-most visible message at the same spot (older pages above
+/// never move it, new bottom content is compensated, and composer/viewport
+/// height changes are offset as well). Scrolling back to the bottom resumes
+/// following.
+class _ChatMessageList extends StatefulWidget {
+  const _ChatMessageList({
+    super.key,
+    required this.messages,
+    required this.partialTail,
+    required this.generating,
+    required this.scroll,
+    required this.edges,
+    required this.itemBuilder,
+  });
+
+  final List<CloudJson> messages;
+  final bool partialTail;
+  final bool generating;
+  final ScrollController scroll;
+  final ChatScrollEdges edges;
+  final Widget Function(BuildContext context, CloudJson message, bool streaming) itemBuilder;
+
+  @override
+  State<_ChatMessageList> createState() => _ChatMessageListState();
+}
+
+
+class _ChatMessageListState extends State<_ChatMessageList> {
+  static const _nearBottom = 24.0;
+
+  final _listKey = GlobalKey();
+  late final _physics = _FollowBottomPhysics(adjust: _adjust);
+  bool _follow = true;
+  bool _userScrolling = false;
+  List<Key> _keys = const [];
+  List<Key> _renderedKeys = const [];
+  Map<Key, int> _indexByKey = const {};
+  ({Key key, double offset})? _anchor;
+  bool _renderedSync = false;
+  double? _viewport;
+
+  double? _adjust(ScrollMetrics oldPosition, ScrollMetrics newPosition, bool isScrolling, double velocity) {
+    // The viewport can change while the composer grows (approval card, error
+    // line). Track it here rather than through oldPosition: a layout retry
+    // after a correction sees the same old metrics, which would apply the
+    // viewport delta twice.
+    final previousViewport = _viewport ?? oldPosition.viewportDimension;
+    _viewport = newPosition.viewportDimension;
+    if (_follow) {
+      if (isScrolling || velocity != 0) return null;
+      return newPosition.pixels == newPosition.minScrollExtent ? null : newPosition.minScrollExtent;
+    }
+    final shift = _takeAnchor() ?? 0;
+    final correction = shift - (newPosition.viewportDimension - previousViewport);
+    if (correction == 0) return null;
+    final next = (newPosition.pixels + correction).clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent);
+    return next == newPosition.pixels ? null : next;
+  }
+
+  double? _takeAnchor() {
+    final anchor = _anchor;
+    _anchor = null;
+    if (anchor == null) return null;
+    final sliver = _listKey.currentContext?.findRenderObject();
+    if (sliver is! RenderSliverMultiBoxAdaptor) return null;
+    for (RenderBox? child = sliver.firstChild; child != null; child = sliver.childAfter(child)) {
+      final data = child.parentData;
+      if (data is! SliverMultiBoxAdaptorParentData) continue;
+      final index = data.index;
+      final offset = data.layoutOffset;
+      if (index == null || offset == null || index < 0 || index >= _keys.length) continue;
+      if (_keys[index] == anchor.key) return offset - anchor.offset;
+    }
+    return null;
+  }
+
+  ({Key key, double offset})? _visibleAnchor() {
+    final sliver = _listKey.currentContext?.findRenderObject();
+    if (sliver is! RenderSliverMultiBoxAdaptor) return null;
+    final position = widget.scroll.hasClients ? widget.scroll.position : null;
+    final start = position?.pixels ?? 0.0;
+    final end = start + (position?.viewportDimension ?? double.infinity);
+    ({Key key, double offset})? best;
+    for (RenderBox? child = sliver.firstChild; child != null; child = sliver.childAfter(child)) {
+      final data = child.parentData;
+      if (data is! SliverMultiBoxAdaptorParentData) continue;
+      final index = data.index;
+      final offset = data.layoutOffset;
+      if (index == null || offset == null || index < 0 || index >= _renderedKeys.length) continue;
+      if (offset < start || offset >= end) continue;
+      if (best == null || offset < best.offset) best = (key: _renderedKeys[index], offset: offset);
+    }
+    return best;
+  }
+
+  void _syncRenderedKeys() {
+    if (_renderedSync) return;
+    _renderedSync = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _renderedSync = false;
+      if (mounted) _renderedKeys = _keys;
+    });
+  }
+
+  void _reportEdges(ScrollMetrics metrics) {
+    widget.edges.reportTop(metrics);
+    widget.edges.reportBottom(metrics);
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    final metrics = notification.metrics;
+    _reportEdges(metrics);
+    final atBottom = metrics.pixels <= _nearBottom;
+    if (notification is UserScrollNotification) {
+      _userScrolling = notification.direction != ScrollDirection.idle;
+    } else if (notification is ScrollUpdateNotification) {
+      if (notification.dragDetails != null || _userScrolling) _setFollow(atBottom);
+    } else if (notification is ScrollEndNotification) {
+      _userScrolling = false;
+      _setFollow(atBottom);
+    } else if (notification is ScrollStartNotification && notification.dragDetails != null && !atBottom) {
+      _setFollow(false);
+    }
+    return false;
+  }
+
+  void _setFollow(bool value) {
+    if (_follow == value) return;
+    _follow = value;
+    if (value) _anchor = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messages = widget.messages;
+    final count = messages.length;
+    final keys = List<Key>.generate(count, (index) {
+      if (index == 0 && widget.partialTail) return _partialMessageKey;
+      final message = messages[count - 1 - index];
+      final id = message['id'];
+      return id is String ? ValueKey('id:$id') : ObjectKey(message);
+    });
+    _anchor = _follow ? null : _visibleAnchor();
+    _keys = keys;
+    _indexByKey = {for (var i = 0; i < count; i++) keys[i]: i};
+    _syncRenderedKeys();
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0) _reportEdges(notification.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: CustomScrollView(
+          key: const ValueKey('pengbao-message-list'),
+          controller: widget.scroll,
+          physics: _physics,
+          reverse: true,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.all(16),
+              sliver: SliverList(
+                key: _listKey,
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final message = messages[count - 1 - index];
+                    final streaming = index == 0 && widget.generating && message['role'] == 'assistant';
+                    return KeyedSubtree(
+                      key: keys[index],
+                      child: widget.itemBuilder(context, message, streaming),
+                    );
+                  },
+                  childCount: count,
+                  findChildIndexCallback: (key) => _indexByKey[key],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FollowBottomPhysics extends ScrollPhysics {
+  const _FollowBottomPhysics({required this.adjust, super.parent});
+
+  final double? Function(ScrollMetrics oldPosition, ScrollMetrics newPosition, bool isScrolling, double velocity)
+  adjust;
+
+  @override
+  _FollowBottomPhysics applyTo(ScrollPhysics? ancestor) =>
+      _FollowBottomPhysics(adjust: adjust, parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final next = adjust(oldPosition, newPosition, isScrolling, velocity);
+    if (next == null) {
+      return super.adjustPositionForNewDimensions(
+        oldPosition: oldPosition,
+        newPosition: newPosition,
+        isScrolling: isScrolling,
+        velocity: velocity,
+      );
+    }
+    return next.clamp(newPosition.minScrollExtent, newPosition.maxScrollExtent).toDouble();
   }
 }

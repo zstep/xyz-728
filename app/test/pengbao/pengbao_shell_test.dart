@@ -64,11 +64,31 @@ class _Server {
   Completer<void>? chatGate;
   Completer<void>? completionGate;
   Completer<void>? completionArrived;
+  StreamController<String>? completionStream;
+  CloudJson? chatPayload;
   bool failChat = false;
   bool failChats = false;
   String answer = 'fresh answer';
   final requested = <String>[];
   int modelCalls = 0;
+
+  Future<http.StreamedResponse> handleStreamed(http.BaseRequest request, http.ByteStream body) async {
+    final bytes = await body.toBytes();
+    if (request.url.path == '/api/v1/chat/completions' && completionStream != null) {
+      completionArrived?.complete();
+      await completionGate?.future;
+      return http.StreamedResponse(
+        completionStream!.stream.map(utf8.encode),
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      );
+    }
+    final req = http.Request(request.method, request.url)
+      ..headers.addAll(request.headers)
+      ..bodyBytes = bytes;
+    final response = await handle(req);
+    return http.StreamedResponse(http.ByteStream.fromBytes(response.bodyBytes), response.statusCode, headers: response.headers);
+  }
 
   Future<http.Response> handle(http.Request req) async {
     final path = req.url.path;
@@ -97,7 +117,7 @@ class _Server {
       case '/api/v1/chats/c':
         await chatGate?.future;
         if (failChat || failChats) return _json({'detail': 'offline'}, 503);
-        return _json(_chatRaw(answer, account: account));
+        return _json(chatPayload ?? _chatRaw(answer, account: account));
       case '/api/v1/chat/completions':
         completionArrived?.complete();
         await completionGate?.future;
@@ -163,6 +183,65 @@ class _Installer implements UpdateInstaller {
   Future<bool> openWithSystemInstaller(String path) async => true;
 }
 
+/// A long conversation whose messages each span several lines, so the newest
+/// message starts far below the top of the viewport.
+CloudJson _longChatRaw({int count = 24}) {
+  final messages = <String, CloudJson>{};
+  for (var i = 0; i < count; i++) {
+    final id = 'm$i';
+    final role = i.isEven ? 'user' : 'assistant';
+    final content = i == count - 1
+        ? '[最新消息]\n\n${'这是最新的回复内容，需要保持在屏幕底部。' * 6}'
+        : '[消息-$i]\n\n${'较早的历史内容片段。' * 8}';
+    messages[id] = {
+      'id': id,
+      'role': role,
+      if (i > 0) 'parentId': 'm${i - 1}',
+      'content': content,
+      'timestamp': 1,
+      if (role == 'assistant') 'done': true,
+    };
+  }
+  return {
+    'id': 'c',
+    'user_id': 'first',
+    'title': 'Long chat',
+    'updated_at': 1,
+    'chat': {
+      'models': ['m'],
+      'params': {},
+      'history': {'messages': messages, 'currentId': 'm${count - 1}'},
+    },
+    'write_access': true,
+  };
+}
+
+Finder get _messageList => find.byKey(const ValueKey('pengbao-message-list'));
+
+ScrollPosition _messageScroll(WidgetTester tester) =>
+    tester.state<ScrollableState>(find.descendant(of: _messageList, matching: find.byType(Scrollable))).position;
+
+Future<void> _waitUntil(WidgetTester tester, bool Function() ready, {int attempts = 200}) async {
+  for (var i = 0; i < attempts && !ready(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(ready(), isTrue);
+}
+
+/// A fully visible history marker inside the message viewport.
+String? _visibleMarker(WidgetTester tester) {
+  final list = tester.getRect(_messageList);
+  for (var i = 0; i < 23; i++) {
+    final marker = '[消息-$i]';
+    final finder = find.textContaining(marker);
+    if (finder.evaluate().isEmpty) continue;
+    final rect = tester.getRect(finder.first);
+    if (rect.top >= list.top && rect.bottom <= list.bottom) return marker;
+  }
+  return null;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Server server;
@@ -171,7 +250,7 @@ void main() {
   Future<void> signIn() async {
     FlutterSecureStorage.setMockInitialValues({});
     server = _Server();
-    service = PengbaoService(client: MockClient(server.handle));
+    service = PengbaoService(client: MockClient.streaming(server.handleStreamed));
     expect(await service.signIn('', ''), isTrue);
   }
 
@@ -545,5 +624,199 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
     await settle(tester);
     expect(http.calls, hasLength(1));
+  });
+
+  testWidgets('long cloud chat opens at the newest message and streaming keeps pinned or holds history', (tester) async {
+    final long = _longChatRaw();
+    server.chatPayload = long;
+    server.chatRows = [
+      {'id': 'c', 'title': 'Long chat'},
+    ];
+    final stream = server.completionStream = StreamController<String>();
+    server.completionArrived = Completer<void>();
+    addTearDown(() async {
+      if (!stream.isClosed) await stream.close();
+    });
+    await pumpMobile(
+      tester,
+      service,
+      seedCache: (cache) async {
+        cache.saveTitles('first', const [(id: 'c', title: 'Long chat')]);
+        cache.saveChat('first', 'c', long);
+        cache.saveLastChat('first', 'c');
+      },
+    );
+    await _waitUntil(tester, () => _messageList.evaluate().isNotEmpty);
+    await settle(tester);
+    var position = _messageScroll(tester);
+    expect(position.maxScrollExtent, greaterThan(600));
+    // Reversed list: offset zero is the newest message at the bottom.
+    expect(position.pixels, closeTo(0, 0.01));
+    final latest = find.textContaining('[最新消息]');
+    expect(latest, findsOneWidget);
+    expect(tester.getRect(latest).top, greaterThanOrEqualTo(tester.getRect(_messageList).top));
+    expect(tester.getRect(latest).bottom, lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1));
+    expect(find.textContaining('[消息-0]'), findsNothing);
+
+    // A streamed reply keeps the bottom pinned while its bubble grows.
+    await tester.enterText(editor, '继续');
+    await tapMobile(tester, find.byIcon(AppIcons.send));
+    await _waitUntil(tester, () => server.completionArrived?.isCompleted == true);
+    void write(String text) =>
+        stream.add('data: ${jsonEncode({'choices': [{'delta': {'content': text}}]})}\n\n');
+    write('流式开头\n\n');
+    await tester.pump();
+    await settle(tester);
+    expect(find.textContaining('流式开头'), findsWidgets);
+    position = _messageScroll(tester);
+    expect(position.pixels, closeTo(0, 0.01));
+    expect(
+      tester.getRect(find.textContaining('流式开头').last).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+
+    // Scroll back into history while the reply is still streaming.
+    await tester.drag(_messageList, const Offset(0, 360));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    position = _messageScroll(tester);
+    expect(position.pixels, greaterThan(100));
+    final anchor = _visibleMarker(tester);
+    expect(anchor, isNotNull);
+    final anchorY = tester.getRect(find.textContaining(anchor!).first).top;
+
+    for (var i = 0; i < 12; i++) {
+      write('流式段落 $i\n\n${'这是不断增长的流式回复内容。' * 6}\n\n');
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await settle(tester);
+    position = _messageScroll(tester);
+    expect(position.pixels, greaterThan(100));
+    expect(find.textContaining(anchor), findsWidgets);
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+    expect(find.textContaining('流式段落 11'), findsNothing);
+
+    // Returning to the bottom resumes following.
+    await tester.drag(_messageList, const Offset(0, -5000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    position = _messageScroll(tester);
+    expect(position.pixels, closeTo(0, 0.5));
+    write('尾部追加内容\n\n');
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump(const Duration(milliseconds: 100));
+    position = _messageScroll(tester);
+    expect(position.pixels, closeTo(0, 0.5));
+    expect(find.textContaining('尾部追加内容'), findsOneWidget);
+    expect(
+      tester.getRect(find.textContaining('尾部追加内容')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+
+    stream.add('data: [DONE]\n\n');
+    await stream.close();
+    await settle(tester);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('cloud refresh rebuilds in place and reopening from the list lands at the bottom', (tester) async {
+    final long = _longChatRaw();
+    server.chatPayload = long;
+    server.chatRows = [
+      {'id': 'c', 'title': 'Long chat'},
+    ];
+    await pumpMobile(
+      tester,
+      service,
+      seedCache: (cache) async {
+        cache.saveTitles('first', const [(id: 'c', title: 'Long chat')]);
+        cache.saveChat('first', 'c', long);
+        cache.saveLastChat('first', 'c');
+      },
+    );
+    await _waitUntil(tester, () => _messageList.evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.01));
+
+    await tester.drag(_messageList, const Offset(0, 360));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final held = _messageScroll(tester).pixels;
+    expect(held, greaterThan(100));
+    final anchor = _visibleMarker(tester);
+    expect(anchor, isNotNull);
+    final anchorY = tester.getRect(find.textContaining(anchor!).first).top;
+
+    // Refreshing the conversation rebuilds the body without moving the reader.
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('session-refresh')));
+    await closeDrawer(tester);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(held, 1));
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+
+    // Re-opening the same conversation from the drawer starts at the newest message.
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('cloud-session-c')));
+    await closeDrawer(tester);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.01));
+    expect(find.textContaining('[最新消息]'), findsOneWidget);
+  });
+
+  testWidgets('keyboard inset keeps the cloud chat pinned and holds scrolled history', (tester) async {
+    final long = _longChatRaw();
+    server.chatPayload = long;
+    server.chatRows = [
+      {'id': 'c', 'title': 'Long chat'},
+    ];
+    await pumpMobile(
+      tester,
+      service,
+      seedCache: (cache) async {
+        cache.saveTitles('first', const [(id: 'c', title: 'Long chat')]);
+        cache.saveChat('first', 'c', long);
+        cache.saveLastChat('first', 'c');
+      },
+    );
+    await _waitUntil(tester, () => _messageList.evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.01));
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(
+      tester.getRect(find.textContaining('[最新消息]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+
+    await tester.drag(_messageList, const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final held = _messageScroll(tester).pixels;
+    expect(held, greaterThan(100));
+    final anchor = _visibleMarker(tester);
+    expect(anchor, isNotNull);
+    final anchorY = tester.getRect(find.textContaining(anchor!).first).top;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, greaterThan(100));
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    await settle(tester);
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
   });
 }

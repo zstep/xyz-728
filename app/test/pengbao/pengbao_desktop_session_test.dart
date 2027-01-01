@@ -53,6 +53,8 @@ class _Desk {
   final selectModels = <CloudJson>[];
   final approvalAnswers = <CloudJson>[];
   final prompts = <CloudJson>[];
+  final pageRequests = <CloudJson>[];
+  Completer<void>? pageGate;
   List<DesktopDevice> known = [const DesktopDevice(id: _uuid, name: 'Studio')];
   late List<CloudJson> sessionRows;
   CloudJson modelSelection = {
@@ -140,6 +142,7 @@ class _Desk {
                 methods.add(method);
                 final args = _object(_object(payload['payload'])['args']);
                 final result = _result(method, args);
+                if (method == 'session/page') await pageGate?.future;
                 _data({'type': 'server-response', 'rpcId': payload['rpcId'], 'result': result});
                 if (method == 'session/prompt') await _reply();
               case 'open':
@@ -152,16 +155,15 @@ class _Desk {
                 } else if (endpoint == 'session/follow') {
                   _follow = stream;
                   _delivered = _records.length;
+                  final request = _object(_object(_object(payload['payload'])['args'])['request']);
                   _item(_follow, {
                     'type': 'snapshot',
                     'header': {'version': 4, 'id': _session, 'createdAt': 1},
-                    'cursor': _records.isEmpty ? -1 : (_nextSeq() - 1),
-                    'records': _records,
-                    'hasMore': false,
                     'projections': {
                       'asOfSeq': _records.length,
                       'values': {'title': 'Phone task', 'modelSelection': modelSelection},
                     },
+                    ..._page(request),
                   });
                 }
               case 'cancel':
@@ -192,6 +194,8 @@ class _Desk {
           'ok': true,
           'value': {'accepted': true},
         };
+      case 'session/page':
+        return {'ok': true, 'value': _page(_object(args['request']))};
       case 'models/catalog':
         if (refuseCatalog) {
           return {
@@ -246,6 +250,53 @@ class _Desk {
       default:
         return {'ok': true, 'value': null};
     }
+  }
+
+  CloudJson _page(CloudJson request) {
+    pageRequests.add(Map<String, Object?>.from(request));
+    final limit = request['maxMessages'] as int;
+    final cursor = request['throughSeq'] as int? ?? _records.length - 1;
+    final end = request['beforeSeq'] as int? ?? cursor + 1;
+    var start = end;
+    var count = 0;
+    while (start > 0 && count < limit) {
+      final type = _object(_records[--start]['event'])['type'];
+      if (type == 'user/message' || type == 'assistant/message') count++;
+    }
+    return {
+      'cursor': cursor,
+      'records': _records.sublist(start, end),
+      'hasMore': start > 0,
+    };
+  }
+
+  void seedAssistant(String text, {int padding = 0, List<CloudJson> extra = const []}) {
+    emitEvent('assistant/message', {
+      'turn': 1,
+      'step': 1,
+      'message': {
+        'role': 'assistant',
+        'content': [
+          if (padding > 0) {'type': 'reasoning', 'text': 'x' * padding},
+          {'type': 'text', 'text': text},
+          ...extra,
+        ],
+        'source': {'kind': 'model'},
+      },
+    });
+  }
+
+  void seedFile(String text, String name) => seedAssistant(text, extra: [
+        {
+          'type': 'file',
+          'attachment': {'attachmentId': 'sha256:scroll-file', 'name': name, 'bytes': 2048},
+        },
+      ]);
+
+  Future<void> drop() async {
+    final socket = _socket;
+    _socket = null;
+    await socket?.close(4404, 'offline');
   }
 
   Future<void> _reply() async {
@@ -317,6 +368,8 @@ class _Desk {
 
   void cancelApproval(String eventId) => _item(_events, {'type': 'cancel', 'eventId': eventId});
 
+  void hostEvent(String event, List<Object?> args) => _item(_events, {'type': 'emit', 'event': event, 'args': args});
+
   void _item(String? stream, Object value) => _data({'type': 'item', 'streamId': stream, 'value': value});
 
   void _data(CloudJson payload) {
@@ -342,6 +395,39 @@ Future<void> _until(bool Function() ready, [String Function()? why]) async {
   expect(ready(), isTrue, reason: why?.call());
 }
 
+
+Finder get _messageList => find.byKey(const ValueKey('pengbao-message-list'));
+
+ScrollPosition _messageScroll(WidgetTester tester) =>
+    tester.state<ScrollableState>(find.descendant(of: _messageList, matching: find.byType(Scrollable))).position;
+
+Future<void> _pumpUntil(WidgetTester tester, bool Function() ready, {int attempts = 500}) async {
+  for (var i = 0; i < attempts && !ready(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(ready(), isTrue);
+}
+
+void _seedLongDesk(_Desk desk, {int count = 24}) {
+  for (var i = 0; i < count - 1; i++) {
+    desk.seedAssistant('[消息-$i]\n\n${'较长的电脑历史内容片段。' * 10}');
+  }
+  desk.seedFile('[最新消息]\n\n最新回复', '交付报告.pdf');
+}
+
+String? _visibleMarker(WidgetTester tester) {
+  final list = tester.getRect(_messageList);
+  for (var i = 0; i < 23; i++) {
+    final marker = '[消息-$i]';
+    final finder = find.textContaining(marker);
+    if (finder.evaluate().isEmpty) continue;
+    final rect = tester.getRect(finder.first);
+    if (rect.top >= list.top && rect.bottom <= list.bottom) return marker;
+  }
+  return null;
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dsh/secrets');
@@ -349,8 +435,10 @@ void main() {
   late AppSecureStorage storage;
   late PengbaoService service;
   late PengbaoCloud cloud;
+  var deviceCalls = 0;
 
   Future<void> connect() async {
+    deviceCalls = 0;
     storage = AppSecureStorage.forPlatform('android');
     await storage.write(key: 'pengbao.refresh', value: 'renew');
     service = PengbaoService(
@@ -367,6 +455,7 @@ void main() {
               ],
             });
           case '/api/v1/desktop/devices':
+            deviceCalls++;
             return _json({
               'devices': [
                 for (final device in desk.known) {'id': device.id, 'name': device.name, 'online': device.online},
@@ -602,6 +691,258 @@ void main() {
     expect(desk.selectModels.single, {'sessionId': _session, 'provider': _provider, 'model': _modelB});
     await pumpUntil(() => find.text('V4 Pro').evaluate().isNotEmpty);
 
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  });
+
+  test('desktop reconnect merges the follow snapshot into the paged history', () async {
+    await connect();
+    for (var i = 0; i < 20; i++) {
+      desk.seedAssistant('row-$i');
+    }
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    computer.open(_session);
+    await _until(() => computer.ready && !computer.syncing && computer.messages.length == 20);
+    final lengths = <int>[];
+    computer.addListener(() => lengths.add(computer.messages.length));
+    final pagesBefore = desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length;
+    expect(pagesBefore, greaterThan(0));
+    await desk.drop();
+    await _until(() => computer.offline);
+    desk.seedAssistant('while offline');
+    await computer.discover();
+    await _until(() => computer.ready && !computer.syncing && computer.messages.length == 21);
+    expect(computer.messages.map((m) => m['content']), [for (var i = 0; i < 20; i++) 'row-$i', 'while offline']);
+    expect(desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length, pagesBefore);
+    expect(lengths, isNotEmpty);
+    expect(lengths, everyElement(greaterThanOrEqualTo(20)), reason: '$lengths');
+  });
+
+  testWidgets('long desktop session opens at the newest message after hasMore paging and shows file cards', (tester) async {
+    await connect();
+    desk.known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+    _seedLongDesk(desk);
+    await pumpMobile(tester, service);
+    await _pumpUntil(tester, () => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await _pumpUntil(tester, () => find.textContaining('[最新消息]').evaluate().isNotEmpty);
+    await _pumpUntil(tester, () => desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length >= 3);
+    await _pumpUntil(tester, () => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await settle(tester);
+    final position = _messageScroll(tester);
+    expect(position.maxScrollExtent, greaterThan(600));
+    expect(position.pixels, closeTo(0, 0.5));
+    final latest = find.textContaining('[最新消息]');
+    expect(latest, findsOneWidget);
+    expect(tester.getRect(latest).bottom, lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1));
+    expect(find.text('交付报告.pdf'), findsOneWidget);
+    expect(find.textContaining('[消息-0]'), findsNothing);
+    final pages = desk.pageRequests.where((row) => row.containsKey('beforeSeq')).toList();
+    expect(pages, isNotEmpty);
+    expect(pages.every((row) => row['throughSeq'] == 23 && row['maxMessages'] == 6), isTrue, reason: '$pages');
+    expect([for (final row in pages) row['beforeSeq']], [18, 12, 6]);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  });
+
+  testWidgets('paging and periodic refresh preserve a scrolled desktop history position', (tester) async {
+    await connect();
+    desk.known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+    _seedLongDesk(desk);
+    desk.pageGate = Completer<void>();
+    await pumpMobile(tester, service);
+    await _pumpUntil(tester, () => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await _pumpUntil(tester, () => find.textContaining('[最新消息]').evaluate().isNotEmpty);
+    await _pumpUntil(tester, () => desk.pageRequests.where((row) => row.containsKey('beforeSeq')).isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+
+    await tester.drag(_messageList, const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final held = _messageScroll(tester).pixels;
+    expect(held, greaterThan(100));
+    final anchor = _visibleMarker(tester);
+    expect(anchor, isNotNull);
+    final anchorY = tester.getRect(find.textContaining(anchor!).first).top;
+
+    // Let every older page arrive: the visible history stays put.
+    final gate = desk.pageGate!;
+    desk.pageGate = null;
+    gate.complete();
+    await _pumpUntil(tester, () => desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length >= 3);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(held, 1));
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+
+    // The 15 s device poll only rebuilds the tab.
+    var before = deviceCalls;
+    await tester.pump(const Duration(seconds: 15));
+    await _pumpUntil(tester, () => deviceCalls > before);
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 15));
+    await _pumpUntil(tester, () => deviceCalls > before + 1);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(held, 1));
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+
+    // Host lifecycle events debounce into a session/list refresh.
+    desk.hostEvent('api-session/status', [_session, true]);
+    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(held, 1));
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+
+    // Back at the bottom, follow output keeps the newest message visible.
+    await tester.drag(_messageList, const Offset(0, -5000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    desk.seedAssistant('[新消息]\n\n最新追加的内容');
+    await _pumpUntil(tester, () => find.textContaining('[新消息]').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(
+      tester.getRect(find.textContaining('[新消息]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+    before = deviceCalls;
+    await tester.pump(const Duration(seconds: 15));
+    await _pumpUntil(tester, () => deviceCalls > before);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(
+      tester.getRect(find.textContaining('[新消息]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  });
+
+  testWidgets('desktop approval cards and model switch keep bottom pinned and hold scrolled history', (tester) async {
+    await connect();
+    desk.known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+    _seedLongDesk(desk);
+    await pumpMobile(tester, service);
+    await _pumpUntil(tester, () => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await _pumpUntil(tester, () => find.textContaining('[最新消息]').evaluate().isNotEmpty);
+    await _pumpUntil(tester, () => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+
+    desk.approvalRequest('ev-scroll-1', {'toolName': 'bash', 'callId': 'call-scroll', 'reason': 'run a command'});
+    await _pumpUntil(tester, () => find.text('等待审批').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(
+      tester.getRect(find.textContaining('[最新消息]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+    desk.cancelApproval('ev-scroll-1');
+    await _pumpUntil(tester, () => find.text('等待审批').evaluate().isEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+
+    await _pumpUntil(tester, () => find.text('V4.1 Flash').evaluate().isNotEmpty);
+    await tapMobile(tester, find.text('V4.1 Flash').first);
+    await _pumpUntil(tester, () => find.text('选择模型').evaluate().isNotEmpty);
+    await _pumpUntil(tester, () => find.text('V4 Pro').evaluate().isNotEmpty);
+    await tapMobile(tester, find.text('V4 Pro'));
+    await _pumpUntil(tester, () => desk.selectModels.isNotEmpty);
+    expect(desk.selectModels.single, {'sessionId': _session, 'provider': _provider, 'model': _modelB});
+    await _pumpUntil(tester, () => find.text('选择模型').evaluate().isEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(find.textContaining('[最新消息]'), findsOneWidget);
+
+    // Reading history: the approval card changing the composer height must not move it.
+    await tester.drag(_messageList, const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(_messageScroll(tester).pixels, greaterThan(100));
+    final anchor = _visibleMarker(tester);
+    expect(anchor, isNotNull);
+    final anchorY = tester.getRect(find.textContaining(anchor!).first).top;
+    desk.approvalRequest('ev-scroll-2', {'toolName': 'bash', 'callId': 'call-scroll-2', 'reason': 'another command'});
+    await _pumpUntil(tester, () => find.text('等待审批').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, greaterThan(100));
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+    desk.cancelApproval('ev-scroll-2');
+    await _pumpUntil(tester, () => find.text('等待审批').evaluate().isEmpty);
+    await settle(tester);
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  });
+
+  testWidgets('desktop reconnect keeps the bottom followed and a scrolled history anchored', (tester) async {
+    await connect();
+    desk.known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+    _seedLongDesk(desk);
+    await pumpMobile(tester, service);
+    await _pumpUntil(tester, () => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await _pumpUntil(tester, () => find.textContaining('[最新消息]').evaluate().isNotEmpty);
+    await _pumpUntil(tester, () => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await settle(tester);
+    final pagesBefore = desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length;
+    expect(pagesBefore, greaterThan(0));
+
+    // At the bottom: a message posted while offline is merged in and stays visible.
+    await tester.runAsync(desk.drop);
+    await _pumpUntil(tester, () => find.textContaining('仅可查看已缓存').evaluate().isNotEmpty);
+    desk.seedAssistant('[离线新消息]\n\n离线期间的回复');
+    final hellos = desk.hellos.length;
+    await tester.pump(const Duration(seconds: 15));
+    await _pumpUntil(
+      tester,
+      () => desk.hellos.length > hellos && find.textContaining('Studio · 在线').evaluate().isNotEmpty,
+    );
+    await _pumpUntil(tester, () => find.textContaining('[离线新消息]').evaluate().isNotEmpty);
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+    expect(
+      tester.getRect(find.textContaining('[离线新消息]')).bottom,
+      lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
+    );
+    expect(desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length, pagesBefore);
+
+    // Reading history: reconnecting with a new message does not pull the reader away.
+    await tester.drag(_messageList, const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(_messageScroll(tester).pixels, greaterThan(100));
+    final anchor = _visibleMarker(tester);
+    expect(anchor, isNotNull);
+    final anchorY = tester.getRect(find.textContaining(anchor!).first).top;
+    await tester.runAsync(desk.drop);
+    await _pumpUntil(tester, () => find.textContaining('仅可查看已缓存').evaluate().isNotEmpty);
+    desk.seedAssistant('[再离线新消息]\n\n又一段离线回复');
+    final hellos2 = desk.hellos.length;
+    await tester.pump(const Duration(seconds: 15));
+    await _pumpUntil(
+      tester,
+      () => desk.hellos.length > hellos2 && find.textContaining('Studio · 在线').evaluate().isNotEmpty,
+    );
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, greaterThan(100));
+    expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
+    expect(desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length, pagesBefore);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
