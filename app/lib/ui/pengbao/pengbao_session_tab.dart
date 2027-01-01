@@ -38,6 +38,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'pengbao_widgets.dart';
 import 'pengbao_desktop_model_sheet.dart';
+import 'pengbao_file_preview.dart' show PengbaoMessageRemote;
 import 'pengbao_library_picker.dart';
 import 'pengbao_session_approval.dart';
 import 'pengbao_studio_sheet.dart';
@@ -1528,6 +1529,9 @@ class _SessionConversationBody extends StatelessWidget {
           );
         }
         final generating = !state._remote && state._cancel != null;
+        final remote = state._remote
+            ? PengbaoMessageRemote(computer: state._computer, sessionId: state._computer.active)
+            : null;
         return NotificationListener<ScrollNotification>(
           onNotification: (event) {
             edges.reportTop(event.metrics);
@@ -1548,6 +1552,7 @@ class _SessionConversationBody extends StatelessWidget {
                   context,
                   message,
                   streaming: streaming,
+                  remote: remote,
                   onReadAloud: state._busy || (state._remote && state._computer.running)
                       ? null
                       : () => state._readAloud(maskSecrets(text, mark: '')),

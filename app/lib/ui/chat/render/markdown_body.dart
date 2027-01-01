@@ -89,6 +89,8 @@ class MarkdownBody extends StatefulWidget {
     this.secondary = false,
     this.repairBareViews = false,
     this.replyTypography = false,
+    this.onLinkTap,
+    this.imageBuilder,
   });
 
   final String text;
@@ -111,6 +113,12 @@ class MarkdownBody extends StatefulWidget {
 
   /// 助手回复正文:当主题包声明启用阅读字体/行高时应用阅读排版。
   final bool replyTypography;
+
+  /// Intercepts a tapped link before the built-in handler; true means handled.
+  final bool Function(BuildContext context, String url, String title)? onLinkTap;
+
+  /// Overrides how inline Markdown images are built.
+  final Widget Function(BuildContext context, String url, double? width, double? height)? imageBuilder;
 
   /// 表格单列最宽多少;更长的单元格在列内换行,而不是把整表拉得很长。
   static const _maxColumnWidth = 260.0;
@@ -486,6 +494,9 @@ class MarkdownBody extends StatefulWidget {
   static final _hostTerminator = RegExp('[/?#]');
   static final _alphaEnding = RegExp(r'^[a-z]{2,}$');
 
+  /// Whether [url] is a bare website address the built-in link handler opens.
+  static bool opensBareWebLink(String url) => bareDomainLink(url) != null;
+
   /// `example.com`, `www.example.com/docs`, `github.io` — a link target that
   /// names a website without `https://` — as the https URL; null for
   /// anything else, a file name like `notes.md` or `main.py` included.
@@ -796,6 +807,8 @@ class _MarkdownBodyState extends State<MarkdownBody> {
       inlineLinkBuilder: _linkHover?.build,
       onLinkTap: (url, title) {
         _linkHover?.hide();
+        final intercept = widget.onLinkTap;
+        if (intercept != null && intercept(context, url, title)) return;
         unawaited(MarkdownBody._onLinkTap(context, url, title));
       },
       codeBuilder: MarkdownBody._codeBuilder,
@@ -804,7 +817,7 @@ class _MarkdownBodyState extends State<MarkdownBody> {
       headingBuilder: MarkdownBody._headingBuilder,
       inlineLatexBuilder: MarkdownMath.inline,
       blockLatexBuilder: MarkdownMath.block,
-      imageBuilder: markdownImageBuilder,
+      imageBuilder: widget.imageBuilder ?? markdownImageBuilder,
       orderedListBuilder: MarkdownLists.ordered,
       unOrderedListBuilder: MarkdownLists.unordered,
     );

@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import '../../pengbao/pengbao_service.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'pengbao_feedback.dart';
 import 'pengbao_library_reader.dart';
-import 'pengbao_widgets.dart';
 
 bool libraryDenied(Object error) => error is PengbaoFailure && const {401, 403, 404, 410}.contains(error.statusCode);
 
@@ -79,6 +79,7 @@ class _PreviewState extends State<PengbaoLibraryPreviewPage> with WidgetsBinding
   ReceivedLibraryItem? _grant;
   Timer? _expiry;
   Widget? _body;
+  String? _previewProblem;
   bool _needsPassword = false;
   bool _opening = false;
   String? _error;
@@ -106,6 +107,7 @@ class _PreviewState extends State<PengbaoLibraryPreviewPage> with WidgetsBinding
       _item = null;
       _setItems = const [];
       _body = null;
+      _previewProblem = null;
       _grant = null;
       _error = error;
     });
@@ -171,15 +173,17 @@ class _PreviewState extends State<PengbaoLibraryPreviewPage> with WidgetsBinding
       }
       if (!mounted || generation != _generation) return;
       Widget? body;
+      String? previewProblem;
       try {
         body = await readLibraryFile(detail, raw);
-      } catch (_) {
-        body = null;
+      } catch (error) {
+        previewProblem = pengbaoFileErrorText(error);
       }
       if (!mounted || generation != _generation) return;
       setState(() {
         _item = detail;
         _body = body;
+        _previewProblem = body == null ? previewProblem : null;
       });
       if (body != null && !resume && cloud != null) {
         try {
@@ -223,8 +227,10 @@ class _PreviewState extends State<PengbaoLibraryPreviewPage> with WidgetsBinding
       if (!mounted || generation != _generation) return;
       if (libraryDenied(error)) {
         _hide(libraryError(error));
+      } else if (error is PengbaoFailure) {
+        showPengbaoBrief(context, libraryError(error));
       } else {
-        showPengbaoBrief(context, '无法打开原件，请检查系统是否支持此格式');
+        showPengbaoBrief(context, pengbaoFileErrorText(error));
       }
     } finally {
       if (mounted) setState(() => _opening = false);
@@ -317,10 +323,17 @@ class _PreviewState extends State<PengbaoLibraryPreviewPage> with WidgetsBinding
                           ] else if (item == null)
                             const CircularProgressIndicator()
                           else ...[
-                            const Text('当前格式暂不支持预览'),
-                            if (canOpen)
-                              FilledButton(onPressed: _opening ? null : _system, child: const Text('用系统默认程序打开'))
-                            else
+                            Text(
+                              _previewProblem ?? '当前格式暂不支持预览',
+                              key: const ValueKey('library-preview-unsupported'),
+                              textAlign: TextAlign.center,
+                            ),
+                            if (canOpen) ...[
+                              const SizedBox(height: 8),
+                              const Text('可用系统默认程序打开此文件', textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              FilledButton(onPressed: _opening ? null : _system, child: const Text('用系统默认程序打开')),
+                            ] else
                               const Text('未获原件下载授权'),
                           ],
                         ],

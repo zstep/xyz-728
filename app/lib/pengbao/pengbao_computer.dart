@@ -7,6 +7,54 @@ import 'package:uuid/uuid.dart';
 import 'pengbao_relay.dart';
 import 'pengbao_service.dart';
 
+/// File and image parts of a computer-session message, kept as history file
+/// entries. The relay does not forward attachment bytes today, so these cards
+/// explain that the file opens on the computer instead of vanishing.
+List<CloudJson> pengbaoRemoteMessageFiles(Message message) {
+  final files = <CloudJson>[];
+  for (final part in message.parts) {
+    if (part is FilePart) {
+      final attachment = part.attachment;
+      files.add({
+        'type': 'remote_file',
+        'name': attachment.name ?? '文件${files.length + 1}',
+        if (attachment.attachmentId != null) 'attachment_id': attachment.attachmentId,
+        if (attachment.bytes != null) 'size': attachment.bytes,
+      });
+    } else if (part is ImagePart) {
+      final attachment = part.attachment;
+      files.add({
+        'type': 'remote_image',
+        'name': attachment.name ?? '图片${files.length + 1}',
+        'content_type': attachment.mediaType,
+        if (attachment.attachmentId.isNotEmpty) 'attachment_id': attachment.attachmentId,
+        if (attachment.bytes != null) 'size': attachment.bytes,
+        if (attachment.width != null) 'width': attachment.width,
+        if (attachment.height != null) 'height': attachment.height,
+        'attachment': attachment.toJson(),
+      });
+    }
+  }
+  return files;
+}
+
+List<CloudJson> _remoteMessages(DshEvent event) {
+  if (event is UserMessageEvent) {
+    final files = pengbaoRemoteMessageFiles(event.message);
+    return [
+      {'role': 'user', 'content': event.message.text, if (files.isNotEmpty) 'files': files},
+    ];
+  }
+  if (event is AssistantMessageEvent) {
+    final files = pengbaoRemoteMessageFiles(event.message);
+    if (event.message.text.isEmpty && files.isEmpty) return const [];
+    return [
+      {'role': 'assistant', 'content': event.message.text, if (files.isNotEmpty) 'files': files},
+    ];
+  }
+  return const [];
+}
+
 class PengbaoComputer extends ChangeNotifier {
   PengbaoComputer(this.cloud);
   final PengbaoCloud cloud;
@@ -101,11 +149,7 @@ class PengbaoComputer extends ChangeNotifier {
         }
         events = page.events;
         messages.insertAll(0, [
-          for (final row in events)
-            if (row is UserMessageEvent)
-              {'role': 'user', 'content': row.message.text}
-            else if (row is AssistantMessageEvent && row.message.text.isNotEmpty)
-              {'role': 'assistant', 'content': row.message.text},
+          for (final row in events) ..._remoteMessages(row),
         ]);
         notifyListeners();
         if (!page.hasMore || _paging != snapshot) break;
@@ -724,18 +768,18 @@ class PengbaoComputer extends ChangeNotifier {
 
   void _apply(DshEvent event) {
     switch (event) {
-      case UserMessageEvent(:final message):
+      case UserMessageEvent():
         final pending = _prompt;
         if (pending != null && event.requestId == pending.id && !pending.seen.isCompleted) {
           pending.seen.complete(true);
         }
-        messages.add({'role': 'user', 'content': message.text});
+        messages.addAll(_remoteMessages(event));
       case AssistantMessageEvent(:final message):
         for (final part in message.parts.whereType<ToolCallPart>()) {
           if (part.id.isNotEmpty) _toolCalls[part.id] = part;
         }
         partial = '';
-        if (message.text.isNotEmpty) messages.add({'role': 'assistant', 'content': message.text});
+        messages.addAll(_remoteMessages(event));
       case ToolCallEvent(:final callId, :final name, :final arguments):
         if (callId.isNotEmpty) _toolCalls[callId] = ToolCallPart(id: callId, name: name, arguments: arguments);
       case ModelSelectedEvent(:final selection):

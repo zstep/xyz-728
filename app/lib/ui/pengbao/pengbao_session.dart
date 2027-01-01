@@ -24,6 +24,9 @@ class PengbaoSession extends InheritedWidget {
 
   static PengbaoSession? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PengbaoSession>();
 
+  /// Non-dependent lookup for tap handlers and loaders that run outside build.
+  static PengbaoSession? read(BuildContext context) => context.getInheritedWidgetOfExactType<PengbaoSession>();
+
   @override
   bool updateShouldNotify(PengbaoSession oldWidget) => cloud != oldWidget.cloud;
 }

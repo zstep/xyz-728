@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:archive/archive.dart';
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:html/parser.dart' as html;
+import 'package:mime/mime.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -15,31 +17,95 @@ import '../../state/sheet_files.dart';
 import '../chat/dsh_ui/dsh_ui_app_session.dart' show dshAppWebViewSupported;
 import '../files/table_view.dart';
 
+const _imageExts = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'avif', 'svg'};
+
+const _textExts = {
+  'txt',
+  'md',
+  'markdown',
+  'json',
+  'log',
+  'xml',
+  'yaml',
+  'yml',
+  'toml',
+  'ini',
+  'rst',
+  'sql',
+  'py',
+  'js',
+  'ts',
+  'dart',
+};
+
 Future<File> _temporaryFile(Uint8List bytes) async {
   final root = await getTemporaryDirectory();
   final dir = await root.createTemp('pb-reader-');
   return File('${dir.path}/original').writeAsBytes(bytes);
 }
 
-Future<void> openLibraryFile(LibraryItem item, LibraryRaw raw) async {
-  final file = await _temporaryFile(raw.bytes);
-  final name = (item.filename ?? item.title).split(RegExp(r'[/\\]')).last;
+String _baseName(String name) {
+  final cleaned = name.split(RegExp(r'[/\\]')).last.trim();
+  return cleaned.isEmpty ? 'file' : cleaned;
+}
+
+/// MIME sent to the platform opener: a specific header wins, otherwise the
+/// file name decides, so legacy Office files reach an app that can read them.
+String pengbaoFileMime(String name, String? contentType) {
+  final given = libraryMimeType(contentType);
+  if (given.isNotEmpty && given != 'application/octet-stream' && given != 'binary/octet-stream') return given;
+  final guessed = lookupMimeType(name);
+  if (guessed != null && guessed.isNotEmpty) return guessed;
+  return given.isEmpty ? 'application/octet-stream' : given;
+}
+
+String pengbaoFileErrorText(Object? error) {
+  if (error is PengbaoFailure) return error.message;
+  if (error is PengbaoFileUnavailable) return error.message;
+  if (error is SheetFormatException || error is FormatException) return '文件内容无法解析，可能已损坏';
+  if (error is PlatformException) {
+    return switch (error.code) {
+      'no_app' => '没有可打开此文件的应用',
+      'permission' => '没有存储权限，无法打开此文件',
+      'missing' => '文件不存在或已被删除',
+      _ => '无法使用系统程序打开',
+    };
+  }
+  if (error is MissingPluginException) return '无法使用系统程序打开';
+  if (error is DshRemoteException) {
+    return switch (error.code) {
+      'METHOD_NOT_ALLOWED' => '电脑端暂不支持此操作，请在电脑上查看',
+      'workspace-file/not-found' => '电脑上的文件不存在或已被删除',
+      'workspace-file/not-allowed' => '没有权限读取电脑上的文件',
+      'workspace-file/too-large' => '文件过大，无法在手机内打开',
+      'workspace-file/unsupported' => '电脑端暂不支持读取此文件，请在电脑上查看',
+      _ => '无法读取电脑上的文件，请在电脑上查看',
+    };
+  }
+  if (error is DshCarrierLostException || error is DshTransportException || error is DshClosedException) {
+    return '电脑连接已断开，请重新连接后重试';
+  }
+  return '无法打开此文件，请稍后重试';
+}
+
+Future<void> openPengbaoFileBytes({
+  required String name,
+  required String? contentType,
+  required Uint8List bytes,
+}) async {
+  final file = await _temporaryFile(bytes);
+  final safe = _baseName(name);
   try {
-    await const FilesChannel().open(file.path, name: name, mime: raw.contentType);
+    await const FilesChannel().open(file.path, name: safe, mime: pengbaoFileMime(safe, contentType));
   } finally {
     // The native bridge stages a named copy for the receiving app.
     await file.parent.delete(recursive: true);
   }
 }
 
-String _docx(Uint8List bytes) {
-  final document = ZipDecoder().decodeBytes(bytes).findFile('word/document.xml');
-  if (document == null || document.size > 64 * 1024 * 1024) throw const FormatException();
-  final tree = html.parse(utf8.decode(document.content));
-  return tree
-      .getElementsByTagName('w:p')
-      .map((p) => p.getElementsByTagName('w:t').map((t) => t.text).join())
-      .join('\n');
+Future<void> openLibraryFile(LibraryItem item, LibraryRaw raw) {
+  final name = _baseName(item.filename ?? item.title);
+  return openPengbaoFileBytes(name: name, contentType: raw.contentType, bytes: raw.bytes);
 }
 
 Widget _text(String value) => SingleChildScrollView(
@@ -82,7 +148,27 @@ bool _looksLikeHtmlBytes(Uint8List bytes, String ext, String mime) {
     return true;
   }
   // Known non-HTML containers and text formats keep their own reader.
-  if (const {'pdf', 'docx', 'xlsx', 'xls', 'xlsm', 'csv', 'tsv', 'md', 'markdown', 'txt', 'json'}.contains(ext) ||
+  if (const {
+        'pdf',
+        'doc',
+        'docx',
+        'xls',
+        'xlsx',
+        'xlsm',
+        'ppt',
+        'pptx',
+        'rtf',
+        'odt',
+        'ods',
+        'odp',
+        'csv',
+        'tsv',
+        'md',
+        'markdown',
+        'txt',
+        'json',
+        'svg',
+      }.contains(ext) ||
       mime == 'application/pdf' ||
       mime.startsWith('image/')) {
     return false;
@@ -107,32 +193,51 @@ bool _looksLikeHtmlBytes(Uint8List bytes, String ext, String mime) {
       (head.startsWith('<?xml') && head.contains('<html'));
 }
 
-Future<Widget?> readLibraryFile(LibraryItem item, LibraryRaw raw) async {
-  final bytes = raw.bytes;
+Future<Widget?> readLibraryFile(LibraryItem item, LibraryRaw raw) {
+  final name = (item.filename ?? item.title).split(RegExp(r'[/\\]')).last;
+  return readPengbaoFile(name, raw.bytes, contentType: raw.contentType, kind: libraryTypeKey(item));
+}
+
+/// In-app preview for PDF, images, DOCX/PPTX text, XLSX/XLSM/CSV/TSV tables,
+/// HTML, Markdown and plain text. Returns null for formats the app cannot
+/// render (legacy DOC/PPT/XLS, archives, unknown binaries), so the caller can
+/// offer the system default app instead.
+Future<Widget?> readPengbaoFile(
+  String name,
+  Uint8List bytes, {
+  String? contentType,
+  String? kind,
+}) async {
   if (bytes.isEmpty) throw const PengbaoFailure('文件内容为空');
-  final ext = libraryExtension(item.filename ?? item.title);
-  final mime = libraryMimeType(raw.contentType);
-  final kind = libraryTypeKey(item);
-  if (mime == 'application/pdf' || kind == 'pdf') {
+  final ext = libraryExtension(name);
+  final mime = pengbaoFileMime(name, contentType);
+  final image = kind == 'image' || mime.startsWith('image/') || _imageExts.contains(ext);
+  if (mime == 'application/pdf' || kind == 'pdf' || ext == 'pdf') {
     final file = await _temporaryFile(bytes);
     try {
       final pages = await const FilesChannel().pdfInfo(file.path);
-      if (pages.isEmpty) throw const FormatException();
+      if (pages.isEmpty) throw const SheetFormatException('unreadable PDF');
       final first = await const FilesChannel().pdfPage(file.path, 0, 1440);
-      if (first.isEmpty) throw const FormatException();
+      if (first.isEmpty) throw const SheetFormatException('empty PDF page');
       return _Pdf(file, pages.length, first);
     } catch (_) {
       await file.parent.delete(recursive: true);
       rethrow;
     }
   }
-  if (kind == 'image' || mime.startsWith('image/')) {
-    final codec = await ui.instantiateImageCodec(bytes);
+  if (image) {
+    // SVG needs a vector renderer; the system app is the honest fallback.
+    if (ext == 'svg' || mime.contains('svg')) return null;
     try {
-      final frame = await codec.getNextFrame();
-      frame.image.dispose();
-    } finally {
-      codec.dispose();
+      final codec = await ui.instantiateImageCodec(bytes);
+      try {
+        final frame = await codec.getNextFrame();
+        frame.image.dispose();
+      } finally {
+        codec.dispose();
+      }
+    } on Object {
+      throw const SheetFormatException('invalid image');
     }
     return InteractiveViewer(
       maxScale: 8,
@@ -142,41 +247,110 @@ Future<Widget?> readLibraryFile(LibraryItem item, LibraryRaw raw) async {
   if (kind == 'webpage' || _looksLikeHtmlBytes(bytes, ext, mime)) {
     return _web(utf8.decode(bytes, allowMalformed: true));
   }
-  if (ext == 'docx') {
-    final text = await compute(_docx, bytes);
-    return text.trim().isEmpty ? null : _text(text);
+  if (ext == 'docx' || mime == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    final blocks = await compute(parseDocx, bytes);
+    return _OfficeDocument(blocks: blocks, note: 'Word 正文（图片、批注和复杂版式请在系统程序中查看）');
   }
-  if (const {'xlsx', 'xlsm', 'csv', 'tsv'}.contains(ext)) {
-    final sheets = ext.startsWith('xls')
-        ? await compute((Uint8List b) => parseXlsx(b), bytes)
-        : [parseDelimited(decodeTableText(bytes), delimiter: ext == 'csv' ? ',' : '\t')];
+  if (ext == 'pptx' || mime == 'application/vnd.openxmlformats-officedocument.presentationml.presentation') {
+    final blocks = await compute(parsePptx, bytes);
+    return _OfficeDocument(blocks: blocks, note: '幻灯片正文（图片、批注和动画请在系统程序中查看）');
+  }
+  if (ext == 'xlsx' || ext == 'xlsm' ||
+      mime == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      mime == 'application/vnd.ms-excel.sheet.macroenabled.12') {
+    final sheets = await compute((Uint8List value) => parseXlsx(value), bytes);
     if (sheets.isEmpty) return null;
-    return DefaultTabController(
-      length: sheets.length,
-      child: Column(
-        children: [
-          if (sheets.length > 1) TabBar(isScrollable: true, tabs: [for (final sheet in sheets) Tab(text: sheet.name)]),
-          Expanded(
-            child: TabBarView(
-              children: [
-                for (final sheet in sheets)
-                  Column(
-                    children: [
-                      if (sheet.truncated) Text('仅显示前 ${sheet.rows.length} 行'),
-                      Expanded(child: SheetTable(grid: sheet)),
-                    ],
-                  ),
-              ],
-            ),
+    return _Sheets(sheets: sheets);
+  }
+  if (ext == 'csv' || ext == 'tsv') {
+    final grid = parseDelimited(decodeTableText(bytes), delimiter: ext == 'csv' ? ',' : '\t');
+    return _Sheets(sheets: [grid]);
+  }
+  // Legacy binary Office files (.doc/.xls/.ppt) need the system app.
+  if (const {'xls', 'doc', 'ppt'}.contains(ext)) return null;
+  if (mime.startsWith('text/') || mime == 'application/json' || _textExts.contains(ext)) {
+    return _text(decodeTableText(bytes));
+  }
+  return null;
+}
+
+class _Sheets extends StatelessWidget {
+  const _Sheets({required this.sheets});
+
+  final List<SheetGrid> sheets;
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+    length: sheets.length,
+    child: Column(
+      children: [
+        if (sheets.length > 1) TabBar(isScrollable: true, tabs: [for (final sheet in sheets) Tab(text: sheet.name)]),
+        Expanded(
+          child: TabBarView(
+            children: [
+              for (final sheet in sheets)
+                Column(
+                  children: [
+                    if (sheet.truncated) Text('仅显示前 ${sheet.rows.length} 行'),
+                    Expanded(child: SheetTable(grid: sheet)),
+                  ],
+                ),
+            ],
           ),
-        ],
+        ),
+      ],
+    ),
+  );
+}
+
+class _OfficeDocument extends StatelessWidget {
+  const _OfficeDocument({required this.blocks, required this.note});
+
+  final List<OfficeTextBlock> blocks;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return SelectionArea(
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        itemCount: blocks.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(note, key: const ValueKey('pengbao-office-note'), style: text.bodySmall?.copyWith(color: muted)),
+            );
+          }
+          final block = blocks[index - 1];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: switch (block) {
+              SlideHeader(:final number) => Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('第 $number 页', style: text.labelLarge),
+              ),
+              WordParagraph(:final heading, :final listed, text: final value) => Text(
+                listed ? '• $value' : value,
+                style: switch (heading) {
+                  0 => text.bodyLarge?.copyWith(height: 1.6),
+                  1 => text.headlineSmall,
+                  2 => text.titleLarge,
+                  _ => text.titleMedium,
+                },
+              ),
+              WordTable(:final grid) => SizedBox(
+                height: SheetTable.rowHeight * grid.rows.length.clamp(2, 8) + 48,
+                child: SheetTable(grid: grid),
+              ),
+            },
+          );
+        },
       ),
     );
   }
-  if (mime.startsWith('text/') || mime == 'application/json' || const {'txt', 'md', 'markdown', 'json'}.contains(ext)) {
-    return _text(utf8.decode(bytes, allowMalformed: true));
-  }
-  return null;
 }
 
 class _Pdf extends StatefulWidget {

@@ -359,31 +359,13 @@ String _taskArtifactId(String taskId, TaskArtifactInput input) {
   }
 }
 
-String? _openWebuiFileId(String url) {
-  final uri = Uri.tryParse(url.startsWith('/') ? '$_server$url' : url);
-  if (uri == null || uri.scheme != 'https' || !uri.hasAuthority || uri.origin != _server) return null;
-  final segments = uri.pathSegments;
-  if (segments.length < 4 || segments[0] != 'api' || segments[1] != 'v1' || segments[2] != 'files') return null;
-  final id = segments[3];
-  if (id.isEmpty || !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)) return null;
-  if (segments.length > 4 && segments[4] != 'content') return null;
-  return id;
-}
+String? _openWebuiFileId(String url) => pengbaoFileIdFromUrl(url);
 
 extension PengbaoTaskArtifacts on PengbaoCloud {
   Future<({Uint8List bytes, String? contentType})?> _openWebuiFile(String id) async {
     try {
-      final response = await _service._authorized(
-        () => http.AbortableRequest('GET', Uri.parse('$_server/api/v1/files/${_id(id)}/content')),
-      );
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        await response.stream.drain<void>();
-        return null;
-      }
-      final bytes = await _limited(response.stream, _maxTaskArtifactBytes, const PengbaoFailure('任务产物过大，无法同步'));
-      if (bytes.isEmpty) return null;
-      final type = response.headers['content-type']?.split(';').first.trim();
-      return (bytes: bytes, contentType: type);
+      final content = await fileContent(id, maxBytes: _maxTaskArtifactBytes);
+      return (bytes: content.bytes, contentType: content.contentType);
     } on Object {
       return null;
     }

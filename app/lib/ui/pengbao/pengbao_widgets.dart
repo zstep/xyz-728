@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../pengbao/pengbao_service.dart';
 import '../chat/model_sheet.dart' show ModelCardGrid, shortModelName;
 import '../chat/render/markdown_body.dart';
+import '../chat/widgets/attachments.dart' show FileCard;
 import '../chat/widgets/message_actions.dart';
 import '../chat/widgets/user_bubble.dart';
 import '../common/app_dialog.dart';
@@ -15,6 +16,9 @@ import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'pengbao_file_preview.dart';
+
+export 'pengbao_feedback.dart' show showPengbaoBrief;
 
 /// Model picker for the cloud and Bot conversations.
 Future<String?> showPengbaoModelSheet(BuildContext context, List<PengbaoModel> models, String? selected) =>
@@ -67,29 +71,59 @@ String pengbaoModelLabel(List<PengbaoModel> models, String? id) {
   return shortModelName(model.name.isEmpty ? model.id : model.name);
 }
 
-/// One message of a cloud or Bot thread.
+/// One message of a cloud, Bot or computer thread.
 Widget pengbaoMessageBubble(
   BuildContext context,
   CloudJson message, {
   bool streaming = false,
   VoidCallback? onReadAloud,
+  PengbaoMessageRemote? remote,
 }) {
   final content = message['content'];
   final text = content is List
       ? content.whereType<Map>().map((part) => part['text'] ?? '').join('\n')
       : content as String? ?? '';
-  final files = messageFiles(message);
+  final files = pengbaoMessageAttachments(message);
+  final isUser = message['role'] == 'user';
   return Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final file in files)
-          Text('📎 ${file["name"] ?? file["id"] ?? "附件"}', maxLines: 2, overflow: TextOverflow.ellipsis),
-        if (message['role'] == 'user')
+        if (files.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Align(
+              alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+              child: Wrap(
+                alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < files.length; i++)
+                    FileCard(
+                      key: ValueKey('pengbao-attachment-$i-${pengbaoAttachmentName(files[i], index: i + 1)}'),
+                      name: pengbaoAttachmentName(files[i], index: i + 1),
+                      bytes: pengbaoAttachmentSize(files[i]),
+                      tinted: isUser,
+                      onTap: () => unawaited(openPengbaoAttachment(context, files[i], remote)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (isUser)
           UserBubble(text: text)
         else if (text.isNotEmpty) ...[
-          MarkdownBody(text: text, streaming: streaming, replyTypography: true),
+          MarkdownBody(
+            text: text,
+            streaming: streaming,
+            replyTypography: true,
+            onLinkTap: (context, url, _) =>
+                handlePengbaoMessageLink(context, url, attachments: files, remote: remote),
+            imageBuilder: (context, url, width, height) =>
+                pengbaoMessageImageBuilder(context, url, width, height, attachments: files, remote: remote),
+          ),
           ReplyActionRow(
             text: () => text,
             onReadAloud: onReadAloud == null ? null : () => onReadAloud(),
@@ -600,10 +634,6 @@ class PengbaoSideRow extends StatelessWidget {
       ),
     );
   }
-}
-
-void showPengbaoBrief(BuildContext context, String text) {
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
 }
 
 /// A quiet, non-blocking status line above the composer while a turn runs.

@@ -1,5 +1,6 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../pengbao/pengbao_service.dart';
 import '../../state/attachments.dart';
@@ -141,7 +142,9 @@ Future<void> libraryActions(
         if (context.mounted) await showLibraryLinks(context, cloud, item: target);
     }
   } catch (error) {
-    if (context.mounted) showPengbaoBrief(context, error is PlatformException ? '无法使用系统程序打开' : libraryError(error));
+    if (context.mounted) {
+      showPengbaoBrief(context, error is PengbaoFailure ? libraryError(error) : pengbaoFileErrorText(error));
+    }
   }
 }
 

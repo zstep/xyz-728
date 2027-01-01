@@ -1660,6 +1660,15 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     );
   }
 
+  Map<String, dynamic> _desktopMessage(DsBotItem item, String role) => {
+    'role': role,
+    'content': item.text,
+    if (item.fileNames.isNotEmpty)
+      'files': [
+        for (final name in item.fileNames) {'type': 'remote_file', 'name': name},
+      ],
+  };
+
   Widget _desktopItems(BuildContext context) {
     final children = <Widget>[];
     if (_host.loadingOlder) {
@@ -1683,7 +1692,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     for (final item in items) {
       switch (item.kind) {
         case DsBotItemKind.user:
-          children.add(pengbaoMessageBubble(context, {'role': 'user', 'content': item.text}));
+          children.add(pengbaoMessageBubble(context, _desktopMessage(item, 'user')));
         case DsBotItemKind.view:
           children.add(BotHistoryView(item: item));
         case DsBotItemKind.bot:
@@ -1700,7 +1709,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
               ),
             );
           }
-          children.add(pengbaoMessageBubble(context, {'role': 'assistant', 'content': item.text}));
+          children.add(pengbaoMessageBubble(context, _desktopMessage(item, 'assistant')));
         case DsBotItemKind.event:
           final label = item.text.isNotEmpty ? item.text : (item.event ?? '');
           if (label.isNotEmpty) {
@@ -1721,7 +1730,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
           children.add(const Divider(height: 20));
         case DsBotItemKind.unknown:
           if (item.text.isNotEmpty) {
-            children.add(pengbaoMessageBubble(context, {'role': 'assistant', 'content': item.text}));
+            children.add(pengbaoMessageBubble(context, _desktopMessage(item, 'assistant')));
           }
       }
     }
