@@ -188,7 +188,10 @@ class _Desk {
         };
       case 'session/prompt':
         prompts.add(_object(args['request']));
-        return {'ok': true, 'value': null};
+        return {
+          'ok': true,
+          'value': {'accepted': true},
+        };
       case 'models/catalog':
         if (refuseCatalog) {
           return {
@@ -249,7 +252,7 @@ class _Desk {
     emitEvent('user/message', {
       'content': prompts.last['content'],
       'role': 'user',
-      'source': {'kind': 'user'},
+      'source': {'kind': 'user', 'rpcId': prompts.last['requestId']},
     });
     emitEvent('turn/start', {'turn': 1});
     emitEvent('assistant/message', {

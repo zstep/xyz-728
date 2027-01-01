@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import 'pengbao_relay.dart';
 import 'pengbao_service.dart';
@@ -49,6 +50,76 @@ class PengbaoComputer extends ChangeNotifier {
   final Map<String, ApprovalRequest> _approvals = {};
   final Map<String, ApprovalDecision> _answering = {};
   final Map<String, ToolCallPart> _toolCalls = {};
+
+  // Desktop 0.16.0.22 drops the entire relay for a frame over 1 MiB.
+  // A single turn can span hundreds of large tool calls.
+  static const _pageSize = 6;
+  static const _tooLarge = '会话内容过大，超出手机连接限制，请在电脑上查看';
+  int _window = _pageSize;
+  bool _listed = false;
+  bool _followBlocked = false;
+  bool _awaitingSnapshot = false;
+  SessionSnapshotEvent? _paging;
+  ({String id, Completer<bool> seen})? _prompt;
+  bool get syncing => ready && (loading || _awaitingSnapshot || _paging != null);
+  bool get canSend => ready && _listed && !loading && (active == null || (_events != null && !_awaitingSnapshot));
+
+  void _stopWatching() {
+    final pending = _prompt;
+    if (pending != null && !pending.seen.isCompleted) pending.seen.complete(false);
+    _prompt = null;
+    _paging = null;
+    _awaitingSnapshot = false;
+    unawaited(_events?.cancel());
+    _events = null;
+  }
+
+  Future<void> _older(SessionSnapshotEvent snapshot) async {
+    final client = _client!;
+    _paging = snapshot;
+    var events = snapshot.events;
+    var count = 0;
+    var turns = 0;
+    try {
+      while (events.isNotEmpty) {
+        for (final row in events) {
+          if (row is UserMessageEvent || row is AssistantMessageEvent) count++;
+          if (row is TurnStartedEvent) turns++;
+        }
+        // Keep the original DSH history window, read in small pages at a
+        // fixed cursor. New live events continue to append independently.
+        if (count >= 500 || (count >= 50 && turns >= 2)) break;
+        final page = await client.history(
+          snapshot.sessionId,
+          throughSeq: snapshot.cursor,
+          beforeSeq: events.first.seq,
+          maxMessages: _window,
+        );
+        if (_paging != snapshot) return;
+        if (page.events.isEmpty || page.events.last.seq != events.first.seq - 1) {
+          throw const DshProtocolException('电脑会话历史不连续');
+        }
+        events = page.events;
+        messages.insertAll(0, [
+          for (final row in events)
+            if (row is UserMessageEvent)
+              {'role': 'user', 'content': row.message.text}
+            else if (row is AssistantMessageEvent && row.message.text.isNotEmpty)
+              {'role': 'assistant', 'content': row.message.text},
+        ]);
+        notifyListeners();
+        if (!page.hasMore || _paging != snapshot) break;
+      }
+    } catch (error) {
+      if (_paging == snapshot && ready) problem = _describe(error);
+    } finally {
+      if (_paging == snapshot && ready) {
+        _paging = null;
+        unawaited(_cacheActive());
+        notifyListeners();
+      }
+    }
+  }
 
   int _selection = 0;
 
@@ -160,7 +231,7 @@ class PengbaoComputer extends ChangeNotifier {
     final id = _viewing?.id;
     if (id == null) return;
     final online = devices.where((d) => d.id == id && d.online).firstOrNull;
-    if (online != null) unawaited(connect(online, resume: active));
+    if (online != null) unawaited(connect(online));
   }
 
   void _detach({required bool clearView}) {
@@ -170,8 +241,8 @@ class PengbaoComputer extends ChangeNotifier {
     _refreshDebounce = null;
     final relay = _relay;
     _relay = null;
-    unawaited(_events?.cancel());
-    _events = null;
+    _listed = false;
+    _stopWatching();
     unawaited(_hostEvents?.cancel());
     _hostEvents = null;
     unawaited(_client?.close());
@@ -193,6 +264,8 @@ class PengbaoComputer extends ChangeNotifier {
     _followModelEpoch = _modelEpoch;
     if (!clearView) return;
     if (keepCache) unawaited(_cacheActive());
+    _window = _pageSize;
+    _followBlocked = false;
     _viewing = null;
     _offline = false;
     sessions = [];
@@ -260,18 +333,18 @@ class PengbaoComputer extends ChangeNotifier {
     }
   }
 
-  Future<void> connect(DesktopDevice target, {String? resume}) async {
-    _detach(clearView: true);
+  Future<void> connect(DesktopDevice target) async {
+    final resuming = offline && _viewing?.id == target.id;
+    _detach(clearView: !resuming);
     local = false;
     _viewing = target;
-    _offline = false;
     _connecting = true;
     final relay = _relay = PengbaoRelay(target);
     notifyListeners();
     unawaited(
       relay.disconnected.then((reason) {
         if (_relay != relay) return;
-        unawaited(_markOffline(relay, reason, wasReady: _client != null));
+        unawaited(_markOffline(relay, reason));
       }),
     );
     try {
@@ -288,10 +361,9 @@ class PengbaoComputer extends ChangeNotifier {
       _hostEvents = client.hostEvents.listen(_onHostEvent);
       unawaited(refreshModels());
       await refresh();
-      if (resume != null && ready && sessions.any((s) => s.sessionId == resume)) open(resume);
     } catch (_) {
       if (_relay != relay) return;
-      await _markOffline(relay, '连接失败，请检查电脑是否在线后重试', wasReady: false);
+      await _markOffline(relay, '连接失败，请检查电脑是否在线后重试');
     }
   }
 
@@ -313,7 +385,7 @@ class PengbaoComputer extends ChangeNotifier {
     });
   }
 
-  Future<void> _markOffline(PengbaoRelay relay, String reason, {required bool wasReady}) async {
+  Future<void> _markOffline(PengbaoRelay relay, String reason) async {
     if (_relay != relay) return;
     final target = _viewing ?? relay.device;
     if (partial.isNotEmpty) {
@@ -321,25 +393,29 @@ class PengbaoComputer extends ChangeNotifier {
       partial = '';
     }
     running = false;
-    final keptSessions = List<SessionSummary>.of(sessions);
-    final keptMessages = List<CloudJson>.of(messages);
-    final keptActive = active;
+    if (_awaitingSnapshot || _paging != null) {
+      // The old desktop only reports "offline", even for a frame too
+      // large to forward. Never loop on an indivisible record.
+      _window = _window == _pageSize ? 1 : 0;
+    }
+    final unconfirmed = _prompt != null;
     _detach(clearView: false);
     _viewing = target;
     _offline = true;
     _connecting = false;
     notice = reason;
-    problem = null;
+    problem = unconfirmed ? '未确认电脑收到消息，请重连后核对会话' : null;
     devices = [
       for (final device in devices)
         if (device.id == relay.device.id && device.online) device.copyWith(online: false) else device,
     ];
-    await _cacheActive();
-    if (_disposed) return;
-    if (keptSessions.isEmpty) await _loadCachedSessions(target.id);
-    if (keptActive != null && keptMessages.isEmpty) await _loadCachedMessages(target.id, keptActive);
-    if (_disposed) return;
     notifyListeners();
+    final selection = _selection;
+    if (messages.isNotEmpty) await _cacheActive();
+    if (_disposed || selection != _selection) return;
+    if (sessions.isEmpty) await _loadCachedSessions(target.id);
+    if (_disposed || selection != _selection) return;
+    if (active != null && messages.isEmpty) await _loadCachedMessages(target.id, active!);
   }
 
   Future<void> _request(Future<void> Function(DshClient client) action) async {
@@ -369,12 +445,15 @@ class PengbaoComputer extends ChangeNotifier {
         case 'session/not-found':
         case 'session/removed':
           return '会话已不可用，请刷新';
+        case 'FRAME_TOO_LARGE':
+          return _tooLarge;
         default:
           return error.message.trim().isNotEmpty ? error.message : '电脑端操作失败，请重试';
       }
     }
     if (error is DshCarrierLostException) return '电脑连接已断开，请重新连接';
     if (error is DshTransportException) return '电脑连接中断，请稍后重试';
+    if (error is DshProtocolException && error.message.trim().isNotEmpty) return error.message;
     return '未确认电脑端结果，请刷新会话后再试';
   }
 
@@ -391,6 +470,8 @@ class PengbaoComputer extends ChangeNotifier {
       final rows = await client.listSessions();
       if (_client != client) return;
       sessions = rows;
+      _listed = true;
+      _offline = false;
       final target = _viewing;
       if (target != null) {
         try {
@@ -402,12 +483,19 @@ class PengbaoComputer extends ChangeNotifier {
       }
       if (active != null) {
         if (rows.any((row) => row.sessionId == active)) {
-          open(active);
+          if (_window == 0) {
+            problem = '同步历史时连接反复中断，请在电脑上查看或重新打开会话';
+          } else if (_events == null) {
+            if (_followBlocked) {
+              problem = _tooLarge;
+            } else {
+              _watchSession(active!);
+            }
+          }
         } else {
           // The desktop no longer lists this session: never keep watching a
           // stale id or feeding it to a follow request.
-          unawaited(_events?.cancel());
-          _events = null;
+          _stopWatching();
           active = null;
           messages.clear();
           partial = '';
@@ -421,8 +509,9 @@ class PengbaoComputer extends ChangeNotifier {
   void open(String? id) {
     if (ready && active != null) unawaited(_cacheActive());
     final same = id != null && id == active;
-    unawaited(_events?.cancel());
-    _events = null;
+    _stopWatching();
+    _window = _pageSize;
+    _followBlocked = false;
     active = id;
     messages.clear();
     partial = '';
@@ -437,73 +526,85 @@ class PengbaoComputer extends ChangeNotifier {
       _pendingModel = null;
       _modelSelection = id == null ? null : _sessionModel(id);
     }
-    if (ready && id != null) {
-      final client = _client!;
-      running = sessions.any((s) => s.sessionId == id && s.running);
-      _events = client
-          .watch(id)
-          .listen(
-            (event) {
-              if (!identical(_client, client) || active != id) return;
-              _event(event);
-            },
-            onError: (Object error) {
-              if (!identical(_client, client) || active != id) return;
-              problem = _describe(error);
-              running = false;
-              if (error is DshRemoteException &&
-                  (error.code == 'session/not-found' || error.code == 'session/removed')) {
-                active = null;
-                messages.clear();
-                partial = '';
-                _events?.cancel();
-                _events = null;
-                _scheduleRefresh();
-              }
-              notifyListeners();
-            },
-          );
+    if (ready && !offline && id != null) {
+      _watchSession(id);
     } else if (offline && id != null && _viewing != null) {
       unawaited(_loadCachedMessages(_viewing!.id, id));
     }
     notifyListeners();
   }
 
-  Future<void> send(String prompt, VoidCallback accepted) => _request((client) async {
-    if (active == null) {
-      final pending = _pendingModel;
-      final created = await client.createSession();
-      if (_client != client) return;
-      if (created.sessionId.isEmpty) throw const PengbaoFailure('电脑创建会话失败');
-      open(created.sessionId);
-      if (pending != null) {
-        try {
-          final selected = await client.setModelResult(
-            created.sessionId,
-            provider: pending.provider,
-            model: pending.model,
-            reasoningEffort: pending.reasoningEffort,
-          );
-          if (_client == client && active == created.sessionId) {
-            _modelSelection = selected.selected;
-            _modelEpoch++;
+  void _watchSession(String id) {
+    final client = _client!;
+    _awaitingSnapshot = true;
+    running = sessions.any((s) => s.sessionId == id && s.running);
+    _events = client
+        .watch(id, options: WatchOptions(maxMessages: _window, turnWindow: null))
+        .listen(
+          (event) {
+            if (!identical(_client, client) || active != id) return;
+            _event(event);
+          },
+          onError: (Object error) {
+            if (!identical(_client, client) || active != id) return;
+            _stopWatching();
+            problem = _describe(error);
+            running = false;
+            if (error is DshRemoteException && error.code == 'FRAME_TOO_LARGE') _followBlocked = true;
+            if (error is DshRemoteException && (error.code == 'session/not-found' || error.code == 'session/removed')) {
+              active = null;
+              messages.clear();
+              partial = '';
+              _scheduleRefresh();
+            }
             notifyListeners();
+          },
+        );
+  }
+
+  Future<void> send(String prompt, VoidCallback accepted) async {
+    if (!canSend) return;
+    await _request((client) async {
+      if (active == null) {
+        final pendingModel = _pendingModel;
+        final created = await client.createSession();
+        if (_client != client) return;
+        if (created.sessionId.isEmpty) throw const PengbaoFailure('电脑创建会话失败');
+        open(created.sessionId);
+        if (pendingModel != null) {
+          try {
+            final selected = await client.setModelResult(
+              created.sessionId,
+              provider: pendingModel.provider,
+              model: pendingModel.model,
+              reasoningEffort: pendingModel.reasoningEffort,
+            );
+            if (_client == client && active == created.sessionId) {
+              _modelSelection = selected.selected;
+              _modelEpoch++;
+              notifyListeners();
+            }
+          } catch (error) {
+            if (_client == client) problem = _describeModel(error);
+            return;
           }
-        } catch (error) {
-          if (_client == client) problem = _describeModel(error);
-          return;
         }
       }
-    }
-    running = true;
-    try {
-      await client.prompt(active!, prompt);
-      if (_client == client) accepted();
-    } catch (_) {
-      if (_client == client) running = false;
-      rethrow;
-    }
-  });
+      final pending = _prompt = (id: const Uuid().v4(), seen: Completer<bool>());
+      running = true;
+      notifyListeners();
+      try {
+        await client.prompt(active!, prompt, requestId: pending.id);
+        final seen = await pending.seen.future.timeout(const Duration(seconds: 30));
+        if (_client == client && _prompt == pending && seen) accepted();
+      } catch (_) {
+        if (_client == client && _prompt == pending) running = false;
+        rethrow;
+      } finally {
+        if (_prompt == pending && ready) _prompt = null;
+      }
+    });
+  }
 
   Future<void> cancel() => _request((client) => client.cancel(active!));
 
@@ -595,6 +696,8 @@ class PengbaoComputer extends ChangeNotifier {
 
   void _event(DshEvent event) {
     if (event is SessionSnapshotEvent) {
+      _awaitingSnapshot = false;
+      _paging = null;
       messages.clear();
       partial = '';
       _toolCalls.clear();
@@ -606,10 +709,11 @@ class PengbaoComputer extends ChangeNotifier {
       for (final record in event.events) {
         _apply(record);
       }
+      if (event.hasMore) unawaited(_older(event));
     } else {
       _apply(event);
     }
-    if (event is SessionSnapshotEvent ||
+    if ((event is SessionSnapshotEvent && !event.hasMore) ||
         event is UserMessageEvent ||
         event is AssistantMessageEvent ||
         event is TurnEndedEvent) {
@@ -621,6 +725,10 @@ class PengbaoComputer extends ChangeNotifier {
   void _apply(DshEvent event) {
     switch (event) {
       case UserMessageEvent(:final message):
+        final pending = _prompt;
+        if (pending != null && event.requestId == pending.id && !pending.seen.isCompleted) {
+          pending.seen.complete(true);
+        }
         messages.add({'role': 'user', 'content': message.text});
       case AssistantMessageEvent(:final message):
         for (final part in message.parts.whereType<ToolCallPart>()) {

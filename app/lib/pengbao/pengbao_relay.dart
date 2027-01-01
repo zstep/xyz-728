@@ -198,7 +198,12 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
         'method': endpoint,
         'payload': {'args': args},
       });
-      return await result.future.timeout(timeout ?? const Duration(seconds: 30));
+      final response = await result.future.timeout(timeout ?? const Duration(seconds: 30));
+      if (endpoint == 'session/prompt' && response is RpcOk) {
+        final value = response.value;
+        if (value is! Map || value['accepted'] != true) throw const DshProtocolException('电脑未确认接收消息');
+      }
+      return response;
     } finally {
       _pending.remove(id);
     }
