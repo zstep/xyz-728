@@ -9,8 +9,9 @@
 ## 1. 现状结论
 
 - **手机端**（`app/lib/pengbao/pengbao_relay.dart`、`pengbao_computer.dart`）：
-  - 中继只放行 `session/list|create|prompt|cancel|page|projections|follow`、`models/catalog`、
-    `dsBot/call|feed`，另允许 `$events` 与 `session/follow` 流。
+  - 中继放行 `session/list|create|prompt|cancel|page|projections|follow`、`models/catalog`、
+    `session/selectModel`、`$events/result`、`session/attachment`、`workspaceFiles/stat|readBytes`、
+    `dsBot/call|feed`，另允许 `$events` 与 `session/follow` 流（文件端点见 §6）。
   - `PengbaoComputer` 只把会话事件折算成消息文本与运行状态，不处理 `approval/request` /
     `HostRequestCancelledEvent`，也没有审批界面；`$events/result` 不在放行表内。
   - 会话页在电脑模式下隐藏模型胶囊（顶栏模型键只在非电脑模式显示，输入区底部模型键也只在非电脑模式显示），
@@ -169,3 +170,24 @@ streamId 继续转发下列 item（`{"type":"item","streamId":"...","value":...}
   - `(cd app && flutter analyze)`
   - `(cd app && flutter test test/pengbao/)`
   - `python3 tooling/check_docs_hygiene.py`
+
+## 6. 电脑附件与工作区文件中继（桌面 prod `7237d0b`）
+
+- 放行（手机 `pengbao_relay.dart` 与桌面 `allowed()` 一致）：`session/attachment`、
+  `workspaceFiles/stat`、`workspaceFiles/readBytes`。
+- `session/attachment`：请求
+  `{"request":{"sessionId":"…","attachment":{…}|"attachmentId":"…"}}`，返回
+  `{"attachment":{…},"data":"<base64>"}`；桌面整包上限 640 KiB，超出返回
+  `workspace-file/too-large`，手机提示「文件过大，无法在手机内打开，请在电脑上查看」。
+- `workspaceFiles/stat`：请求 `{"workspaceFileScopeId":"…","path":"…"}`，返回
+  `{"absolutePath","version","bytes"}`。
+- `workspaceFiles/readBytes`：请求
+  `{"workspaceFileScopeId":"…","path":"…","options":{"range":{"offset":0,"length":1048576}}}`，
+  返回 `{"data":"<base64>","offset","eof","version","bytes"}`；桌面单窗截到 640 KiB，手机以
+  1 MiB 窗循环并按已返回字节数推进 `offset`，直到 `eof`；整文件上限 64 MiB。
+- `$events` 的 `ready` 帧带 `host.home`，手机用它推导
+  `<home>/attachments/v1/files/<digest[0:2]>/<digest>/<name>` 读取 `FilePart` 附件。
+- 手机侧（`pengbao_file_preview.dart`）：附件卡片、工作区文件链接与内联 Markdown 图片都经上述端点取字节；
+  离线、不可见、超限、`workspace-file/not-allowed` 与旧桌面 `METHOD_NOT_ALLOWED` 给出明确提示、重试与可复制路径。
+- 验证：`app/test/pengbao/pengbao_desktop_session_test.dart` 的回环测试覆盖端点放行、640 KiB 续读、
+  `host.home`、`session/attachment` 完整引用回退、内联 Markdown 图片与 too-large 文案。

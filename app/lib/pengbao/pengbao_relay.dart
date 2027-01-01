@@ -63,6 +63,10 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
     'session/selectModel',
     'models/catalog',
     r'$events/result',
+    // Attachments and workspace files arrive in bounded windows over the relay.
+    'session/attachment',
+    'workspaceFiles/stat',
+    'workspaceFiles/readBytes',
     // Desktop 0.16.0.19+ tunnels the DS Bot host over the same account relay.
     'dsBot/call',
     'dsBot/feed',

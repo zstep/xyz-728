@@ -290,7 +290,7 @@ class _PengbaoFilePreviewPageState extends State<PengbaoFilePreviewPage> {
 
 /// An inline Markdown image hosted on the Pengbao site, loaded with the
 /// account token instead of a bare network URL.
-class PengbaoCloudImage extends StatefulWidget {
+class PengbaoCloudImage extends StatelessWidget {
   const PengbaoCloudImage({
     super.key,
     required this.cloud,
@@ -307,10 +307,60 @@ class PengbaoCloudImage extends StatefulWidget {
   final double? height;
 
   @override
-  State<PengbaoCloudImage> createState() => _PengbaoCloudImageState();
+  Widget build(BuildContext context) {
+    final displayName = name ?? pengbaoAttachmentName(file);
+    return _FileImageCard(
+      name: displayName,
+      load: () => cloud.attachmentContent(file),
+      sourceLabel: '云端图片',
+      width: width,
+      height: height,
+      keyPrefix: 'pengbao-cloud-image',
+    );
+  }
 }
 
-class _PengbaoCloudImageState extends State<PengbaoCloudImage> {
+/// Inline Markdown image loaded over the relay for a connected computer.
+Widget _remoteImageCard({
+  required String name,
+  required PengbaoFileLoad load,
+  String? copyPath,
+  double? width,
+  double? height,
+}) => _FileImageCard(
+  name: name,
+  load: load,
+  sourceLabel: '电脑图片',
+  copyPath: copyPath,
+  width: width,
+  height: height,
+  keyPrefix: 'pengbao-remote-image',
+);
+
+class _FileImageCard extends StatefulWidget {
+  const _FileImageCard({
+    required this.name,
+    required this.load,
+    required this.sourceLabel,
+    required this.keyPrefix,
+    this.copyPath,
+    this.width,
+    this.height,
+  });
+
+  final String name;
+  final PengbaoFileLoad load;
+  final String sourceLabel;
+  final String keyPrefix;
+  final String? copyPath;
+  final double? width;
+  final double? height;
+
+  @override
+  State<_FileImageCard> createState() => _FileImageCardState();
+}
+
+class _FileImageCardState extends State<_FileImageCard> {
   Future<({Uint8List bytes, String? contentType})>? _future;
   Uint8List? _bytes;
   String? _mediaType;
@@ -323,7 +373,7 @@ class _PengbaoCloudImageState extends State<PengbaoCloudImage> {
   }
 
   void _load() {
-    final future = widget.cloud.attachmentContent(widget.file);
+    final future = widget.load();
     setState(() {
       _future = future;
       _bytes = null;
@@ -347,15 +397,15 @@ class _PengbaoCloudImageState extends State<PengbaoCloudImage> {
   void _open() {
     final bytes = _bytes;
     if (bytes == null) return;
-    final name = widget.name ?? pengbaoAttachmentName(widget.file);
-    final mediaType = _mediaType ?? pengbaoAttachmentContentType(widget.file);
+    final mediaType = _mediaType;
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => PengbaoFilePreviewPage(
-            name: name,
+            name: widget.name,
             mediaType: mediaType,
-            sourceLabel: '云端图片',
+            sourceLabel: widget.sourceLabel,
+            copyPath: widget.copyPath,
             load: () async => (bytes: bytes, contentType: mediaType),
           ),
         ),
@@ -376,7 +426,7 @@ class _PengbaoCloudImageState extends State<PengbaoCloudImage> {
   Widget _failed(String name, String message) {
     final theme = Theme.of(context);
     return GestureDetector(
-      key: ValueKey('pengbao-cloud-image-error-$name'),
+      key: ValueKey('${widget.keyPrefix}-error-$name'),
       onTap: _load,
       child: Container(
         width: 240,
@@ -407,11 +457,11 @@ class _PengbaoCloudImageState extends State<PengbaoCloudImage> {
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.name ?? pengbaoAttachmentName(widget.file);
+    final name = widget.name;
     final bytes = _bytes;
     if (bytes != null) {
       return GestureDetector(
-        key: ValueKey('pengbao-cloud-image-$name'),
+        key: ValueKey('${widget.keyPrefix}-$name'),
         onTap: _open,
         child: _frame(
           Image.memory(
@@ -534,6 +584,53 @@ String? _remoteAttachmentPath(PengbaoMessageRemote remote, Map<String, dynamic> 
   return [home, 'attachments', 'v1', 'files', digest.substring(0, 2), digest, name].join(separator);
 }
 
+Future<({Uint8List bytes, String? contentType})> _remoteAttachmentImage(
+  PengbaoMessageRemote? remote,
+  Map<String, dynamic> file,
+  String name,
+  String mediaType,
+) async {
+  if (remote == null) throw const PengbaoFileUnavailable('电脑端暂不支持在手机上打开此图片，请在电脑上查看');
+  if (remote.computer.offline) {
+    throw const PengbaoFileUnavailable('电脑已离线，无法下载图片，请重新连接电脑后重试');
+  }
+  final client = remote.client;
+  final sessionId = remote.sessionId;
+  if (client == null || sessionId == null) {
+    throw const PengbaoFileUnavailable('电脑未连接，无法打开图片，请重新连接后重试');
+  }
+  if (!client.supportsEndpoint('session/attachment')) {
+    throw const PengbaoFileUnavailable('电脑端暂不支持在手机上下载图片，请在电脑上查看');
+  }
+  final raw = file['attachment'];
+  final attachment = ImageAttachment.fromJson(
+    raw is Map ? raw : {'attachmentId': file['attachment_id'], 'mediaType': mediaType, 'name': name},
+  );
+  final result = await client.attachment(sessionId, attachment);
+  return (bytes: result.bytes, contentType: result.attachment.mediaType);
+}
+
+Future<({Uint8List bytes, String? contentType})> _remoteWorkspaceImage(
+  PengbaoMessageRemote? remote,
+  String path,
+) async {
+  if (remote == null) throw const PengbaoFileUnavailable('电脑端暂不支持在手机上打开此图片，请在电脑上查看');
+  if (remote.computer.offline) {
+    throw const PengbaoFileUnavailable('电脑已离线，无法加载图片，请重新连接电脑后重试');
+  }
+  final client = remote.client;
+  final sessionId = remote.sessionId;
+  if (client == null || sessionId == null) {
+    throw const PengbaoFileUnavailable('电脑未连接，无法加载图片，请重新连接后重试');
+  }
+  if (path.isEmpty) throw const PengbaoFileUnavailable('该图片地址无法在手机上打开，请在电脑上查看');
+  if (!client.canReadFileBytes) {
+    throw const PengbaoFileUnavailable('电脑端暂不支持手机读取工作区文件，请在电脑上查看');
+  }
+  final bytes = await client.readFileBytes(sessionId, path, maxBytes: maxPengbaoFileBytes);
+  return (bytes: bytes, contentType: null);
+}
+
 /// Opens one attachment shown in a chat history message.
 Future<void> openPengbaoAttachment(
   BuildContext context,
@@ -613,15 +710,7 @@ Future<void> openPengbaoRemoteAttachment(
             throw const PengbaoFileUnavailable('电脑未连接，无法打开此文件，请重新连接后重试');
           }
           if (type == 'remote_image') {
-            if (!client.supportsEndpoint('session/attachment')) {
-              throw const PengbaoFileUnavailable('电脑端暂不支持在手机上下载图片，请在电脑上查看');
-            }
-            final raw = file['attachment'];
-            final attachment = ImageAttachment.fromJson(
-              raw is Map ? raw : {'attachmentId': file['attachment_id'], 'mediaType': mediaType, 'name': name},
-            );
-            final result = await client.attachment(sessionId, attachment);
-            return (bytes: result.bytes, contentType: result.attachment.mediaType);
+            return _remoteAttachmentImage(remote, file, name, mediaType);
           }
           final path = _remoteAttachmentPath(remote, file);
           if (path == null || !client.canReadFileBytes) {
@@ -875,6 +964,29 @@ Widget pengbaoMessageImageBuilder(
   final match = _attachmentByName(attachments, name);
   if (match != null) {
     if (pengbaoAttachmentIsRemote(match)) {
+      if (match['type'] == 'remote_image') {
+        final displayName = pengbaoAttachmentName(match);
+        final mediaType = pengbaoAttachmentMime(match, name: displayName);
+        return _remoteImageCard(
+          name: displayName,
+          load: () => _remoteAttachmentImage(remote, match, displayName, mediaType),
+          copyPath: remote == null ? null : _remoteAttachmentPath(remote, match),
+          width: width,
+          height: height,
+        );
+      }
+      if (remote != null) {
+        final path = _remoteAttachmentPath(remote, match);
+        if (path != null) {
+          return _remoteImageCard(
+            name: name.isEmpty ? pengbaoAttachmentName(match) : name,
+            load: () => _remoteWorkspaceImage(remote, path),
+            copyPath: path,
+            width: width,
+            height: height,
+          );
+        }
+      }
       return _PengbaoImageNotice(name: name, message: '电脑端图片暂不支持在手机上加载，请在电脑上查看');
     }
     if (cloud != null) {
@@ -889,9 +1001,13 @@ Widget pengbaoMessageImageBuilder(
     }
   }
   if (remote != null) {
-    return _PengbaoImageNotice(
+    final path = resolveWorkspaceLink(trimmed, baseDir: remote.cwd) ?? trimmed;
+    return _remoteImageCard(
       name: name.isEmpty ? '图片' : name,
-      message: '电脑端图片暂不支持在手机上加载，请在电脑上查看',
+      load: () => _remoteWorkspaceImage(remote, path),
+      copyPath: path,
+      width: width,
+      height: height,
     );
   }
   return _PengbaoImageNotice(

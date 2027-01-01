@@ -76,9 +76,10 @@ String pengbaoFileErrorText(Object? error) {
     return switch (error.code) {
       'METHOD_NOT_ALLOWED' => '电脑端暂不支持此操作，请在电脑上查看',
       'workspace-file/not-found' => '电脑上的文件不存在或已被删除',
-      'workspace-file/not-allowed' => '没有权限读取电脑上的文件',
-      'workspace-file/too-large' => '文件过大，无法在手机内打开',
+      'workspace-file/not-allowed' || 'permission/denied' => '没有权限读取电脑上的文件',
+      'workspace-file/too-large' || 'FRAME_TOO_LARGE' => '文件过大，无法在手机内打开，请在电脑上查看',
       'workspace-file/unsupported' => '电脑端暂不支持读取此文件，请在电脑上查看',
+      'session/attachment-invalid' => '电脑端无法读取该图片，请在电脑上查看',
       _ => '无法读取电脑上的文件，请在电脑上查看',
     };
   }

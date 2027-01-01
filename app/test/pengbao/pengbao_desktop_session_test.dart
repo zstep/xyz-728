@@ -9,15 +9,21 @@ import 'package:dsh_app/pengbao/pengbao_computer.dart';
 import 'package:dsh_app/pengbao/pengbao_relay.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/secrets/secure_storage.dart';
+import 'package:dsh_app/ui/pengbao/pengbao_library_reader.dart' show pengbaoFileErrorText;
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gpt_markdown/gpt_markdown.dart' show GptMarkdown;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'mobile_harness.dart';
+
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+);
 
 http.Response _json(Object value, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(value)), status);
 
@@ -91,6 +97,15 @@ class _Desk {
   bool refuseModel = false;
   bool refuseApproval = false;
   bool refuseCatalog = false;
+  String hostHome = '';
+  bool refuseAttachmentReference = false;
+  final attachmentRequests = <CloudJson>[];
+  final statRequests = <CloudJson>[];
+  final readRequests = <CloudJson>[];
+  final attachmentData = <String, ({List<int> bytes, String mediaType, String? name})>{};
+  final workspaceFiles = <String, ({List<int> bytes, String version})>{};
+  final tooLargeAttachments = <String>{};
+  final tooLargePaths = <String>{};
   HttpServer? _server;
   WebSocket? _socket;
   String? _events;
@@ -151,7 +166,11 @@ class _Desk {
                 final stream = payload['streamId'] as String;
                 if (endpoint == r'$events') {
                   _events = stream;
-                  _item(_events, {'type': 'ready', 'clientId': 'desk', 'host': <String, Object?>{}});
+                  _item(_events, {
+                    'type': 'ready',
+                    'clientId': 'desk',
+                    'host': hostHome.isEmpty ? <String, Object?>{} : {'home': hostHome},
+                  });
                 } else if (endpoint == 'session/follow') {
                   _follow = stream;
                   _delivered = _records.length;
@@ -247,9 +266,136 @@ class _Desk {
           'ok': true,
           'value': {'ok': true},
         };
+      case 'session/attachment':
+        final request = _object(args['request']);
+        attachmentRequests.add(request);
+        if (refuseAttachmentReference && request.containsKey('attachment')) {
+          return _error('gateway/arguments-invalid', 'unexpected attachment reference');
+        }
+        final rawAttachment = request['attachment'];
+        final id = rawAttachment is Map
+            ? rawAttachment['attachmentId'] as String?
+            : request['attachmentId'] as String?;
+        if (id == null || tooLargeAttachments.contains(id)) {
+          return _error('workspace-file/too-large', 'Attachment exceeds the mobile relay limit');
+        }
+        final data = attachmentData[id];
+        if (data == null) return _error('session/attachment-invalid', 'Unknown attachment');
+        return {
+          'ok': true,
+          'value': {
+            'attachment': {
+              'attachmentId': id,
+              'mediaType': data.mediaType,
+              'bytes': data.bytes.length,
+              if (data.name != null) 'name': data.name,
+            },
+            'data': base64Encode(data.bytes),
+          },
+        };
+      case 'workspaceFiles/stat':
+        statRequests.add(args);
+        final path = args['path'];
+        if (path is! String) return _error('workspace-file/not-found', 'No such file');
+        if (tooLargePaths.contains(path)) {
+          return _error('workspace-file/too-large', 'File exceeds the mobile relay limit');
+        }
+        final file = workspaceFiles[path];
+        if (file == null) return _error('workspace-file/not-found', 'No such file');
+        return {
+          'ok': true,
+          'value': {'absolutePath': path, 'version': file.version, 'bytes': file.bytes.length},
+        };
+      case 'workspaceFiles/readBytes':
+        readRequests.add(args);
+        final path = args['path'];
+        final file = path is String ? workspaceFiles[path] : null;
+        if (file == null) return _error('workspace-file/not-found', 'No such file');
+        final options = _object(args['options']);
+        final range = _object(options['range']);
+        final offset = range['offset'] as int? ?? 0;
+        final length = range['length'] as int? ?? 0;
+        const cap = 640 * 1024;
+        final requested = length <= 0 ? 0 : (length > cap ? cap : length);
+        final start = offset < 0 ? 0 : (offset > file.bytes.length ? file.bytes.length : offset);
+        final end = start + requested > file.bytes.length ? file.bytes.length : start + requested;
+        final chunk = file.bytes.sublist(start, end);
+        return {
+          'ok': true,
+          'value': {
+            'data': base64Encode(chunk),
+            'offset': start,
+            'eof': end >= file.bytes.length,
+            'version': file.version,
+            'bytes': file.bytes.length,
+          },
+        };
       default:
         return {'ok': true, 'value': null};
     }
+  }
+
+  CloudJson _error(String code, String message) => {
+    'ok': false,
+    'error': {'code': code, 'message': message, 'details': <String, Object?>{}},
+  };
+
+  void seedAttachmentHistory() {
+    _records.add({
+      'type': 'event',
+      'event': {
+        'type': 'user/message',
+        'seq': _nextSeq(),
+        'time': 1,
+        'data': {
+          'content': [
+            {'type': 'text', 'text': '请看附件'},
+            {'type': 'file', 'attachment': {'attachmentId': 'sha256:ab', 'name': '报告.txt', 'bytes': 12}},
+            {
+              'type': 'image',
+              'attachment': {
+                'attachmentId': 'sha256:img1',
+                'mediaType': 'image/png',
+                'name': '图.png',
+                'bytes': 3,
+                'width': 1,
+                'height': 1,
+              },
+            },
+            {
+              'type': 'image',
+              'attachment': {
+                'attachmentId': 'sha256:too-large',
+                'mediaType': 'image/png',
+                'name': '大图.png',
+                'bytes': 900000,
+              },
+            },
+          ],
+          'role': 'user',
+          'source': {'kind': 'user'},
+        },
+      },
+    });
+    _records.add({
+      'type': 'event',
+      'event': {
+        'type': 'assistant/message',
+        'seq': _nextSeq(),
+        'time': 1,
+        'data': {
+          'turn': 1,
+          'step': 1,
+          'message': {
+            'role': 'assistant',
+            'content': [
+              {'type': 'text', 'text': '文件在 [out.txt](out.txt)，图表 ![图表](chart.png)，大图 ![大图](big.png)'},
+            ],
+            'source': {'kind': 'model'},
+          },
+        },
+      },
+    });
   }
 
   CloudJson _page(CloudJson request) {
@@ -524,6 +670,9 @@ void main() {
     expect(relay.allowsEndpoint('session/selectModel'), isTrue);
     expect(relay.allowsEndpoint('models/catalog'), isTrue);
     expect(relay.allowsEndpoint(r'$events/result'), isTrue);
+    expect(relay.allowsEndpoint('session/attachment'), isTrue);
+    expect(relay.allowsEndpoint('workspaceFiles/stat'), isTrue);
+    expect(relay.allowsEndpoint('workspaceFiles/readBytes'), isTrue);
     expect(relay.allowsEndpoint('files/read'), isFalse);
     await relay.close();
   });
@@ -943,6 +1092,148 @@ void main() {
     expect(_messageScroll(tester).pixels, greaterThan(100));
     expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
     expect(desk.pageRequests.where((row) => row.containsKey('beforeSeq')).length, pagesBefore);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  });
+  test('relay forwards attachments and workspace files in bounded windows', () async {
+    desk.hostHome = '/home/desk';
+    desk.refuseAttachmentReference = true;
+    desk.attachmentData['sha256:abc'] = (bytes: _png, mediaType: 'image/png', name: 'pixel.png');
+    final big = Uint8List.fromList(List<int>.generate(700 * 1024, (index) => index & 0xff));
+    const workspacePath = '/home/desk/out/report.bin';
+    const hugePath = '/home/desk/out/huge.bin';
+    desk.workspaceFiles[workspacePath] = (bytes: big, version: 'v1');
+    desk.workspaceFiles[hugePath] = (bytes: Uint8List(8), version: 'v1');
+    desk.tooLargePaths.add(hugePath);
+    desk.tooLargeAttachments.add('sha256:big');
+
+    final computer = await connected();
+    addTearDown(computer.dispose);
+    final client = computer.client!;
+    expect(client.mux.generation?.home, '/home/desk');
+    expect(client.supportsEndpoint('session/attachment'), isTrue);
+    expect(client.canReadFileBytes, isTrue);
+
+    const image = ImageAttachment(
+      attachmentId: 'sha256:abc',
+      mediaType: 'image/png',
+      bytes: 3,
+      width: 1,
+      height: 1,
+      name: 'pixel.png',
+    );
+    final imageResult = await client.attachment(_session, image);
+    expect(imageResult.bytes, _png);
+    expect(imageResult.attachment.attachmentId, 'sha256:abc');
+    expect(imageResult.attachment.mediaType, 'image/png');
+    expect(desk.attachmentRequests, hasLength(2));
+    expect(desk.attachmentRequests.first['sessionId'], _session);
+    expect(desk.attachmentRequests.first['attachment'], image.toJson());
+    expect(desk.attachmentRequests.last, {'sessionId': _session, 'attachmentId': 'sha256:abc'});
+
+    final bytes = await client.readFileBytes(_session, workspacePath, maxBytes: maxPengbaoFileBytes);
+    expect(bytes, big);
+    expect(desk.statRequests.single, {'workspaceFileScopeId': _session, 'path': workspacePath});
+    expect(desk.readRequests, hasLength(2));
+    expect(desk.readRequests.first, {
+      'workspaceFileScopeId': _session,
+      'path': workspacePath,
+      'options': {
+        'range': {'offset': 0, 'length': 1024 * 1024},
+      },
+    });
+    expect(desk.readRequests.last, {
+      'workspaceFileScopeId': _session,
+      'path': workspacePath,
+      'options': {
+        'range': {'offset': 640 * 1024, 'length': 1024 * 1024},
+      },
+    });
+
+    await expectLater(
+      client.readFileBytes(_session, hugePath, maxBytes: maxPengbaoFileBytes),
+      throwsA(isA<DshRemoteException>().having((error) => error.code, 'code', 'workspace-file/too-large')),
+    );
+    final tooLargeError = await client
+        .attachment(
+          _session,
+          const ImageAttachment(attachmentId: 'sha256:big', mediaType: 'image/png', bytes: 900000),
+        )
+        .then<Object?>((_) => null, onError: (Object error) => error);
+    expect(tooLargeError, isA<DshRemoteException>());
+    expect((tooLargeError! as DshRemoteException).code, 'workspace-file/too-large');
+    expect(pengbaoFileErrorText(tooLargeError), '文件过大，无法在手机内打开，请在电脑上查看');
+  });
+
+  testWidgets('phone opens computer attachments and workspace files over the relay', (tester) async {
+    desk.hostHome = '/home/desk';
+    desk.attachmentData['sha256:img1'] = (bytes: _png, mediaType: 'image/png', name: '图.png');
+    desk.tooLargeAttachments.add('sha256:too-large');
+    desk.tooLargePaths.add('big.png');
+    const storedAttachment = '/home/desk/attachments/v1/files/ab/ab/报告.txt';
+    desk.workspaceFiles[storedAttachment] = (bytes: utf8.encode('报告正文'), version: 'v1');
+    desk.workspaceFiles['out.txt'] = (bytes: utf8.encode('工作区内容'), version: 'v1');
+    desk.workspaceFiles['chart.png'] = (bytes: _png, version: 'v1');
+    desk.seedAttachmentHistory();
+    desk.known = [const DesktopDevice(id: _uuid, name: 'Studio')];
+    await connect();
+    await pumpMobile(tester, service);
+    Future<void> pumpUntil(bool Function() ready) async {
+      for (var i = 0; i < 500 && !ready(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(ready(), isTrue);
+    }
+
+    await pumpUntil(() => find.textContaining('Studio · 在线').evaluate().isNotEmpty);
+    await drawer(tester);
+    await tapMobile(tester, find.byKey(const ValueKey('remote-session-$_session')));
+    await pumpUntil(() => find.text('报告.txt').evaluate().isNotEmpty);
+    expect(find.text('图.png'), findsOneWidget);
+    expect(find.text('大图.png'), findsOneWidget);
+
+    // Inline Markdown computer images load through workspaceFiles/readBytes.
+    await pumpUntil(() => find.byKey(const ValueKey('pengbao-remote-image-chart.png')).evaluate().isNotEmpty);
+    expect(desk.statRequests.any((request) => request['path'] == 'chart.png'), isTrue);
+    expect(desk.readRequests.any((request) => request['path'] == 'chart.png'), isTrue);
+    await pumpUntil(
+      () => find.textContaining('图片加载失败：文件过大，无法在手机内打开，请在电脑上查看').evaluate().isNotEmpty,
+    );
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-remote-image-chart.png')));
+    await pumpUntil(() => find.byType(InteractiveViewer).evaluate().isNotEmpty);
+    expect(find.text('电脑图片'), findsOneWidget);
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-file-back')));
+
+    await tapMobile(tester, find.text('报告.txt'));
+    await pumpUntil(() => find.textContaining('报告正文').evaluate().isNotEmpty);
+    expect(find.text('电脑附件'), findsOneWidget);
+    expect(
+      desk.statRequests.where((request) => request['path'] == storedAttachment).single,
+      {'workspaceFileScopeId': _session, 'path': storedAttachment},
+    );
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-file-back')));
+
+    await tapMobile(tester, find.text('图.png'));
+    await pumpUntil(() => find.byType(InteractiveViewer).evaluate().isNotEmpty);
+    expect(find.text('电脑附件'), findsOneWidget);
+    expect(
+      desk.attachmentRequests.where((request) => request['sessionId'] == _session).map((request) => request['attachment']),
+      contains(containsPair('attachmentId', 'sha256:img1')),
+    );
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-file-back')));
+
+    await tapMobile(tester, find.text('大图.png'));
+    await pumpUntil(() => find.text('文件过大，无法在手机内打开，请在电脑上查看').evaluate().isNotEmpty);
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-file-back')));
+
+    tester.widget<GptMarkdown>(find.byType(GptMarkdown).last).onLinkTap?.call('out.txt', 'out.txt');
+    await pumpUntil(() => find.textContaining('工作区内容').evaluate().isNotEmpty);
+    expect(find.text('电脑文件'), findsOneWidget);
+    expect(desk.statRequests.any((request) => request['path'] == 'out.txt'), isTrue);
+    expect(find.byKey(const ValueKey('pengbao-file-path')), findsNothing);
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
