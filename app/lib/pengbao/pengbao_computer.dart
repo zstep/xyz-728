@@ -31,7 +31,6 @@ class PengbaoComputer extends ChangeNotifier {
   bool _disposed = false;
   bool _connecting = false;
   bool _offline = false;
-  bool _reconnect = false;
   Timer? _watch;
   bool _discovering = false;
   bool _auto = false;
@@ -72,13 +71,15 @@ class PengbaoComputer extends ChangeNotifier {
       }
       notice = devices.isEmpty ? '暂无同账号电脑' : '选择要连接的电脑';
       if (auto) {
-        if (_viewing != null && !ready && _offline) {
-          _resumeOffline();
+        if (_viewing != null) {
+          if (!ready && !_connecting && _offline) _resumeOffline();
         } else {
           local = found.local || found.preferred == null;
-          if (!local) unawaited(connect(found.preferred!));
+          if (!local && !_connecting) unawaited(connect(found.preferred!));
         }
-      } else if (_reconnect && !local && _offline) {
+      } else if (!local && !ready && !_connecting && _offline) {
+        // The computer can drop (network change, relay session expiry). Keep
+        // retrying on each quiet poll while its account registration is online.
         _resumeOffline();
       }
       notifyListeners();
@@ -144,7 +145,6 @@ class PengbaoComputer extends ChangeNotifier {
     if (keepCache) unawaited(_cacheActive());
     _viewing = null;
     _offline = false;
-    _reconnect = false;
     sessions = [];
     active = null;
     messages.clear();
@@ -168,7 +168,6 @@ class PengbaoComputer extends ChangeNotifier {
     local = false;
     _viewing = target;
     _offline = true;
-    _reconnect = true;
     _connecting = false;
     notice = '${target.name} 已离线';
     notifyListeners();
@@ -216,7 +215,6 @@ class PengbaoComputer extends ChangeNotifier {
     local = false;
     _viewing = target;
     _offline = false;
-    _reconnect = false;
     _connecting = true;
     final relay = _relay = PengbaoRelay(target);
     notifyListeners();
@@ -279,7 +277,6 @@ class PengbaoComputer extends ChangeNotifier {
     _viewing = target;
     _offline = true;
     _connecting = false;
-    _reconnect = wasReady;
     notice = reason;
     problem = null;
     devices = [
