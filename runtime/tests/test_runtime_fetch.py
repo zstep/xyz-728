@@ -359,7 +359,8 @@ os.replace(sys.argv[1], sys.argv[2])
                     self.routes = {url: [22, "404"] for url in urls}
                     self.routes[cas] = [0, self.payload]
                     before = len(self.calls())
-                    entry = ('PIN["$TEST_NAME"]="$EXPECTED"\n'
+                    entry = ('[[ -n "$(pin_of "$TEST_NAME")" ]]\n'
+                             'PIN["$TEST_NAME"]="$EXPECTED"\n'
                              f'value="$(termux_deb {pkg} {version} {arch})"\nprintf "%s" "$value"')
                     result = self.run_shell(entry, dict(TEST_NAME=name, EXPECTED=self.sha,
                                                        RUNTIME_INPUT_STORE_URL=self.store))

@@ -134,7 +134,7 @@ class PengbaoReadAloud extends ReadAloudController {
   }
 
   @override
-  Future<void> toggle(String messageId, String markdown, {void Function(Object error)? onError}) async {
+  Future<void> toggle(String messageId, String markdown, {bool pausable = false, void Function(Object error)? onError}) async {
     final same = state.id == messageId;
     stop();
     if (same) return;

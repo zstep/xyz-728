@@ -6,6 +6,31 @@ import 'package:dsh_app/state/attachment_files_ohos.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as image;
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+
+class _PickedPhotos extends ImagePickerPlatform {
+  _PickedPhotos(this.photo);
+  final XFile photo;
+
+  @override
+  Future<List<XFile>> getMultiImageWithOptions({
+    MultiImagePickerOptions options = const MultiImagePickerOptions(),
+  }) async => [photo];
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async => photo;
+}
+
+Uint8List _jpeg(int orientation, {bool model = true}) {
+  final exif = image.ExifData();
+  exif.imageIfd.orientation = orientation;
+  if (model) exif.imageIfd.model = 'sample model';
+  return image.injectJpgExif(image.encodeJpg(image.Image(width: 2, height: 3)), exif)!;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -40,7 +65,7 @@ void main() {
     rawReply = null;
     messenger.setMockMethodCallHandler(OhosAttachmentFiles.channel, (call) async {
       calls.add(call);
-      if (call.method == 'pick') {
+      if (call.method == 'pick' || call.method == 'pickArchive') {
         if (pickError != null) throw pickError!;
         return rawReply ?? selected;
       }
@@ -77,6 +102,59 @@ void main() {
     }
   });
 
+  test('a resized HarmonyOS picker JPEG loses only the invalid zero orientation', () async {
+    final original = ImagePickerPlatform.instance;
+    addTearDown(() => ImagePickerPlatform.instance = original);
+    final bytes = _jpeg(0);
+    expect(image.decodeJpgExif(bytes)!.imageIfd.orientation, 0);
+    ImagePickerPlatform.instance = _PickedPhotos(XFile.fromData(bytes, path: 'cachescaled_photo.png'));
+    final photo = (await picker.pickImages(limit: 2)).single;
+    expect(photo.mediaType, 'image/jpeg');
+    expect(photo.name, 'cachescaled_photo.jpg');
+    final fields = image.decodeJpgExif(photo.bytes)!.imageIfd;
+    expect(fields.orientation, isNull);
+    expect(fields.model, 'sample model');
+    expect(image.decodeJpg(photo.bytes)!.height, 3);
+  });
+
+  test('zero as the only EXIF field does not leave an unreadable APP1', () async {
+    final original = ImagePickerPlatform.instance;
+    addTearDown(() => ImagePickerPlatform.instance = original);
+    final bytes = _jpeg(0, model: false);
+    ImagePickerPlatform.instance = _PickedPhotos(XFile.fromData(bytes, path: '/cache/scaled_photo.heic'));
+    final photo = (await picker.takePhoto())!;
+    expect(photo.name, 'scaled_photo.jpg');
+    expect(image.decodeJpgExif(photo.bytes)?.imageIfd.orientation, isNull);
+    expect(image.decodeJpg(photo.bytes)!.width, 2);
+  });
+
+  test('a valid camera rotation and a gallery original keep their metadata and names', () async {
+    final original = ImagePickerPlatform.instance;
+    addTearDown(() => ImagePickerPlatform.instance = original);
+    for (final (angle, name) in [(6, 'cachescaled_camera.jpeg'), (0, 'original.jpg'), (0, 'scaled_user.png')]) {
+      final bytes = _jpeg(angle);
+      ImagePickerPlatform.instance = _PickedPhotos(XFile.fromData(Uint8List.fromList(bytes), path: name));
+      final photo = (await picker.takePhoto())!;
+      expect(photo.bytes, bytes);
+      expect(photo.name, name);
+      expect(image.decodeJpgExif(photo.bytes)!.imageIfd.orientation, angle);
+    }
+  });
+
+  test('a document named like a resized photo stays an ordinary file', () async {
+    final bytes = utf8.encode('document');
+    final original = _jpeg(0);
+    await file('scaled_document.txt', bytes);
+    await file('cachescaled_original.png', original);
+    final files = (await picker.pickFiles()).attachments;
+    expect(files.first.name, 'scaled_document.txt');
+    expect(files.first.isImage, isFalse);
+    expect(files.first.bytes, bytes);
+    expect(files.last.name, 'cachescaled_original.png');
+    expect(files.last.mediaType, 'image/jpeg');
+    expect(files.last.bytes, original);
+  });
+
   test('chat reads private paths, preserves same display names and actual Unicode bytes, then releases', () async {
     await file('中文.txt', utf8.encode('第一份'));
     await file('中文.txt', utf8.encode('second'));
@@ -89,7 +167,7 @@ void main() {
     expect(args['maxFileBytes'], 200 * 1024 * 1024);
     expect(args['maxTotalBytes'], 400 * 1024 * 1024);
     expect(args['maxImageBytes'], 20 * 1024 * 1024);
-    expect(args['limit'], 9);
+    expect(args['limit'], maxAttachments);
     await released();
   });
 
@@ -213,9 +291,10 @@ void main() {
     await expectLater(picker.pickFiles(), throwsFormatException);
     rawReply = null;
     pickError = PlatformException(code: 'ohos_attachment_io');
-    await expectLater(picker.pickFiles(), throwsA(isA<PlatformException>()
-        .having((error) => error.code, 'code', 'ohos_attachment_io')));
+    await expectLater(
+      picker.pickFiles(),
+      throwsA(isA<PlatformException>().having((error) => error.code, 'code', 'ohos_attachment_io')),
+    );
     expect(calls.where((call) => call.method == 'release').length, 3);
   });
-
 }

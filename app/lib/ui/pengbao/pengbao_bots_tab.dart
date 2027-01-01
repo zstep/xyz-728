@@ -25,6 +25,7 @@ import '../chat/model_sheet.dart' show ComposerFootPill, shortModelName;
 import '../chat/voice/chat_voice.dart';
 import '../chat/voice/voice_controller.dart';
 import '../chat/widgets/read_only_bar.dart';
+import '../bots/bot_chat_kit.dart' show BotHistoryView;
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/keyboard_inset.dart';
@@ -1637,6 +1638,8 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
       switch (item.kind) {
         case DsBotItemKind.user:
           children.add(pengbaoMessageBubble(context, {'role': 'user', 'content': item.text}));
+        case DsBotItemKind.view:
+          children.add(BotHistoryView(item: item));
         case DsBotItemKind.bot:
         case DsBotItemKind.answer:
           final showName = _activeRoom != null && (item.name?.isNotEmpty ?? false);

@@ -11,20 +11,22 @@ import 'speech_audio.dart';
 import 'speech_out.dart';
 import 'speech_settings.dart';
 
-enum ReadAloudPhase { idle, loading, playing }
+enum ReadAloudPhase { idle, loading, playing, paused }
 
 class ReadAloudState {
-  const ReadAloudState({this.id, this.phase = ReadAloudPhase.idle});
+  const ReadAloudState({this.id, this.phase = ReadAloudPhase.idle, this.canPause = false});
 
   /// The reply being read (its message id), or null.
   final String? id;
   final ReadAloudPhase phase;
+  final bool canPause;
 
   ReadAloudPhase phaseOf(String messageId) => messageId == id ? phase : ReadAloudPhase.idle;
 }
 
 class ReadAloudController extends Notifier<ReadAloudState> {
   SpeechOut? _out;
+  ReadingPause? _pause;
 
   /// Goes up with every start and stop: a start that waited across one gives up.
   int _run = 0;
@@ -41,7 +43,12 @@ class ReadAloudController extends Notifier<ReadAloudState> {
 
   /// Reads [markdown] (the reply [messageId]) aloud, or stops it when it is
   /// the one being read. [onError] hears why it could not.
-  Future<void> toggle(String messageId, String markdown, {void Function(Object error)? onError}) async {
+  Future<void> toggle(
+    String messageId,
+    String markdown, {
+    bool pausable = false,
+    void Function(Object error)? onError,
+  }) async {
     final reading = state.id;
     stop();
     if (reading == messageId) return;
@@ -56,8 +63,10 @@ class ReadAloudController extends Notifier<ReadAloudState> {
     // The chosen voice, once the settings have been read (never a guess).
     final settings = await ref.read(speechVoiceSettingsProvider.notifier).ready();
     if (run != _run || !ref.mounted) return;
+    final pause = _pause = pausable ? ReadingPause() : null;
     final out = speechOutFor(
       settings,
+      pause: pause,
       deepseek: ref.read(deepSeekSpeechProvider),
       audio: ref.read(speechAudioProvider),
       gap: ref.read(deepSeekSpeechGapProvider),
@@ -67,7 +76,9 @@ class ReadAloudController extends Notifier<ReadAloudState> {
       if (!identical(_out, out)) return;
       switch (event) {
         case SpeechOutStarted():
-          state = ReadAloudState(id: messageId, phase: ReadAloudPhase.playing);
+          if (state.phase == ReadAloudPhase.loading) {
+            state = ReadAloudState(id: messageId, phase: ReadAloudPhase.playing, canPause: pause?.supported ?? false);
+          }
         case SpeechOutDone():
           _clear(out);
         case SpeechOutFailed(:final error):
@@ -82,9 +93,22 @@ class ReadAloudController extends Notifier<ReadAloudState> {
       ..finish();
   }
 
+  void togglePause(String messageId) {
+    final pause = _pause;
+    if (state.id != messageId || pause == null || !pause.supported) return;
+    if (state.phase == ReadAloudPhase.playing) {
+      pause.pause();
+      state = ReadAloudState(id: messageId, phase: ReadAloudPhase.paused, canPause: true);
+    } else if (state.phase == ReadAloudPhase.paused) {
+      pause.resume();
+      state = ReadAloudState(id: messageId, phase: ReadAloudPhase.playing, canPause: true);
+    }
+  }
+
   void _clear(SpeechOut out) {
     if (!identical(_out, out)) return;
     _out = null;
+    _pause = null;
     unawaited(_sub?.cancel());
     _sub = null;
     state = const ReadAloudState();
@@ -103,6 +127,7 @@ class ReadAloudController extends Notifier<ReadAloudState> {
     _run++;
     final out = _out;
     _out = null;
+    _pause = null;
     unawaited(_sub?.cancel());
     _sub = null;
     out?.stop();

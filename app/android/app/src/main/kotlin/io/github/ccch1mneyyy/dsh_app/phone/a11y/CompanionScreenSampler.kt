@@ -66,8 +66,9 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
             val checkFresh = Build.VERSION.SDK_INT in 34..37 && runCatching { service.clearCache() }.getOrDefault(false)
             val check = TreeCapture.capture(service, screenBox(), service.packageName, 900)
             try {
-                if (!live() || !permitted(check, control, excluded) || check.packageName != pkg ||
-                    check.windows.map { it.id } != cap.windows.map { it.id }) return skipped("changed")
+                if (!live() || !permitted(check, control, excluded) || !check.sameCompanionLayout(cap)) {
+                    return skipped("changed")
+                }
                 if (formatted.poorTree && (!readLocal || !checkFresh || !ocrQualified(check))) return blocked("ocr_unavailable")
                 if (imageQualified && (!checkFresh || !ocrQualified(check) ||
                     shot.capturedWindowId != cap.windows.single().id)) return skipped("changed")
@@ -174,6 +175,16 @@ internal class CompanionScreenSampler(private val service: PhoneA11yService, ove
 
     private fun skipped(reason: String): Map<String, Any?> = mapOf("status" to reason)
 }
+
+/** The IME can resize the app inside the same window ID, even after its own window is gone.
+ * Leave a moving frame uncommitted for the next normal sample. Never change the user's focus. */
+internal fun Capture.sameCompanionLayout(previous: Capture): Boolean =
+    packageName == previous.packageName && screen == previous.screen && keyboardShown == previous.keyboardShown &&
+        windows.size == previous.windows.size && windows.indices.all { index ->
+            val before = previous.windows[index]
+            val after = windows[index]
+            after.id == before.id && after.bounds == before.bounds && after.root?.bounds == before.root?.bounds
+        }
 
 /** Only this frame's enabled OCR can qualify its pixels; tree text stays independent. */
 internal fun companionScreenImage(bytes: ByteArray?, packageName: String, localText: LocalOcrResult,

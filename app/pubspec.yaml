@@ -64,7 +64,12 @@ dependencies:
     path: ../packages/dartssh2
   connectivity_plus: ^7.3.2
   image_picker: ^1.2.4
+  image_picker_android: ^0.8.13
+  image_picker_platform_interface: ^2.11.0
+  # JPEG EXIF repair for HarmonyOS picker cache copies (lib/state/attachments.dart).
+  image: 4.12.0
   file_picker: ^13.1.0
+  file_selector_platform_interface: ^2.7.0
   crypto: ^3.0.7
   # AES-256-GCM for hosted conversation links (lib/share_hosted), the pure-Dart
   # implementation packages/dsh_remote already uses. Apache-2.0.

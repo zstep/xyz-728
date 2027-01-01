@@ -1,9 +1,16 @@
 {
   "speechReadAloud": "読み上げ",
+  "speechReadAloudPause": "現在の区切りで読み上げを一時停止",
+  "speechReadAloudResume": "読み上げを再開",
   "speechReadAloudStop": "読み上げを停止",
   "speechReadFooter": "返信の下の読み上げボタン、コンパニオンルーム、音声通話すべてでこの声を使用します。",
   "speechVoiceTitle": "読み上げの声",
   "speechVoiceHello": "こんにちは、これが読み上げの声です。",
+  "speechVoiceOpenAiLegacy": "この音声モデル は 2027 年 1 月 6 日に提供終了となります。よく使うサービスで OpenAI Realtime に切り替えてください。",
+  "speechVoiceOpenAiRealtime": "Realtime の料金が適用されます。読み上げ内容が原文と少し異なる場合があります。",
+  "speechVoiceBreezeLoad": "自分の音声を読み込む",
+  "speechVoiceBreezeEmpty": "このアカウントに保存された音声はありません。音声 ID を直接入力することもできます。",
+  "speechVoiceBreezeError": "音声を読み込めませんでした。通信状況と API キーを確認してください。",
   "speechVoiceDeepseek": "DeepSeek",
   "speechVoiceDeepseekHint": "DeepSeekアカウントからの課金を優先し、使えない場合は設定のAPIキーへ自動切替します。設定不要です",
   "speechVoiceDeepseekFooter": "読み上げ文字数に応じて課金されます（詳細はDeepSeekオープンプラットフォームを参照）。コードブロック・表・リンクは自動でスキップします。",
@@ -30,5 +37,15 @@
   "speechCloudNotice": "音声はDeepSeekへ送信して認識します。端末内で処理したい場合は音声モデルに切り替えてください。",
   "speechCloudNotSetUp": "クラウド音声認識サービスが未設定です",
   "speechCallTile": "音声通話",
-  "speechInsecure": "サービスURLがHTTPSではないため、漏えい防止のためキーを送信しません。"
+  "speechCallIdle": "無操作時の自動終了（分）",
+  "speechCallIdleHint": "発話を待つ間だけ計測し、声が聞こえるとリセットします。",
+  "speechCallEndIdle": "会話がないため通話を終了しました",
+  "speechInsecure": "サービスURLがHTTPSではないため、漏えい防止のためキーを送信しません。",
+  "speechCallType": "文字で送信",
+  "speechShowInput": "音声入力ボタンを表示",
+  "speechShowCall": "音声通話ボタンを表示",
+  "speechCallEngineUnavailable": "選択した音声モデルはまだ使用できません。音声設定でモデルを確認するか、別の認識方法を選んでください。",
+  "speechCallVolumeGate": "音量で発話を検出",
+  "speechCallVolumeGateHint": "話しても反応がない場合、次の通話から音量と間で発話を区切ります。周囲の音も選択した認識サービスに送られることがあります。",
+  "speechCallMicSilenced": "システムがマイクを一時停止中"
 }

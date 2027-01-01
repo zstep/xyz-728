@@ -40,7 +40,7 @@ class AppModeController extends Notifier<AppModeState> {
       // No preferences backend (tests) or an unreadable store: 工作.
     }
     // A choice made while reading back wins over the stored value.
-    if (!state.loaded) state = AppModeState(startup: startup, loaded: true);
+    if (ref.mounted && !state.loaded) state = AppModeState(startup: startup, loaded: true);
   }
 
   Future<void> setStartup(AppMode mode) async {

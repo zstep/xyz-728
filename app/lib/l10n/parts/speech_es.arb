@@ -1,9 +1,16 @@
 {
   "speechReadAloud": "Leer en voz alta",
+  "speechReadAloudPause": "Pausar la lectura al finalizar el fragmento actual",
+  "speechReadAloudResume": "Reanudar la lectura",
   "speechReadAloudStop": "Detener lectura",
   "speechReadFooter": "Se usa en el botón de lectura bajo las respuestas, la Sala del compañero y las llamadas de voz.",
   "speechVoiceTitle": "Voz de lectura",
   "speechVoiceHello": "Hola, esta es la voz de lectura.",
+  "speechVoiceOpenAiLegacy": "OpenAI retirará este modelo de voz el 6 de enero de 2027. Selecciona OpenAI Realtime en Servicios populares.",
+  "speechVoiceOpenAiRealtime": "Se aplican las tarifas de Realtime. La lectura puede diferir ligeramente del texto original.",
+  "speechVoiceBreezeLoad": "Cargar mis voces",
+  "speechVoiceBreezeEmpty": "Esta cuenta no tiene voces guardadas. También puedes introducir un ID de voz.",
+  "speechVoiceBreezeError": "No se han podido cargar las voces. Comprueba la conexión y la clave API.",
   "speechVoiceDeepseek": "DeepSeek",
   "speechVoiceDeepseekHint": "Usa primero tu cuenta de DeepSeek y recurre automáticamente a tu clave API en Ajustes, sin configuración",
   "speechVoiceDeepseekFooter": "Se factura por carácter leído (consulta las tarifas en DeepSeek Platform). Se omiten bloques de código, tablas y enlaces.",
@@ -30,5 +37,15 @@
   "speechCloudNotice": "El audio se envía a DeepSeek. Cambia al modelo de voz para mantenerlo en tu dispositivo.",
   "speechCloudNotSetUp": "No hay ningún servicio de reconocimiento en la nube configurado",
   "speechCallTile": "Llamada de voz",
-  "speechInsecure": "La URL del servicio no es HTTPS; no se enviará tu clave para protegerla."
+  "speechCallIdle": "Colgar por inactividad (minutos)",
+  "speechCallIdleHint": "Solo cuenta el tiempo de espera hasta que hables. El temporizador se reinicia al detectar voz.",
+  "speechCallEndIdle": "La llamada terminó por inactividad",
+  "speechInsecure": "La URL del servicio no es HTTPS; no se enviará tu clave para protegerla.",
+  "speechCallType": "Escribir un mensaje",
+  "speechShowInput": "Mostrar el botón de entrada de voz",
+  "speechShowCall": "Mostrar los botones de llamada de voz",
+  "speechCallEngineUnavailable": "El modelo de voz seleccionado aún no está listo. Revísalo en los ajustes de voz o elige otro método de reconocimiento.",
+  "speechCallVolumeGate": "Detectar el habla por volumen",
+  "speechCallVolumeGateHint": "Si la llamada no detecta tu voz, usa el volumen y las pausas desde la próxima llamada. El ruido de fondo también podría enviarse al servicio de reconocimiento elegido.",
+  "speechCallMicSilenced": "El sistema ha pausado el micrófono"
 }

@@ -33,36 +33,23 @@ class WorkshopPendingAbandonOffer {
 /// private directory names, and absolute paths. A completed upload is not a
 /// completed submission until the server response has been checked.
 class WorkshopPublishState {
-  WorkshopPublishState({
-    required this.session,
-    this.source,
-    WorkshopPublicationInput? input,
-    this.phase = WorkshopPublishPhase.idle,
-    this.busy = false,
-    this.waitingForPreviousOperation = false,
-    this.pendingChecked = false,
-    this.hasPending = false,
-    this.pendingKnownUnsent = false,
-    this.preparedMetadata,
-    List<String> files = const [],
-    Map<String, String> fieldErrors = const {},
-    this.sent = 0,
-    this.total = 0,
-    this.result,
-    this.error,
-    this.preferenceError,
-    this.cleanupError,
-    this.abandonOffer,
-    this.recoveryError,
-  }) : input = input ?? WorkshopPublicationInput(),
-       files = List.unmodifiable(files),
-       fieldErrors = Map.unmodifiable(fieldErrors);
+  WorkshopPublishState({required this.session, this.source, WorkshopPublicationInput? input,
+    this.phase = WorkshopPublishPhase.idle, this.busy = false,
+    this.waitingForPreviousOperation = false, this.pendingChecked = false,
+    this.hasPending = false, this.pendingKnownUnsent = false, this.pendingStartedAt,
+    this.preparedMetadata, List<String> files = const [],
+    Map<String, String> fieldErrors = const {}, this.sent = 0, this.total = 0,
+    this.result, this.error, this.preferenceError, this.cleanupError,
+    this.abandonOffer, this.recoveryError})
+    : input = input ?? WorkshopPublicationInput(), files = List.unmodifiable(files),
+      fieldErrors = Map.unmodifiable(fieldErrors);
 
   final Object session;
   final WorkshopPublishSource? source;
   final WorkshopPublicationInput input;
   final WorkshopPublishPhase phase;
   final bool busy, waitingForPreviousOperation, pendingChecked, hasPending, pendingKnownUnsent;
+  final DateTime? pendingStartedAt;
   final WorkshopMetadata? preparedMetadata;
   final List<String> files;
   final Map<String, String> fieldErrors;
@@ -84,56 +71,32 @@ class WorkshopPublishState {
       !hasPending &&
       (result?.status == WorkshopSubmissionStatus.rejected || result?.status == WorkshopSubmissionStatus.withdrawn);
 
-  WorkshopPublishState copyWith({
-    WorkshopPublishSource? source,
-    bool clearSource = false,
-    WorkshopPublicationInput? input,
-    WorkshopPublishPhase? phase,
-    bool? busy,
-    bool? waitingForPreviousOperation,
-    bool? pendingChecked,
-    bool? hasPending,
-    bool? pendingKnownUnsent,
-    WorkshopMetadata? preparedMetadata,
-    bool clearPrepared = false,
-    List<String>? files,
-    Map<String, String>? fieldErrors,
-    int? sent,
-    int? total,
-    WorkshopSubmission? result,
-    bool clearResult = false,
-    WorkshopException? error,
-    bool clearError = false,
-    WorkshopException? preferenceError,
-    bool clearPreferenceError = false,
-    WorkshopException? cleanupError,
-    bool clearCleanupError = false,
-    WorkshopPendingAbandonOffer? abandonOffer,
-    bool clearAbandonOffer = false,
-    WorkshopException? recoveryError,
-    bool clearRecoveryError = false,
-  }) => WorkshopPublishState(
-    session: session,
-    source: clearSource ? null : source ?? this.source,
-    input: input ?? this.input,
-    phase: phase ?? this.phase,
-    busy: busy ?? this.busy,
-    waitingForPreviousOperation: waitingForPreviousOperation ?? this.waitingForPreviousOperation,
-    pendingChecked: pendingChecked ?? this.pendingChecked,
-    hasPending: hasPending ?? this.hasPending,
-    pendingKnownUnsent: pendingKnownUnsent ?? this.pendingKnownUnsent,
-    preparedMetadata: clearPrepared ? null : preparedMetadata ?? this.preparedMetadata,
-    files: clearPrepared ? const [] : files ?? this.files,
-    fieldErrors: fieldErrors ?? this.fieldErrors,
-    sent: sent ?? this.sent,
-    total: total ?? this.total,
-    result: clearResult ? null : result ?? this.result,
-    error: clearError ? null : error ?? this.error,
-    preferenceError: clearPreferenceError ? null : preferenceError ?? this.preferenceError,
-    cleanupError: clearCleanupError ? null : cleanupError ?? this.cleanupError,
-    abandonOffer: clearAbandonOffer ? null : abandonOffer ?? this.abandonOffer,
-    recoveryError: clearRecoveryError ? null : recoveryError ?? this.recoveryError,
-  );
+  WorkshopPublishState copyWith({WorkshopPublishSource? source, bool clearSource = false,
+    WorkshopPublicationInput? input, WorkshopPublishPhase? phase, bool? busy,
+    bool? waitingForPreviousOperation, bool? pendingChecked, bool? hasPending, bool? pendingKnownUnsent,
+    DateTime? pendingStartedAt, WorkshopMetadata? preparedMetadata, bool clearPrepared = false,
+    List<String>? files, Map<String, String>? fieldErrors, int? sent, int? total,
+    WorkshopSubmission? result, bool clearResult = false, WorkshopException? error,
+    bool clearError = false, WorkshopException? preferenceError, bool clearPreferenceError = false,
+    WorkshopException? cleanupError, bool clearCleanupError = false,
+    WorkshopPendingAbandonOffer? abandonOffer, bool clearAbandonOffer = false,
+    WorkshopException? recoveryError, bool clearRecoveryError = false}) => WorkshopPublishState(
+      session: session, source: clearSource ? null : source ?? this.source,
+      input: input ?? this.input, phase: phase ?? this.phase, busy: busy ?? this.busy,
+      waitingForPreviousOperation: waitingForPreviousOperation ?? this.waitingForPreviousOperation,
+      pendingChecked: pendingChecked ?? this.pendingChecked, hasPending: hasPending ?? this.hasPending,
+      pendingKnownUnsent: pendingKnownUnsent ?? this.pendingKnownUnsent,
+      pendingStartedAt: hasPending == false ? null : pendingStartedAt ?? this.pendingStartedAt,
+      preparedMetadata: clearPrepared ? null : preparedMetadata ?? this.preparedMetadata,
+      files: clearPrepared ? const [] : files ?? this.files, fieldErrors: fieldErrors ?? this.fieldErrors,
+      sent: sent ?? this.sent, total: total ?? this.total,
+      result: clearResult ? null : result ?? this.result,
+      error: clearError ? null : error ?? this.error,
+      preferenceError: clearPreferenceError ? null : preferenceError ?? this.preferenceError,
+      cleanupError: clearCleanupError ? null : cleanupError ?? this.cleanupError,
+      abandonOffer: clearAbandonOffer ? null : abandonOffer ?? this.abandonOffer,
+      recoveryError: clearRecoveryError ? null : recoveryError ?? this.recoveryError,
+    );
 }
 
 final workshopRequestIdProvider = Provider<String Function()>((ref) => WorkshopClient.newRequestId);
@@ -357,22 +320,12 @@ class WorkshopPublishController extends Notifier<WorkshopPublishState> {
           return;
         }
         context.prepared = lease;
-        context.intent = _PublishIntent(
-          scope: context.scope!,
-          pending: pending,
-          lease: lease,
-          saved: true,
-          mayHaveDispatched: true,
-        );
-        state = state.copyWith(
-          input: WorkshopPublicationInput.fromMetadata(pending.metadata),
-          preparedMetadata: pending.metadata,
-          files: pending.files,
-          hasPending: true,
-          pendingKnownUnsent: false,
-          phase: WorkshopPublishPhase.ready,
-          fieldErrors: const {},
-        );
+        context.intent = _PublishIntent(scope: context.scope!, pending: pending, lease: lease,
+          saved: true, mayHaveDispatched: true);
+        state = state.copyWith(input: WorkshopPublicationInput.fromMetadata(pending.metadata),
+          preparedMetadata: pending.metadata, files: pending.files, hasPending: true, pendingKnownUnsent: false,
+          pendingStartedAt: pending.startedAt,
+          phase: WorkshopPublishPhase.ready, fieldErrors: const {});
       } else {
         state = state.copyWith(phase: WorkshopPublishPhase.idle);
       }
@@ -635,15 +588,9 @@ class WorkshopPublishController extends Notifier<WorkshopPublishState> {
         final fingerprint = _fingerprint(context.scope!, metadata);
         final id = await preferences.reserveSubmissionRequestId(fingerprint, requestId());
         _requireCurrent(context);
-        final pending = WorkshopPendingSubmission.fromJson(
-          WorkshopPendingSubmission(
-            requestId: id,
-            fingerprint: fingerprint,
-            directoryName: lease.draft.directoryName,
-            metadata: metadata,
-            files: lease.draft.upload.files,
-          ).toJson(),
-        );
+        final pending = WorkshopPendingSubmission.fromJson(WorkshopPendingSubmission(
+          requestId: id, fingerprint: fingerprint, directoryName: lease.draft.directoryName,
+          metadata: metadata, files: lease.draft.upload.files, startedAt: DateTime.now().toUtc()).toJson());
         intent = _PublishIntent(scope: context.scope!, pending: pending, lease: lease);
         context.intent = intent;
       }
@@ -651,7 +598,8 @@ class WorkshopPublishController extends Notifier<WorkshopPublishState> {
         // A platform setter can report failure after a write reached disk.
         // Retention is deliberately conservative before the first attempt.
         lease.draft.retained = true;
-        state = state.copyWith(hasPending: true, pendingKnownUnsent: !intent.mayHaveDispatched);
+        state = state.copyWith(hasPending: true, pendingKnownUnsent: !intent.mayHaveDispatched,
+          pendingStartedAt: intent.pending.startedAt);
         try {
           await preferences.savePendingSubmission(intent.scope, intent.pending);
           intent.saved = true;

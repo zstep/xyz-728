@@ -56,6 +56,12 @@ void main() {
     expect(_counts(tester), [3, 3, 3]);
     expect(find.text('连续 3 天，鲸鱼记住你了'), findsOneWidget);
     expect(find.bySemanticsLabel('12月9日，来过'), findsOneWidget);
+    Finder bubbleLayers(String day) => find.descendant(
+      of: find.byWidgetPredicate((widget) => widget is Semantics && widget.properties.label == day),
+      matching: find.byType(RepaintBoundary),
+    );
+    expect(bubbleLayers('12月9日，来过'), findsOneWidget);
+    expect(bubbleLayers('12月8日，来过'), findsNothing);
     await tester.runAsync(() async {
       expect((await SharedPreferences.getInstance()).getInt('visits.lit'), 20261209);
     });

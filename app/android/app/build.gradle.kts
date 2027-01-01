@@ -71,12 +71,18 @@ fun envReleaseKeyStore(): File {
 // Both install next to the released app with the same signing key.
 val sideBuild = providers.environmentVariable("DSH_SIDE_BUILD").orNull == "1"
 val runBuild = providers.environmentVariable("DSH_RUN_BUILD").orNull == "1"
+// Flutter passes each --dart-define as a separate base64 entry. Derive the
+// source sets and the runtime channel's answer from one decision.
+val dartDefines = providers.gradleProperty("dart-defines").orNull.orEmpty().split(',')
+fun dartFlag(name: String) = Base64.getEncoder().encodeToString("$name=true".toByteArray()) in dartDefines
+val remoteChat = dartFlag("DSH_REMOTE_CHAT")
+val remoteOnly = remoteChat || providers.environmentVariable("DSH_REMOTE_ONLY").orNull == "1" || dartFlag("DSH_REMOTE_ONLY")
 check(!(sideBuild && runBuild)) { "DSH_SIDE_BUILD and DSH_RUN_BUILD cannot both be 1" }
 val variantSuffix = when {
     runBuild -> ".run"
     sideBuild -> ".test"
     else -> ""
-}
+} + if (remoteChat) ".chat" else ""
 // Static shortcuts name their target package literally; side/run
 // resources get a copy naming their own, and run builds also get a distinct
 // warm amber adaptive-icon background (registered further down).
@@ -158,9 +164,14 @@ android {
     }
 
     defaultConfig {
+        // The device suite uses the platform test libraries declared above.
+        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+        buildConfigField("boolean", "DSH_REMOTE_ONLY", remoteOnly.toString())
+        buildConfigField("boolean", "DSH_REMOTE_CHAT", remoteChat.toString())
         applicationId = appPackage
         if (variantSuffix.isNotEmpty()) applicationIdSuffix = variantSuffix
         manifestPlaceholders["appLabel"] = when {
+            remoteChat -> "鹏宝 AI Chat"
             runBuild -> "Pengbao AI"
             sideBuild -> "鹏宝 AI 测试"
             else -> "鹏宝 AI"

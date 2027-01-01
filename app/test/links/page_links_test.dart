@@ -27,6 +27,7 @@ void main() {
       expect(pageLinkId(Uri.parse('dshgo://open/engine/')), 'engine');
       expect(pageLinkId(Uri.parse('DSHGO://OPEN/phone')), 'phone');
       expect(pageLinkId(Uri.parse('dshgo://open/appearance')), 'appearance');
+      expect(pageLinkId(Uri.parse('dshgo://open/voice')), 'voice');
     });
 
     test('rejects other schemes, extra parts and unknown pages', () {
@@ -48,6 +49,7 @@ void main() {
         'dshgo://open/cot-translation',
         'dshgo://open/reference',
         'dshgo://open/voice-input',
+        'dshgo://open/voice?auto=1',
         'dshgo://open/web',
         'dshgo://open/files',
         'dshgo://open/session-detail',

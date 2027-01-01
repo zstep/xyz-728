@@ -8,10 +8,12 @@
 
 import 'dart:async';
 import 'dart:collection';
-import 'dart:io' show Platform;
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:dsh_client/companion.dart' show companionStripReplyMarks;
+
+import '../app_platform.dart';
 import '../diagnostics/diagnostics_channel.dart';
 import 'deepseek_speech.dart';
 import 'speech_audio.dart';
@@ -69,6 +71,37 @@ abstract class SpeechOut {
   bool get canDuck;
 }
 
+/// One reply's queue, kept intact until the user resumes or stops it.
+/// Only outputs which can hold subsequent audio register a pause handler.
+class ReadingPause {
+  Completer<void>? _held;
+  void Function(Future<void> resume)? _onPause;
+  bool get supported => _onPause != null;
+  Future<void>? get _pending => _held?.future;
+
+  Future<void> _waitForResume() async {
+    while (_held != null) {
+      await _held!.future;
+    }
+  }
+
+  void pause() {
+    if (_held != null || !supported) return;
+    final held = _held = Completer<void>();
+    _onPause!(held.future);
+  }
+
+  void resume() {
+    _held?.complete();
+    _held = null;
+  }
+
+  void _close() {
+    _onPause = null;
+    resume();
+  }
+}
+
 /// [pieces] joined as they were said: a space only between two Latin ends.
 String _joined(Iterable<String> pieces) {
   final out = StringBuffer();
@@ -116,7 +149,8 @@ String speakable(String markdown) {
       .replaceAllMapped(_inlineCode, (m) => m[1]!)
       .replaceAll(_lineMarks, '');
   s = s.replaceAllMapped(_emphasis, (m) => m[2]!);
-  return s.replaceAll(RegExp(r'\n{2,}'), '\n').trim();
+  // Some voices interpret bracketed stage directions as synthesis controls.
+  return companionStripReplyMarks(s).replaceAll(RegExp(r'\n{2,}'), '\n').trim();
 }
 
 final _sentenceEnd = RegExp(r'[。！？!?…~～；;\n]+|[.](?=\s)');
@@ -238,9 +272,15 @@ class DeepSeekOut implements SpeechOut {
     this.voice = 'stella',
     this.call = false,
     this.levels = false,
+    this.pause,
     DeepSeekSpeechFailure Function()? gap,
   }) : _gap = gap ?? _noCredential {
     _sub = _audio.events.listen(_heard);
+    pause?._onPause = (resume) {
+      for (final piece in _pieces) {
+        piece.fetch?.pause(resume);
+      }
+    };
   }
 
   /// What to say when nobody can pay ([deepSeekSpeechGapProvider]).
@@ -253,6 +293,7 @@ class DeepSeekOut implements SpeechOut {
   final String voice;
   final bool call;
   final bool levels;
+  final ReadingPause? pause;
 
   final id = 'ds${++_streams}';
   final _chunker = SpeechChunker();
@@ -322,6 +363,7 @@ class DeepSeekOut implements SpeechOut {
   Future<void> _start(_Piece piece) async {
     piece.claimed = true;
     final speech = await (_speech ??= _resolve());
+    if (pause?._pending != null) await pause!._waitForResume();
     if (_stopped) return;
     if (speech == null) {
       piece
@@ -366,8 +408,6 @@ class DeepSeekOut implements SpeechOut {
         while (!_stopped) {
           while (piece.chunks.isNotEmpty && !_stopped) {
             final chunk = piece.chunks.removeAt(0);
-            _written += chunk.length;
-            span.end = _written;
             if (!_opened) {
               _opened = true;
               unawaited(const DiagnosticsChannel().recordVoiceStage('playback_opening', backend: 'deepseek'));
@@ -376,10 +416,31 @@ class DeepSeekOut implements SpeechOut {
                 return;
               }
             }
-            var waiting = await _audio.write(id, chunk);
-            while (waiting > _waitingBytes && !_stopped) {
-              await Future<void>.delayed(const Duration(milliseconds: 150));
-              waiting = await _audio.waiting(id);
+            // A relay can deliver an entire sentence in one response. Bound
+            // each native write too so it cannot bypass playback backpressure.
+            final step = pause == null ? chunk.length : deepSeekTtsRate;
+            for (var offset = 0; offset < chunk.length; offset += step) {
+              if (pause?._pending != null) await pause!._waitForResume();
+              if (_stopped) return;
+              final part = step >= chunk.length
+                  ? chunk
+                  : Uint8List.sublistView(chunk, offset, min(offset + step, chunk.length));
+              _written += part.length;
+              span.end = _written;
+              var waiting = await _audio.write(id, part);
+              while (waiting > _waitingBytes && !_stopped) {
+                await Future<void>.delayed(const Duration(milliseconds: 150));
+                if (_stopped) return;
+                waiting = await _audio.waiting(id);
+              }
+              if (waiting < 0 && pause != null) {
+                // This id no longer owns playback. A global stop could cut
+                // off the newer stream which replaced it.
+                _close(
+                  const SpeechOutFailed(DeepSeekSpeechError(DeepSeekSpeechFailure.protocol, 'audio output ended')),
+                );
+                return;
+              }
             }
           }
           if (piece.done) break;
@@ -412,19 +473,15 @@ class DeepSeekOut implements SpeechOut {
 
   void _fail(Object error) {
     if (_ended) return;
-    _stopped = true;
-    _cancelFetches();
-    if (_opened) unawaited(_audio.stop());
     _close(SpeechOutFailed(error));
+    if (_opened) unawaited(_audio.stop());
   }
 
   @override
   void stop() {
     if (_stopped || _ended) return;
-    _stopped = true;
-    _cancelFetches();
-    if (_opened) unawaited(_audio.stop());
     _close(const SpeechOutDone());
+    if (_opened) unawaited(_audio.stop());
   }
 
   @override
@@ -449,15 +506,6 @@ class DeepSeekOut implements SpeechOut {
 
   @override
   bool get canDuck => true;
-
-  void _cancelFetches() {
-    for (final piece in _pieces) {
-      unawaited(piece.fetch?.cancel());
-      piece._signal();
-    }
-    _pieces.clear();
-    unawaited(_speech?.then((s) => s?.close()));
-  }
 
   void _heard(SpeechAudioEvent event) {
     switch (event) {
@@ -487,6 +535,12 @@ class DeepSeekOut implements SpeechOut {
     if (last is SpeechOutFailed) unawaited(const DiagnosticsChannel().recordVoiceStage('failed', backend: 'deepseek'));
     _ended = true;
     _stopped = true;
+    for (final piece in _pieces) {
+      unawaited(piece.fetch?.cancel());
+      piece._signal();
+    }
+    _pieces.clear();
+    pause?._close();
     if (!_events.isClosed) {
       _events.add(last);
       unawaited(_events.close());
@@ -499,6 +553,7 @@ class DeepSeekOut implements SpeechOut {
 /// A voice for [settings]: DeepSeek's streamed voice.
 SpeechOut speechOutFor(
   SpeechVoiceSettings? settings, {
+  ReadingPause? pause,
   required DeepSeekSpeechResolver deepseek,
   required SpeechAudio audio,
   bool call = false,
@@ -506,8 +561,8 @@ SpeechOut speechOutFor(
   DeepSeekSpeechFailure Function()? gap,
 }) {
   final voice = settings?.voice ?? 'stella';
-  if (Platform.operatingSystem == 'ohos') {
+  if (appOperatingSystem == 'ohos') {
     return _OhosDeepSeekOut(deepseek, audio, voice: voice, call: call, levels: levels, gap: gap);
   }
-  return DeepSeekOut(deepseek, audio, voice: voice, call: call, levels: levels, gap: gap);
+  return DeepSeekOut(deepseek, audio, voice: voice, call: call, levels: levels, gap: gap, pause: pause);
 }

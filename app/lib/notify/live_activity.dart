@@ -2,9 +2,12 @@
 // ActivityKit): driven by the generic session state — conversations that run,
 // requests waiting on the person and the conversation on screen.
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../l10n/l10n.dart';
+import '../state/app_info.dart';
 import '../state/hosts_state.dart';
 import '../state/run_activity.dart';
 import 'chat_alerts.dart' show alertTitle;
@@ -243,6 +246,10 @@ class LiveActivity {
   String toString() => 'LiveActivity(${kind.name} "$title" · $text)';
 }
 
+/// Extra work beyond the conversation runs and requests. A remote wait can
+/// also describe a known run, so it can have a kind without adding to the count.
+typedef InboxWork = ({int runs, int waits, bool? firstIsQuestion});
+
 /// The activity for [signals]; null when nothing runs or waits.
 LiveActivity? liveActivityOf({
   required LiveSignals signals,
@@ -250,13 +257,19 @@ LiveActivity? liveActivityOf({
   Map<LiveTarget, String> titles = const {},
   bool showDone = true,
   bool showFailed = true,
+  bool hideDetails = false,
+  bool showStatusChip = false,
+  bool allowInboxCard = false,
+  InboxWork inbox = (runs: 0, waits: 0, firstIsQuestion: null),
 }) {
   final l10n = appL10n;
   final runs = signals.runs;
   final pending = signals.pending;
   final focus = signals.focus;
   final roots = {for (final r in runs) LiveTarget(r.host, r.root)};
-  LiveTarget? targetOf(LiveRun r) => LiveTarget(r.host, r.root);
+  final active = roots.length + inbox.runs;
+  final waitingBadge =
+      math.max(pending.length, {...roots, for (final p in pending) p.target}.length) + inbox.runs + inbox.waits - 1;
 
   String titleFor(LiveTarget target) {
     var title = titles[target];
@@ -282,19 +295,51 @@ LiveActivity? liveActivityOf({
     return first;
   }
 
-  int badgeFor(LiveKind kind) => switch (kind) {
-    LiveKind.done || LiveKind.failed => roots.length.clamp(0, 99),
-    LiveKind.waiting => (pending.length - 1).clamp(0, 99),
-    LiveKind.running => (roots.length - 1).clamp(0, 99),
-  };
+  // Inbox items have no inline approval ID. Never reuse another session's
+  // target, title or actions, even when that session was previously active.
+  LiveActivity? inboxCard() {
+    final question = inbox.firstIsQuestion;
+    if (!allowInboxCard || (question == null && inbox.runs == 0)) return null;
+    final waiting = question != null;
+    final publicText = waiting ? l10n.livePublicWaiting : l10n.livePublicRunning;
+    final (text, chip, focusChip) = switch (question) {
+      true => (l10n.commonWaitingAnswer, l10n.liveChipQuestion, l10n.liveFocusChipQuestion),
+      false => (l10n.commonWaitingApproval, l10n.liveChipApproval, l10n.liveFocusChipApproval),
+      null => (l10n.liveRunsCount(active), l10n.liveChipWorking, l10n.liveFocusChipWorking),
+    };
+    return LiveActivity(
+      kind: waiting ? LiveKind.waiting : LiveKind.running,
+      title: hideDetails ? AppInfo.name : l10n.remoteAttentionTitle,
+      text: hideDetails ? publicText : text,
+      chip: chip,
+      focusChip: focusChip,
+      publicText: publicText,
+      mood: waiting ? 'notification' : 'working',
+      hasActiveRuns: active > 0,
+      badgeCount: (waiting ? waitingBadge : active - 1).clamp(0, 99),
+    );
+  }
 
-  String counted(String line) => roots.length > 1 ? '$line · ${l10n.liveRunsCount(roots.length)}' : line;
-
-  LiveTarget fallbackTarget() {
+  LiveTarget? fallbackTarget() {
     if (focus != null) return focus.target;
     if (roots.isNotEmpty) return roots.first;
-    return pending.first.target;
+    if (pending.isNotEmpty) return pending.first.target;
+    return null;
   }
+
+  final fallback = fallbackTarget();
+  if (fallback == null ||
+      (allowInboxCard && inbox.firstIsQuestion != null && pending.isEmpty)) {
+    return inboxCard();
+  }
+
+  int badgeFor(LiveKind kind) => switch (kind) {
+    LiveKind.done || LiveKind.failed => (active + inbox.waits).clamp(0, 99),
+    LiveKind.waiting => waitingBadge.clamp(0, 99),
+    LiveKind.running => (active + inbox.waits - 1).clamp(0, 99),
+  };
+
+  String counted(String line) => active > 1 ? '$line · ${l10n.liveRunsCount(active)}' : line;
 
   LiveTarget? runningTarget() {
     if (roots.isEmpty) return null;
@@ -306,7 +351,7 @@ LiveActivity? liveActivityOf({
         recent = r;
       }
     }
-    return recent != null ? targetOf(recent) : roots.first;
+    return recent != null ? LiveTarget(recent.host, recent.root) : roots.first;
   }
 
   LiveActivity make(
@@ -320,10 +365,10 @@ LiveActivity? liveActivityOf({
     String? requestId,
   }) => LiveActivity(
     kind: kind,
-    title: titleFor(target),
-    text: text,
-    chip: chip,
-    focusChip: focusChip,
+    title: hideDetails ? AppInfo.name : titleFor(target),
+    text: hideDetails ? publicText : text,
+    chip: hideDetails && kind == LiveKind.running ? l10n.liveChipWorking : chip,
+    focusChip: hideDetails && kind == LiveKind.running ? l10n.liveFocusChipWorking : focusChip,
     publicText: publicText,
     mood: switch (kind) {
       LiveKind.running => 'working',
@@ -331,21 +376,22 @@ LiveActivity? liveActivityOf({
       LiveKind.done => 'attention',
       LiveKind.failed => 'error',
     },
-    since: kind == LiveKind.running || kind == LiveKind.waiting ? started(target) : null,
+    // Android uses the short status when a running card has no chronometer.
+    since: kind == LiveKind.waiting || (kind == LiveKind.running && !showStatusChip) ? started(target) : null,
     target: target,
     eventId: eventId,
     requestId: requestId,
     approveLabel: requestId != null ? l10n.liveApprove : null,
     declineLabel: requestId != null ? l10n.liveDecline : null,
-    hasActiveRuns: roots.isNotEmpty,
+    hasActiveRuns: active > 0,
     badgeCount: badgeFor(kind),
   );
 
   if (pending.isNotEmpty) {
-    final request = pending.firstWhere((p) => p.target == fallbackTarget(), orElse: () => pending.first);
+    final request = pending.firstWhere((p) => p.target == fallback, orElse: () => pending.first);
     final question = request.question;
     final realEventId = request.realEventId;
-    final requestId = !question && request.approvable ? realEventId : null;
+    final requestId = !hideDetails && !question && request.approvable ? realEventId : null;
     final detail = request.detail;
     final line = detail != null && detail.isNotEmpty
         ? detail
@@ -374,7 +420,7 @@ LiveActivity? liveActivityOf({
     if (waitingFocus && foreground) return null;
     return make(LiveKind.running, target, counted(text), chip, focusChip, l10n.livePublicRunning);
   }
-  return null;
+  return inboxCard();
 }
 
 /// Remembers titles from [runs] and then the current [focus], newest last,

@@ -54,28 +54,49 @@ class AboutPage extends ConsumerWidget {
                 applicationLegalese: AppInfo.disclaimer,
               ),
             ),
+            _link(
+              context,
+              ref,
+              'about-project-license',
+              l10n.hubAboutProjectLicense,
+              l10n.hubAboutProjectLicenseHint,
+              AppInfo.projectLicenseUrl(Localizations.localeOf(context).languageCode),
+              spot: Spots.projectLicense,
+            ),
+            _link(
+              context,
+              ref,
+              'about-contributors',
+              l10n.hubAboutContributors,
+              AppInfo.officialRepoHost,
+              AppInfo.contributorsUrl,
+              spot: Spots.contributors,
+            ),
           ],
         ),
         SettingsSection(
           title: l10n.hubAboutAuthor,
           children: [
-            _authorLink(
+            _link(
               context,
+              ref,
               'about-author-website',
               l10n.hubAboutWebsite,
               AppInfo.authorWebsiteHost,
               AppInfo.authorWebsiteUrl,
             ),
-            _authorLink(
+            _link(
               context,
+              ref,
               'about-author-bilibili',
               l10n.hubAboutBilibili,
               AppInfo.authorBilibiliName,
               AppInfo.authorBilibiliUrl,
             ),
-            _authorLink(context, 'about-author-x', l10n.hubAboutX, AppInfo.authorXHandle, AppInfo.authorXUrl),
-            _authorLink(
+            _link(context, ref, 'about-author-x', l10n.hubAboutX, AppInfo.authorXHandle, AppInfo.authorXUrl),
+            _link(
               context,
+              ref,
               'about-author-github',
               l10n.hubAboutGithub,
               '@${AppInfo.author}',
@@ -107,24 +128,31 @@ class AboutPage extends ConsumerWidget {
     );
   }
 
-  Widget _authorLink(
+  Widget _link(
     BuildContext context,
+    WidgetRef ref,
     String key,
     String title,
-    String handle,
-    String url,
-  ) => Semantics(
+    String subtitle,
+    String url, {
+    SettingSpot? spot,
+    VoidCallback? onVisited,
+  }) => Semantics(
     link: true,
     child: SettingsTile(
       key: ValueKey(key),
       title: title,
-      subtitle: handle,
+      spot: spot,
+      subtitle: subtitle,
       trailing: Icon(AppIcons.openExternal, size: 18, color: DshColors.of(context).textTertiary),
-      onTap: () => unawaited(_openAuthorLink(context, Uri.parse(url))),
+      onTap: () {
+        onVisited?.call();
+        unawaited(_openLink(context, ref, Uri.parse(url)));
+      },
     ),
   );
 
-  Future<void> _openAuthorLink(BuildContext context, Uri url) async {
+  Future<void> _openLink(BuildContext context, WidgetRef ref, Uri url) async {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {

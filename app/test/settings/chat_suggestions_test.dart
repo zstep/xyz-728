@@ -70,17 +70,8 @@ Future<void> _openSettings(WidgetTester tester) async {
     of: find.byType(InterfacePage),
     matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down),
   );
-  final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
-  for (var i = 0; i < 12; i++) {
-    final found = _switch().evaluate();
-    if (found.isNotEmpty) {
-      final rect = tester.getRect(_switch());
-      if (rect.top >= 0 && rect.bottom <= height) break;
-    }
-    await tester.drag(page.first, const Offset(0, -150));
-    await pumpFrames(tester);
-  }
-  await tester.ensureVisible(_switch());
+  await tester.scrollUntilVisible(_switch(), 200, scrollable: page.first);
+  await Scrollable.ensureVisible(tester.element(_switch()), alignment: 0.5);
   await pumpFrames(tester);
 }
 

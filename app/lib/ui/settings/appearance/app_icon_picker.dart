@@ -205,6 +205,23 @@ class AppIconArt {
 
   final Color background;
 
+  /// Both the settings preview and pinned shortcuts use this unmasked 108 dp layer.
+  void paint(Canvas canvas) {
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 108, 108), Paint()..color = background);
+    // The foreground layer: a black badge the size of the layer, the mark on top.
+    canvas.drawCircle(const Offset(54, 54), 54, Paint()..color = const Color(0xFF000000));
+    final image = _BrandMark.instance.image;
+    if (image != null) {
+      const height = 0.49 * 108;
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        Rect.fromCenter(center: const Offset(54, 54), width: height * image.width / image.height, height: height),
+        Paint()..filterQuality = FilterQuality.high,
+      );
+    }
+  }
+
   static AppIconArt of(AppIcon icon) => switch (icon) {
     AppIcon.mist => const AppIconArt._(Color(0xFF090E10)),
     AppIcon.night => const AppIconArt._(Color(0xFF102537)),

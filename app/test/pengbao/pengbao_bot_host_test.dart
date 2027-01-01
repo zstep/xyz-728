@@ -826,6 +826,26 @@ void main() {
     );
     await pumpUntil(tester, () => find.text('你好，我是总管').evaluate().isNotEmpty);
     expect(find.textContaining('桌面在线 · 桌面 ds-bot Host'), findsOneWidget);
+    desk.emitFeed('message', {
+      'botId': 'm1',
+      'sessionId': 'm1c',
+      'item': {
+        'kind': 'view',
+        'id': 'v1',
+        'title': '预算表',
+        'callId': 'call-v1',
+        'time': 1700000001500,
+        'view': {
+          'type': 'table',
+          'columns': ['项目', '费用'],
+          'rows': [
+            ['Weekend', 42],
+          ],
+        },
+      },
+    });
+    await pumpUntil(tester, () => find.text('预算表', findRichText: true).evaluate().isNotEmpty);
+    expect(find.text('Weekend', findRichText: true), findsOneWidget);
 
     // Left drawer: real Bots (with main marker) and groups in one list.
     await tapMobile(tester, find.byKey(const ValueKey('chat-menu')));

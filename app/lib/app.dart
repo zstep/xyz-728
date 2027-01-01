@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_platform.dart';
 import 'desktop/ui/mac_window_insets.dart';
 import 'state/phone_operator_state.dart' show phoneOperatorBridgeProvider;
 import 'l10n/l10n.dart';
@@ -13,6 +14,7 @@ import 'performance/performance_state.dart';
 import 'performance/refresh_rate.dart';
 import 'plugins/native/native_state.dart' show emitNativeLifecycleEvent;
 import 'remote/remote_background.dart';
+import 'state/android_features.dart' show remoteChatBuild;
 import 'state/app_info.dart';
 import 'state/exec_host_bridge_state.dart' show execHostBridgeStatusProvider;
 import 'state/appearance_state.dart';
@@ -24,7 +26,8 @@ import 'state/talk_days_state.dart' show talkDaysProvider;
 import 'state/tile_style_state.dart';
 import 'state/visit_days_state.dart' show visitDaysProvider;
 import 'themes/plugin_theme_mapper.dart' show isPluginThemeId;
-import 'ui/chat/dsh_ui/dsh_ui_model.dart' show DshUiAppAccent;
+import 'ui/chat/dsh_ui/dsh_ui_model.dart' show DshUiAppAccent, clearDshUiParseCache;
+import 'ui/chat/render/code_block.dart' show clearCodeHighlightCache;
 import 'ui/chat/run_info.dart' show runActivityProvider;
 import 'ui/common/keyboard_motion.dart';
 import 'ui/common/side_insets.dart';
@@ -125,11 +128,13 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     unawaited(channel.refreshChannels());
   }
 
-  /// Decoded pet sheets nobody pins and cached avatar stills go, as Flutter's
-  /// own image cache does.
+  /// Drop reproducible rendering data. Active cards and displayed spans
+  /// still own their state, and plugin results need no fresh requests.
   @override
   void didHaveMemoryPressure() {
     BotAvatar.clearStillCache();
+    clearCodeHighlightCache();
+    clearDshUiParseCache();
   }
 
   /// The system's remove-animations setting changed while the app was open: page
@@ -145,6 +150,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      RefreshRateService.instance.restoreAndroidVote();
       ref.read(_appForegroundHooksProvider)();
     }
   }
@@ -242,12 +248,12 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (widget.home == null) ref.watch(remoteBackgroundProvider);
-    // Only Android's native phone control knows her sessions.
-    if (Platform.isAndroid) {
+    // DshFlutterEngine omits the phone and root plugins from the chat package.
+    if (Platform.isAndroid && !remoteChatBuild) {
       ref.watch(phoneOperatorBridgeProvider);
       ref.watch(localRootSyncProvider);
     }
-    if (Platform.isAndroid || Platform.operatingSystem == 'ohos') {
+    if (Platform.isAndroid || appOperatingSystem == 'ohos') {
       ref.listen(execHostBridgeStatusProvider, (_, _) {});
     }
     // Each day the app is opened counts for 来过的日子, from the first launch on;
@@ -347,7 +353,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
                 children: [
                   LaunchUnder(
                     child: MacWindowInsets(
-                      child: Platform.operatingSystem == 'ohos'
+                      child: appOperatingSystem == 'ohos'
                           ? EasedKeyboardInset(child: MirroredSideInsets(child: child!))
                           : MirroredSideInsets(child: child!),
                     ),

@@ -1,9 +1,16 @@
 {
   "speechReadAloud": "Read aloud",
+  "speechReadAloudPause": "Pause reading after the current segment",
+  "speechReadAloudResume": "Resume reading",
   "speechReadAloudStop": "Stop reading",
   "speechReadFooter": "Used by the read-aloud key under replies, the companion room and voice calls.",
   "speechVoiceTitle": "Reading voice",
   "speechVoiceHello": "Hello, this is the reading voice.",
+  "speechVoiceOpenAiLegacy": "OpenAI will retire this speech model on January 6, 2027. Switch to OpenAI Realtime under Popular services.",
+  "speechVoiceOpenAiRealtime": "Realtime rates apply. The words you hear may differ slightly from the text.",
+  "speechVoiceBreezeLoad": "Load my voices",
+  "speechVoiceBreezeEmpty": "No voices saved in this account. You can also enter a voice ID.",
+  "speechVoiceBreezeError": "Could not load voices. Check your connection and API key.",
   "speechVoiceDeepseek": "DeepSeek",
   "speechVoiceDeepseekHint": "Bills your DeepSeek account first, falling back to your API key in Settings. No setup needed",
   "speechVoiceDeepseekFooter": "Billed per character read (see the DeepSeek platform for pricing). Code blocks, tables, and links are skipped.",
@@ -30,5 +37,15 @@
   "speechCloudNotice": "Audio is sent to DeepSeek. Switch to the voice model to keep it on-device.",
   "speechCloudNotSetUp": "No cloud recognition service is set up",
   "speechCallTile": "Voice call",
-  "speechInsecure": "Service URL isn't HTTPS—won't send your key."
+  "speechCallIdle": "End idle calls after (minutes)",
+  "speechCallIdleHint": "Only counts time waiting for you to speak. Speech resets the timer.",
+  "speechCallEndIdle": "Call ended due to inactivity",
+  "speechInsecure": "Service URL isn't HTTPS—won't send your key.",
+  "speechCallType": "Type a message",
+  "speechShowInput": "Show voice input button",
+  "speechShowCall": "Show voice call buttons",
+  "speechCallEngineUnavailable": "The selected speech model isn’t ready. Check it in Voice settings or choose another recognition method.",
+  "speechCallVolumeGate": "Detect speech by volume",
+  "speechCallVolumeGateHint": "If calls miss your speech, use volume and pauses from the next call. Background noise may also reach the selected recognition service.",
+  "speechCallMicSilenced": "Mic paused by the system"
 }

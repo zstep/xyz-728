@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../speech/voice_cloud.dart';
+import '../../../state/hosts_state.dart' show HostKind, HostRef;
 import '../../../state/voice_settings.dart';
 import '../../speech/speech_ui.dart';
 import '../mention/mention_syntax.dart';
@@ -60,6 +61,7 @@ String voiceErrorText(int code) => switch (code) {
   14 => appL10n.voiceErrorSupportCheck,
   15 => appL10n.voiceErrorDownloadEvents,
   VoiceError.recorderFailed => appL10n.chatVoiceMicrophoneFailed,
+  VoiceError.unresponsive => appL10n.voiceErrorRecognizerUnresponsive,
   _ => appL10n.voiceErrorUnknown(code),
 };
 
@@ -104,9 +106,18 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String get _noRecognizer {
-    if (_runClient?.isRemote ?? false) return appL10n.voiceRemoteNotReady;
+    final owner = _runInputOwner;
+    if ((_runClient?.isRemote ?? false) || (owner is HostRef && owner.kind == HostKind.ssh)) {
+      return appL10n.voiceRemoteNotReady;
+    }
     if (_runMode == VoiceMode.engine) return appL10n.voiceConfigureEngine;
     return _harmony() ? appL10n.harmonyVoiceSystemUnavailable : appL10n.voiceConfigureEither;
+  }
+
+  void _finishWithoutRecognizer() {
+    final message = _noRecognizer;
+    _finish();
+    _say(VoiceMessage(message, change: true));
   }
 
   static Future<VoiceMode> _automatic() async => VoiceMode.auto;
@@ -168,6 +179,8 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
 
   VoicePhase _phase = VoicePhase.idle;
   bool _holding = false;
+  String? _heldFinal;
+  VoidCallback? _onReleasedFinal;
   VoiceEngine? _engine;
   VoiceMode _runMode = VoiceMode.auto;
   int _operation = 0;
@@ -207,7 +220,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
   }
 
-  /// A model change must not be absorbed by a probe of its previous state.
+  /// A model change or foreground return must not reuse a probe of the old state.
   /// Wait for that probe, without replaying the event onto a replacement host.
   Future<void> refreshAfterModelChange() async {
     if (_disposed) return;
@@ -405,8 +418,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       final target = await _readCatalog(_runClient, _runGeneration);
       if (!_current(operation)) return;
       if (target == null) {
-        _finish();
-        _say(VoiceMessage(_noRecognizer, change: true));
+        _finishWithoutRecognizer();
         return;
       }
       await _startRecorder(operation, target);
@@ -527,8 +539,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
         _say(VoiceMessage(appL10n.chatVoiceNotHeard));
         return;
       }
-      if (_apply(text, provisional: false)) onRecognized?.call();
-      _finish();
+      _recognized(text);
     } catch (error) {
       if (!_current(operation)) return;
       _finish();
@@ -544,8 +555,11 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     _finalTimeout = null;
     unawaited(_events?.cancel());
     _events = null;
-    _restoreDraft();
-    _heard = '';
+    // A failed transcription must not erase the text that was selected.
+    if (_anchorStart != _anchorEnd) {
+      _restoreDraft();
+      _heard = '';
+    }
     _setPhase(VoicePhase.starting);
     try {
       await bridge.cancel();
@@ -559,17 +573,21 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     final target = await _readCatalog(_runClient, _runGeneration);
     if (!_current(operation)) return;
     if (target == null) {
-      _finish();
-      _say(VoiceMessage(_noRecognizer, change: true));
+      _finishWithoutRecognizer();
       return;
     }
     await _startRecorder(operation, target, fallback: true);
   }
 
-  Future<void> releaseHold({bool interrupted = false}) async {
+  Future<void> releaseHold({bool interrupted = false, VoidCallback? onFinal}) async {
     if (!_holding || _disposed) return;
     // Invalidate pending permission/model requests before they can open the mic.
-    if (interrupted || _phase == VoicePhase.starting) return cancel();
+    if (interrupted || _phase == VoicePhase.starting || !_hostCurrent) return cancel();
+    if (_base?.text.isEmpty == true) _onReleasedFinal = onFinal;
+    if (_heldFinal case final text?) {
+      _recognized(text);
+      return;
+    }
     return stop();
   }
 
@@ -583,7 +601,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       _finalTimeout = Timer(const Duration(seconds: 6), () {
         if (!_current(operation) || _engine != VoiceEngine.system) return;
         unawaited(bridge.cancel());
-        _completeSystem(_heard);
+        _completeDraft(_heard);
       });
       try {
         await bridge.stop();
@@ -635,8 +653,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
         _say(VoiceMessage(appL10n.chatVoiceNotHeard));
         return;
       }
-      if (_apply(transcript.text, provisional: false)) onRecognized?.call();
-      _finish();
+      _recognized(transcript.text);
     } catch (_) {
       if (!_current(operation)) return;
       _finish();
@@ -683,6 +700,10 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
     if (!active) return Future<void>.value();
     if (_phase == VoicePhase.listening) Feel.moment(Haptic.micOff, Cue.micOff);
     _restoreDraft();
+    if (_heldFinal != null) {
+      _finish();
+      return Future<void>.value();
+    }
     final done = Future<void>.sync(bridge.cancel)
         .catchError((Object _) {
           // The bridge may already have detached.
@@ -713,7 +734,9 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       if (_apply(heard, provisional: false)) onRecognized?.call();
     }
     _finish();
-    if (!VoiceError.noSpeech.contains(code) || heard.trim().isEmpty) _say(VoiceMessage(voiceErrorText(code)));
+    if (!VoiceError.noSpeech.contains(code) || heard.trim().isEmpty) {
+      _say(VoiceMessage(voiceErrorText(code), change: code == VoiceError.unresponsive));
+    }
   }
 
   void _onEvent(int operation, VoiceEvent event) {
@@ -722,32 +745,54 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
       case VoiceLevel(:final value):
         level.value = value.clamp(0.0, 1.0);
       case VoicePartial(:final text):
-        if (_engine != VoiceEngine.system) return;
+        // Some recognizers emit blank hypotheses between usable results.
+        if (_engine != VoiceEngine.system || text.trim().isEmpty) return;
         _heard = text;
         _apply(text, provisional: true);
       case VoiceFinal(:final text):
         if (_engine != VoiceEngine.system) return;
-        _completeSystem(text.isEmpty ? _heard : text);
+        final confirmed = text.trim().isNotEmpty;
+        // System dictation may finish at a pause before the finger lifts.
+        // The microphone is already closed, but a swipe must still undo it.
+        if (_holding && confirmed) {
+          _heldFinal = text;
+          unawaited(_events?.cancel());
+          _events = null;
+          _apply(text, provisional: true);
+          level.value = 0;
+          _setPhase(VoicePhase.transcribing);
+          return;
+        }
+        _completeDraft(confirmed ? text : _heard, finalResult: confirmed);
       case VoiceError(:final code):
         _error(operation, code);
       case VoiceLimit():
         if (_engine != VoiceEngine.system && _phase == VoicePhase.listening) unawaited(stop());
       case VoiceEnd():
         if (_engine == VoiceEngine.system) {
-          _completeSystem(_heard);
+          _completeDraft(_heard);
         }
     }
   }
 
-  void _completeSystem(String text) {
+  void _completeDraft(String text, {bool finalResult = false}) {
     if (text.trim().isEmpty) {
       _restoreDraft();
       _finish();
       _say(VoiceMessage(appL10n.chatVoiceNotHeard));
     } else {
-      if (_apply(text, provisional: false)) onRecognized?.call();
-      _finish();
+      _recognized(text, finalResult: finalResult);
     }
+  }
+
+  void _recognized(String text, {bool finalResult = true}) {
+    final applied = _apply(text, provisional: false);
+    if (applied) onRecognized?.call();
+    // A timeout, an empty final or an end event can salvage the last partial
+    // into the draft. Only a genuine final result may also send it.
+    final send = applied && finalResult && text.trim().isNotEmpty ? _onReleasedFinal : null;
+    _finish();
+    send?.call();
   }
 
   /// Puts [heard] at the anchor of the starting draft.
@@ -791,6 +836,8 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
   void _finish() {
     _operation++;
     _holding = false;
+    _heldFinal = null;
+    _onReleasedFinal = null;
     _requestingPermission = false;
     _switching = false;
     _target = null;
@@ -830,7 +877,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
         if (active && !_requestingPermission) unawaited(cancel());
       case AppLifecycleState.resumed:
         _foreground = true;
-        unawaited(refresh());
+        unawaited(refreshAfterModelChange());
       default:
         break;
     }
@@ -838,7 +885,7 @@ class VoiceInputController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    if (active) {
+    if (active && _heldFinal == null) {
       unawaited(bridge.cancel().catchError((_) {}));
     }
     _operation++;
