@@ -123,6 +123,7 @@ class PengbaoRelay extends DshCarrier implements DshMuxLink {
         case 'pong':
           _sincePong.reset();
         case 'authenticated':
+        case 'probe':
           return;
         case 'pending':
           if (_session != null || session is! String || session.isEmpty) throw _lost;

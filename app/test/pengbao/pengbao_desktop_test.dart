@@ -514,6 +514,31 @@ void main() {
     offline.dispose();
   });
 
+  test('a failed reconnect is retried automatically by later discovery', () async {
+    await connect('android');
+    const studio = DesktopDevice(id: _uuid, name: 'Studio');
+    desk.known = [studio];
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+
+    desk.offline = true;
+    await desk.drop();
+    await _until(() => computer.offline);
+    final before = desk.hellos.length;
+    await computer.discover();
+    await _until(() => desk.hellos.length > before && computer.offline && !computer.pending);
+
+    // The device is listed online again: the next quiet discovery retries and
+    // reconnects without the user opening the picker or tapping connect.
+    desk.offline = false;
+    await computer.discover();
+    await _until(() => computer.ready && !computer.loading);
+    expect(computer.device, const DesktopDevice(id: _uuid, name: 'Studio'));
+    expect(computer.offline, isFalse);
+  });
+
   test('host events refresh the desktop session list and stale sessions are dropped', () async {
     await connect('android');
     const studio = DesktopDevice(id: _uuid, name: 'Studio');
