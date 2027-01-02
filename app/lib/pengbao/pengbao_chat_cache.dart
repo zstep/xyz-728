@@ -101,6 +101,7 @@ class PengbaoChatCache {
   final Map<String, ({Object source, CloudChat chat})> _chatMemo = {};
 
   final Map<String, _LargeCacheWrite> _pendingLarge = {};
+  final Map<String, int> _inflightLarge = {};
   Timer? _largeTimer;
   Future<void> _background = Future<void>.value();
   int _backgroundPending = 0;
@@ -172,6 +173,7 @@ class PengbaoChatCache {
       instance._largeTimer?.cancel();
       instance._largeTimer = null;
       instance._pendingLarge.clear();
+      instance._inflightLarge.clear();
       instance._db?.close();
       instance._lru.clear();
       instance._sizes.clear();
@@ -287,7 +289,21 @@ class PengbaoChatCache {
 
   void _writeJson(String account, String kind, String key, Object value) {
     if (pengbaoJsonBytesEstimate(value, cap: largeWriteThreshold) < largeWriteThreshold) {
-      _writeRaw(account, kind, key, jsonEncode(value));
+      final memKey = _memKey(account, kind, key);
+      final encoded = jsonEncode(value);
+      // This write is newer than any still-debounced large snapshot for the key.
+      _pendingLarge.remove(memKey);
+      _writeRaw(account, kind, key, encoded);
+      if (_inflightLarge.containsKey(memKey)) {
+        // A large snapshot for this key is already encoding off-isolate; re-apply
+        // the newer value once the background queue drains so it cannot win.
+        _enqueueCleanup(
+          (db) => db.execute(
+            'INSERT OR REPLACE INTO cache (account, kind, key, value, updated_at) VALUES (?, ?, ?, ?, ?)',
+            [account, kind, key, encoded, DateTime.now().millisecondsSinceEpoch],
+          ),
+        );
+      }
       return;
     }
     final memKey = _memKey(account, kind, key);
@@ -311,6 +327,7 @@ class PengbaoChatCache {
     _pendingLarge.clear();
     for (final write in batch) {
       _backgroundPending++;
+      _inflightLarge.update(write.memKey, (count) => count + 1, ifAbsent: () => 1);
       _background = _background.then((_) async {
         try {
           await _runLargeWrite(write);
@@ -318,6 +335,12 @@ class PengbaoChatCache {
           // Cache persistence is best effort; the live conversation stays intact.
         } finally {
           _backgroundPending--;
+          final left = (_inflightLarge[write.memKey] ?? 1) - 1;
+          if (left <= 0) {
+            _inflightLarge.remove(write.memKey);
+          } else {
+            _inflightLarge[write.memKey] = left;
+          }
         }
       });
     }
@@ -500,8 +523,10 @@ class PengbaoChatCache {
         final chat = CloudChat.fromRaw(map);
         // Cache the decoded chat against the remembered source so repeated
         // `chats()` calls over the same raw row skip JSON/shape re-parsing.
+        // Only memoize while the row is in the byte-bounded LRU: a row too
+        // large for the budget must not keep its parsed copy alive here.
         if (!_lru.containsKey(memKey)) _remember(memKey, source);
-        _chatMemo[memKey] = (source: source, chat: chat);
+        if (_lru.containsKey(memKey)) _chatMemo[memKey] = (source: source, chat: chat);
         if (seen.add(chat.id)) out.add(chat);
       } on Object {
         // A damaged row is skipped.

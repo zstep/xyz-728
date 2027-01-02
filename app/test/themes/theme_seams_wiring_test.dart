@@ -276,10 +276,11 @@ void main() {
     expect(label.right, bubble.right);
   });
 
-  testWidgets('without a pack the bubble has no label and its old shape', (tester) async {
+  testWidgets('without a pack the bubble has no label and the default hairline shape', (tester) async {
     await _pump(tester, null, const UserBubble(text: '你好'));
     final decoration = _decorationOf<ShapeDecoration>(tester, find.byType(UserBubble));
-    expect(decoration.shape, AppShape.bubble);
+    final surfaces = DshSurfaces.of(tester.element(find.byType(UserBubble)));
+    expect(decoration.shape, AppShape.outlined(surfaces.userBubbleBorder, radius: AppShape.lg, width: 0.8));
     expect(find.descendant(of: find.byType(UserBubble), matching: find.byType(Row)), findsNothing);
   });
 

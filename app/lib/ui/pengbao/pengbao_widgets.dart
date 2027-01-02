@@ -449,18 +449,11 @@ class _PengbaoDrawerState extends State<PengbaoDrawer> with TickerProviderStateM
 /// left pulls the right drawer. Vertical lists win the gesture arena for
 /// vertical movement, so scrolling is unaffected.
 class PengbaoContentSwipe extends StatefulWidget {
-  const PengbaoContentSwipe({
-    super.key,
-    required this.child,
-    required this.left,
-    this.right,
-    this.enabled = true,
-  });
+  const PengbaoContentSwipe({super.key, required this.child, required this.left, this.right});
 
   final Widget child;
   final PengbaoDrawerController left;
   final PengbaoDrawerController? right;
-  final bool enabled;
 
   @override
   State<PengbaoContentSwipe> createState() => _PengbaoContentSwipeState();
@@ -516,15 +509,14 @@ class _PengbaoContentSwipeState extends State<PengbaoContentSwipe> {
 
   @override
   Widget build(BuildContext context) {
-    // Keep the same wrapper when disabled: swapping between the bare child and
-    // a GestureDetector would unmount the conversation list (and reset its
-    // scroll position) whenever a drawer toggles before a rebuild.
+    // Always wrapped (never swapped for the bare child): a drawer opening on
+    // top must not unmount the conversation list or reset its scroll position.
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: widget.enabled ? _start : null,
-      onHorizontalDragUpdate: widget.enabled ? _update : null,
-      onHorizontalDragEnd: widget.enabled ? _end : null,
-      onHorizontalDragCancel: widget.enabled ? _cancel : null,
+      onHorizontalDragStart: _start,
+      onHorizontalDragUpdate: _update,
+      onHorizontalDragEnd: _end,
+      onHorizontalDragCancel: _cancel,
       child: widget.child,
     );
   }

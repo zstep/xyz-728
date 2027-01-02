@@ -460,7 +460,7 @@ class ThemeColorOverrides {
 @immutable
 class ThemePaletteSpec {
   const ThemePaletteSpec({
-    this.seed = 0xFF4B67B4,
+    this.seed = 0xFF3D5FCC,
     this.seedDark,
     this.tintHue,
     this.tintChroma = 1.0,
@@ -487,7 +487,7 @@ class ThemePaletteSpec {
         throw FormatException('palette.$key is not supported');
       }
     }
-    final seed = raw['seed'] == null ? 0xFF4B67B4 : parseThemeHexColor(raw['seed']);
+    final seed = raw['seed'] == null ? 0xFF3D5FCC : parseThemeHexColor(raw['seed']);
     if (seed == null) throw const FormatException('palette.seed must be #RRGGBB');
     int? seedDark;
     if (raw['seedDark'] != null) {

@@ -5,7 +5,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1459,17 +1459,18 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
           ),
         );
     if (swipe) {
-      page = PengbaoContentSwipe(left: _drawer, right: _right, enabled: !_drawer.isOpen && !_right.isOpen, child: page);
+      page = PengbaoContentSwipe(left: _drawer, right: _right, child: page);
     }
 
     return Stack(
       fit: StackFit.expand,
       children: [
         page,
-        if (!_drawer.visible && !_right.visible) ...[
-          PengbaoEdgeSwipe(onOpen: _openDrawer),
-          PengbaoEdgeSwipe(right: true, onOpen: _openRight),
-        ],
+        // While a drawer is open its root-overlay scrim and panel sit above
+        // these strips, so they stay mounted and work again after it closes
+        // even if the tab rebuilt in the meantime.
+        PengbaoEdgeSwipe(onOpen: _openDrawer),
+        PengbaoEdgeSwipe(right: true, onOpen: _openRight),
         PengbaoDrawer(
           controller: _drawer,
           onClose: _closeDrawer,
@@ -1682,6 +1683,7 @@ class _SessionConversationBodyState extends State<_SessionConversationBody> {
       messages: messages,
       partialTail: partialTail,
       generating: generating,
+      tailTick: tailTick,
       scroll: widget.scroll,
       edges: widget.edges,
       itemBuilder: (context, message, streaming, partial) {
@@ -1725,6 +1727,7 @@ class _ChatMessageList extends StatefulWidget {
     required this.messages,
     required this.partialTail,
     required this.generating,
+    this.tailTick,
     required this.scroll,
     required this.edges,
     required this.itemBuilder,
@@ -1733,6 +1736,10 @@ class _ChatMessageList extends StatefulWidget {
   final List<CloudJson> messages;
   final bool partialTail;
   final bool generating;
+
+  /// Fires when only the streaming tail's text grew (no list rebuild). The
+  /// list listens to keep its history anchor fresh.
+  final ValueListenable<int>? tailTick;
   final ScrollController scroll;
   final ChatScrollEdges edges;
   final Widget Function(BuildContext context, CloudJson message, bool streaming, bool partial) itemBuilder;
@@ -1755,6 +1762,34 @@ class _ChatMessageListState extends State<_ChatMessageList> {
   ({Key key, double offset})? _anchor;
   bool _renderedSync = false;
   double? _viewport;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.tailTick?.addListener(_onTailTick);
+  }
+
+  @override
+  void didUpdateWidget(_ChatMessageList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tailTick != widget.tailTick) {
+      oldWidget.tailTick?.removeListener(_onTailTick);
+      widget.tailTick?.addListener(_onTailTick);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.tailTick?.removeListener(_onTailTick);
+    super.dispose();
+  }
+
+  /// A tail-only chunk skips this list's build, so [build] would not recapture
+  /// the anchor before the growing bubble relayouts; capture it here, while
+  /// the previous layout is still current.
+  void _onTailTick() {
+    if (!_follow) _anchor = _visibleAnchor();
+  }
 
   double? _adjust(ScrollMetrics oldPosition, ScrollMetrics newPosition, bool isScrolling, double velocity) {
     // The viewport can change while the composer grows (approval card, error

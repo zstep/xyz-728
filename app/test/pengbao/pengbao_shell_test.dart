@@ -384,6 +384,52 @@ void main() {
     expect(cache.chat('first', 'big'), isNull);
   });
 
+  test('chat cache lets a newer small write win over an older large snapshot', () async {
+    final dir = Directory.systemTemp.createTempSync('pengbao-cache-order-');
+    addTearDown(() {
+      PengbaoChatCache.closeInstance();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    var cache = await PengbaoChatCache.openForTest(
+      directory: dir.path,
+      maxEntries: 10,
+      maxBytes: 16 * 1024 * 1024,
+    );
+    final big = <String, dynamic>{
+      'items': [for (var i = 0; i < 4000; i++) '第 $i 条资料 ${'内容' * 8}'],
+    };
+    expect(pengbaoJsonBytesEstimate(big), greaterThan(PengbaoChatCache.largeWriteThreshold));
+
+    // Superseded while the large write is still debounced.
+    cache.saveLibrary('alice', big);
+    cache.saveLibrary('alice', {
+      'items': ['small'],
+    });
+    await cache.flush();
+    PengbaoChatCache.closeInstance();
+    cache = await PengbaoChatCache.openForTest(
+      directory: dir.path,
+      maxEntries: 10,
+      maxBytes: 16 * 1024 * 1024,
+    );
+    expect(cache.library('alice'), {
+      'items': ['small'],
+    });
+
+    // Superseded after the debounce fired and the old snapshot is in flight.
+    cache.saveLibrary('alice', big);
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    cache.saveLibrary('alice', {
+      'items': ['newer'],
+    });
+    await cache.flush();
+    PengbaoChatCache.closeInstance();
+    cache = await PengbaoChatCache.openForTest(directory: dir.path);
+    expect(cache.library('alice'), {
+      'items': ['newer'],
+    });
+  });
+
   test('chat cache reads rows written in the legacy schema format', () async {
     final dir = Directory.systemTemp.createTempSync('pengbao-cache-legacy-');
     addTearDown(() {
@@ -790,6 +836,31 @@ void main() {
       lessThanOrEqualTo(tester.getRect(_messageList).bottom + 1),
     );
 
+    // A small scroll keeps the streaming bubble in view: its growth still
+    // rebuilds only the tail, yet must hold the visible history in place.
+    await tester.drag(_messageList, const Offset(0, 80));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(_messageScroll(tester).pixels, greaterThan(30));
+    final nearAnchor = find.textContaining('[最新消息]');
+    expect(nearAnchor, findsOneWidget);
+    final nearAnchorY = tester.getRect(nearAnchor).top;
+    for (var i = 0; i < 4; i++) {
+      write('近底部流式 $i\n\n');
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, greaterThan(30));
+    expect(nearAnchor, findsOneWidget);
+    expect(tester.getRect(nearAnchor).top, closeTo(nearAnchorY, 1.5));
+    await tester.drag(_messageList, const Offset(0, -5000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(_messageScroll(tester).pixels, closeTo(0, 0.5));
+
     // Scroll back into history while the reply is still streaming.
     await tester.drag(_messageList, const Offset(0, 360));
     await tester.pump();
@@ -957,6 +1028,18 @@ void main() {
     await closeDrawer(tester);
     expect(find.byKey(const ValueKey('session-drawer')), findsNothing);
 
+    // Typing in the drawer rebuilds the tab while it is open; closing it must
+    // leave content swipes and edge strips working.
+    await drawer(tester);
+    await tester.enterText(find.byKey(const ValueKey('session-search')), '会话');
+    await settle(tester);
+    await closeDrawer(tester);
+    expect(find.byKey(const ValueKey('session-drawer')), findsNothing);
+    await tester.dragFrom(const Offset(180, 320), const Offset(180, 0));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('session-drawer')), findsOneWidget);
+    await closeDrawer(tester);
+
     // System back closes the drawer first.
     await drawer(tester);
     await tester.binding.handlePopRoute();
@@ -1076,5 +1159,6 @@ void main() {
       }
     }
   });
+
 
 }

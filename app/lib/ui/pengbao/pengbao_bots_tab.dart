@@ -2199,21 +2199,16 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
           ),
         );
     if (swipe) {
-      page = PengbaoContentSwipe(
-        left: _drawer,
-        right: _tasks,
-        enabled: !_drawer.isOpen && !_tasks.isOpen,
-        child: page,
-      );
+      page = PengbaoContentSwipe(left: _drawer, right: _tasks, child: page);
     }
     return Stack(
       fit: StackFit.expand,
       children: [
         page,
-        if (!_drawer.visible && !_tasks.visible) ...[
-          PengbaoEdgeSwipe(onOpen: _openDrawer),
-          PengbaoEdgeSwipe(right: true, onOpen: _openTasks),
-        ],
+        // A drawer's root-overlay scrim and panel cover these strips while it
+        // is open, so they can stay mounted across rebuilds.
+        PengbaoEdgeSwipe(onOpen: _openDrawer),
+        PengbaoEdgeSwipe(right: true, onOpen: _openTasks),
         PengbaoDrawer(
           controller: _drawer,
           onClose: _closeDrawer,

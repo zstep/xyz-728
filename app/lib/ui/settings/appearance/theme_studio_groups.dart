@@ -134,7 +134,7 @@ class StudioColorGroup extends _Group {
   static const _seeds = <(int, String, String, double)>[
     (0xFFA14732, '赤陶', 'Terracotta', 74),
     (0xFF2B6A58, '青瓷', 'Celadon', 162),
-    (0xFF4B67B4, '雾蓝', 'Mist Blue', 260),
+    (0xFF3D5FCC, '雾蓝', 'Mist Blue', 266),
     (0xFF0D736A, '矩阵青', 'Matrix Teal', 192),
     (0xFF9A5B1F, '琥珀', 'Amber', 52),
     (0xFF5F7A55, '苔绿', 'Moss', 140),
