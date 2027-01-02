@@ -10,15 +10,19 @@ import 'palette.dart';
 ///
 /// | 层级 | 用在哪 | 模糊 |
 /// |---|---|---|
-/// | [chrome] | 顶栏胶囊、圆钮、输入条、底栏 —— 浮在滚动内容上的 | 有 |
-/// | [sheet] | 底部弹层、菜单、抽屉 | 有 |
+/// | [chrome] | 顶栏胶囊、圆钮 | 有 |
+/// | [composer] | 输入条 —— 浮在滚动内容上的 | 有 |
+/// | [sheet] | 底部弹层、弹出菜单 | 有 |
+/// | [drawer] | 侧边栏全高面板(右侧投影) | 有 |
+/// | [bar] | 底栏悬浮胶囊 —— 静态玻璃 | 无 |
+/// | [popup] | 菜单、对话框 | 有 |
 /// | [card] | 设置卡、审批卡、工具组 —— 躺在页面背景上的 | 无 |
 /// | [pill] | 思考胶囊、模型胶囊、状态 chip —— 滚动列表里的小件 | 无 |
 ///
-/// 只有 chrome / sheet 真模糊:它们背后是会滚动的内容,模糊才有意义;
-/// card / pill 背后只是静态渐变,半透明白(或白光)就已经读作"磨砂",
-/// 再上 `BackdropFilter` 只是白白烧 GPU(列表里几十个就是几十次模糊)。
-enum GlassTier { chrome, sheet, card, pill }
+/// 只有 chrome / composer / sheet / drawer / popup 真模糊:它们背后是会滚动的内容,
+/// 模糊才有意义;bar / card / pill 背后只是静态渐变,半透明白(或白光)就已经读作
+/// "磨砂",再上 `BackdropFilter` 只是白白烧 GPU(列表里几十个就是几十次模糊)。
+enum GlassTier { chrome, composer, drawer, sheet, bar, popup, card, pill }
 
 /// 一种玻璃材质的全部参数。
 @immutable
@@ -28,6 +32,7 @@ class GlassStyle {
     required this.fallbackFill,
     required this.hairline,
     required this.rim,
+    this.rimBottom = const Color(0x00000000),
     this.blurSigma = 0,
     this.saturation = 1,
     this.hairlineWidth = 0.5,
@@ -48,6 +53,9 @@ class GlassStyle {
   /// 顶边高光起始色,向下 45% 处渐隐到透明 —— 光从上方打在玻璃边上。
   final Color rim;
 
+  /// 下缘反射高光起始色,从底边向上 35% 渐隐到透明 —— 玻璃下沿的一线反光。
+  final Color rimBottom;
+
   /// 高斯模糊 σ(逻辑像素)。0 = 不模糊。
   final double blurSigma;
 
@@ -64,6 +72,7 @@ class GlassStyle {
     Color? fallbackFill,
     Color? hairline,
     Color? rim,
+    Color? rimBottom,
     double? blurSigma,
     double? saturation,
     double? hairlineWidth,
@@ -74,6 +83,7 @@ class GlassStyle {
       fallbackFill: fallbackFill ?? this.fallbackFill,
       hairline: hairline ?? this.hairline,
       rim: rim ?? this.rim,
+      rimBottom: rimBottom ?? this.rimBottom,
       blurSigma: blurSigma ?? this.blurSigma,
       saturation: saturation ?? this.saturation,
       hairlineWidth: hairlineWidth ?? this.hairlineWidth,
@@ -87,6 +97,7 @@ class GlassStyle {
       fallbackFill: Color.lerp(a.fallbackFill, b.fallbackFill, t)!,
       hairline: Color.lerp(a.hairline, b.hairline, t)!,
       rim: Color.lerp(a.rim, b.rim, t)!,
+      rimBottom: Color.lerp(a.rimBottom, b.rimBottom, t)!,
       blurSigma: lerpDouble(a.blurSigma, b.blurSigma, t)!,
       saturation: lerpDouble(a.saturation, b.saturation, t)!,
       hairlineWidth: lerpDouble(a.hairlineWidth, b.hairlineWidth, t)!,
@@ -102,16 +113,26 @@ class GlassStyle {
       other.hairline == hairline &&
       other.hairlineWidth == hairlineWidth &&
       other.rim == rim &&
+      other.rimBottom == rimBottom &&
       other.blurSigma == blurSigma &&
       other.saturation == saturation &&
       listEquals(other.shadows, shadows);
 
   @override
-  int get hashCode =>
-      Object.hash(fill, fallbackFill, hairline, hairlineWidth, rim, blurSigma, saturation, Object.hashAll(shadows));
+  int get hashCode => Object.hash(
+    fill,
+    fallbackFill,
+    hairline,
+    hairlineWidth,
+    rim,
+    rimBottom,
+    blurSigma,
+    saturation,
+    Object.hashAll(shadows),
+  );
 }
 
-/// 页面材质扩展:背景渐变、光晕、用户气泡、四种玻璃。
+/// 页面材质扩展:背景渐变、光晕、用户气泡、Liquid Glass 各层材质。
 ///
 /// 与 `DshColors` 不同,这里**随 accent 变**(光晕与气泡带主色调),
 /// 也随"是否允许模糊"变。
@@ -122,10 +143,15 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
     required this.glowPrimary,
     required this.glowSecondary,
     required this.userBubble,
+    required this.userBubbleBorder,
     required this.onUserBubble,
     required this.scrim,
     required this.chrome,
+    required this.composer,
+    required this.drawer,
     required this.sheet,
+    required this.bar,
+    required this.popup,
     required this.card,
     required this.pill,
     this.accent = AppAccent.mist,
@@ -146,13 +172,20 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
 
   /// 用户气泡:比页面深一档的主色调("按进去"的软气泡)。
   final Color userBubble;
+
+  /// 用户气泡的细边:淡主色玻璃的高光边。
+  final Color userBubbleBorder;
   final Color onUserBubble;
 
   /// 抽屉 / 模态遮罩(已含透明度)。
   final Color scrim;
 
   final GlassStyle chrome;
+  final GlassStyle composer;
+  final GlassStyle drawer;
   final GlassStyle sheet;
+  final GlassStyle bar;
+  final GlassStyle popup;
   final GlassStyle card;
   final GlassStyle pill;
 
@@ -213,13 +246,17 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
 
   GlassStyle glass(GlassTier tier) => switch (tier) {
     GlassTier.chrome => chrome,
+    GlassTier.composer => composer,
+    GlassTier.drawer => drawer,
     GlassTier.sheet => sheet,
+    GlassTier.bar => bar,
+    GlassTier.popup => popup,
     GlassTier.card => card,
     GlassTier.pill => pill,
   };
 
-  /// 浅色:晨雾渐变 + 白玻璃。渐变、阴影、实色兜底跟配色的中性色走;
-  /// 玻璃本身是白的,高光也是白的 —— 换了配色,玻璃还是玻璃。
+  /// 浅色 Liquid Mist:雾白渐变 + 通透白玻璃。渐变、阴影、实色兜底跟配色的
+  /// 中性色走;玻璃本身是白的,高光也是白的 —— 换了配色,玻璃还是玻璃。
   factory DshSurfaces.light(AppAccent accent, {bool blurEnabled = true, bool hasWallpaper = false}) {
     final n = NeutralTones.forAccent(accent);
     final ink = n.shadowInk;
@@ -227,100 +264,206 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
     return DshSurfaces(
       backdropTop: n.mistTop,
       backdropBottom: n.mistBottom,
-      glowPrimary: accent.glow.withValues(alpha: 0.42),
-      glowSecondary: accent.haze.withValues(alpha: 0.38),
+      glowPrimary: accent.glow.withValues(alpha: 0.46),
+      glowSecondary: accent.haze.withValues(alpha: 0.36),
       userBubble: accent.bubble,
+      userBubbleBorder: accent.bubbleBorder,
       onUserBubble: n.ink,
       scrim: n.scrim.withValues(alpha: 0.32),
       accent: accent,
       blurEnabled: blurEnabled,
       hasWallpaper: hasWallpaper,
       chrome: GlassStyle(
-        fill: white.withValues(alpha: 0.70),
-        fallbackFill: n.mistLowest.withValues(alpha: 0.96),
-        hairline: ink.withValues(alpha: 0.08),
-        rim: white.withValues(alpha: 0.85),
-        blurSigma: 18,
-        saturation: 1.3,
+        fill: white.withValues(alpha: 0.54),
+        fallbackFill: const Color(0xFFF3F5FB).withValues(alpha: 0.96),
+        hairline: ink.withValues(alpha: 0.10),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.92),
+        rimBottom: white.withValues(alpha: 0.22),
+        blurSigma: 20,
+        saturation: 1.5,
         shadows: [
-          BoxShadow(color: ink.withValues(alpha: 0.08), blurRadius: 24, offset: const Offset(0, 8)),
-          BoxShadow(color: ink.withValues(alpha: 0.05), blurRadius: 3, offset: const Offset(0, 1)),
+          BoxShadow(color: ink.withValues(alpha: 0.08), blurRadius: 22, offset: const Offset(0, 6)),
+          BoxShadow(color: ink.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
         ],
       ),
-      sheet: GlassStyle(
-        fill: n.mistLow.withValues(alpha: 0.82),
-        fallbackFill: n.mistLow,
-        hairline: ink.withValues(alpha: 0.07),
-        rim: white.withValues(alpha: 0.90),
+      composer: GlassStyle(
+        fill: white.withValues(alpha: 0.58),
+        fallbackFill: const Color(0xFFF3F5FB).withValues(alpha: 0.97),
+        hairline: ink.withValues(alpha: 0.10),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.95),
+        rimBottom: white.withValues(alpha: 0.25),
         blurSigma: 24,
+        saturation: 1.5,
+        shadows: [
+          BoxShadow(color: ink.withValues(alpha: 0.09), blurRadius: 26, offset: const Offset(0, 8)),
+          BoxShadow(color: ink.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
+        ],
+      ),
+      drawer: GlassStyle(
+        fill: const Color(0xFFF7F9FF).withValues(alpha: 0.68),
+        fallbackFill: const Color(0xFFF4F6FD).withValues(alpha: 0.97),
+        hairline: ink.withValues(alpha: 0.10),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.95),
+        rimBottom: white.withValues(alpha: 0.18),
+        blurSigma: 28,
         saturation: 1.4,
-        shadows: [BoxShadow(color: ink.withValues(alpha: 0.10), blurRadius: 32, offset: const Offset(0, 8))],
+        shadows: [BoxShadow(color: ink.withValues(alpha: 0.16), blurRadius: 40, offset: const Offset(10, 0))],
+      ),
+      sheet: GlassStyle(
+        fill: const Color(0xFFF7F9FF).withValues(alpha: 0.72),
+        fallbackFill: const Color(0xFFF4F6FD).withValues(alpha: 0.97),
+        hairline: ink.withValues(alpha: 0.10),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.95),
+        rimBottom: white.withValues(alpha: 0.18),
+        blurSigma: 28,
+        saturation: 1.4,
+        shadows: [BoxShadow(color: ink.withValues(alpha: 0.12), blurRadius: 32, offset: const Offset(0, 8))],
+      ),
+      bar: GlassStyle(
+        fill: white.withValues(alpha: 0.58),
+        fallbackFill: const Color(0xFFF5F7FC).withValues(alpha: 0.97),
+        hairline: ink.withValues(alpha: 0.09),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.90),
+        rimBottom: white.withValues(alpha: 0.20),
+        shadows: [
+          BoxShadow(color: ink.withValues(alpha: 0.10), blurRadius: 26, offset: const Offset(0, 8)),
+          BoxShadow(color: ink.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
+        ],
+      ),
+      popup: GlassStyle(
+        fill: const Color(0xFFFAFBFF).withValues(alpha: 0.90),
+        fallbackFill: const Color(0xFFFAFBFF),
+        hairline: ink.withValues(alpha: 0.12),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.95),
+        rimBottom: white.withValues(alpha: 0.20),
+        blurSigma: 24,
+        saturation: 1.2,
+        shadows: [BoxShadow(color: ink.withValues(alpha: 0.14), blurRadius: 30, offset: const Offset(0, 10))],
       ),
       card: GlassStyle(
         fill: white.withValues(alpha: 0.62),
-        fallbackFill: white.withValues(alpha: 0.72),
-        hairline: ink.withValues(alpha: 0.06),
-        rim: white.withValues(alpha: 0.70),
+        fallbackFill: white.withValues(alpha: 0.78),
+        hairline: ink.withValues(alpha: 0.08),
+        rim: white.withValues(alpha: 0.72),
+        rimBottom: white.withValues(alpha: 0.12),
       ),
       pill: GlassStyle(
-        fill: white.withValues(alpha: 0.55),
-        fallbackFill: white.withValues(alpha: 0.66),
-        hairline: ink.withValues(alpha: 0.07),
-        rim: white.withValues(alpha: 0.75),
+        fill: white.withValues(alpha: 0.56),
+        fallbackFill: white.withValues(alpha: 0.72),
+        hairline: ink.withValues(alpha: 0.08),
+        rim: white.withValues(alpha: 0.78),
+        rimBottom: white.withValues(alpha: 0.10),
       ),
     );
   }
 
-  /// 深色:深海石板渐变 + 烟灰玻璃(石板与烟灰跟配色的中性色走)。
+  /// 深色 Liquid Mist:深海石板渐变 + 烟灰玻璃(石板与烟灰跟配色的中性色走)。
   factory DshSurfaces.dark(AppAccent accent, {bool blurEnabled = true, bool hasWallpaper = false}) {
     final n = NeutralTones.forAccent(accent);
     const white = Color(0xFFFFFFFF);
     const black = Color(0xFF000000);
-    // 雾蓝里是 OKLCH(0.30, 0.022, 266):比页面高一档的石板灰。
     final smoke = n.smoke;
     return DshSurfaces(
       backdropTop: n.nightTop,
       backdropBottom: n.nightBottom,
-      glowPrimary: accent.glowDark.withValues(alpha: 0.28),
+      glowPrimary: accent.glowDark.withValues(alpha: 0.32),
       glowSecondary: accent.hazeDark.withValues(alpha: 0.24),
       userBubble: accent.bubbleDark,
+      userBubbleBorder: accent.bubbleBorderDark,
       onUserBubble: n.paper,
       scrim: black.withValues(alpha: 0.48),
       accent: accent,
       blurEnabled: blurEnabled,
       hasWallpaper: hasWallpaper,
       chrome: GlassStyle(
-        fill: smoke.withValues(alpha: 0.72),
-        fallbackFill: smoke.withValues(alpha: 0.97),
-        hairline: white.withValues(alpha: 0.09),
-        rim: white.withValues(alpha: 0.12),
-        blurSigma: 18,
-        saturation: 1.2,
+        fill: smoke.withValues(alpha: 0.58),
+        fallbackFill: const Color(0xFF1E222B).withValues(alpha: 0.97),
+        hairline: white.withValues(alpha: 0.11),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.18),
+        rimBottom: white.withValues(alpha: 0.08),
+        blurSigma: 20,
+        saturation: 1.25,
         shadows: [
-          BoxShadow(color: black.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 8)),
-          BoxShadow(color: black.withValues(alpha: 0.25), blurRadius: 3, offset: const Offset(0, 1)),
+          BoxShadow(color: black.withValues(alpha: 0.38), blurRadius: 22, offset: const Offset(0, 6)),
+          BoxShadow(color: black.withValues(alpha: 0.25), blurRadius: 2, offset: const Offset(0, 1)),
         ],
       ),
-      sheet: GlassStyle(
-        fill: n.sheetDark.withValues(alpha: 0.86),
-        fallbackFill: n.sheetDark,
-        hairline: white.withValues(alpha: 0.08),
-        rim: white.withValues(alpha: 0.10),
+      composer: GlassStyle(
+        fill: smoke.withValues(alpha: 0.60),
+        fallbackFill: const Color(0xFF1E222B).withValues(alpha: 0.97),
+        hairline: white.withValues(alpha: 0.12),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.20),
+        rimBottom: white.withValues(alpha: 0.08),
         blurSigma: 24,
+        saturation: 1.25,
+        shadows: [
+          BoxShadow(color: black.withValues(alpha: 0.42), blurRadius: 26, offset: const Offset(0, 8)),
+          BoxShadow(color: black.withValues(alpha: 0.25), blurRadius: 2, offset: const Offset(0, 1)),
+        ],
+      ),
+      drawer: GlassStyle(
+        fill: const Color(0xFF1C2029).withValues(alpha: 0.72),
+        fallbackFill: const Color(0xFF191C23).withValues(alpha: 0.97),
+        hairline: white.withValues(alpha: 0.11),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.15),
+        rimBottom: white.withValues(alpha: 0.07),
+        blurSigma: 28,
         saturation: 1.2,
-        shadows: [BoxShadow(color: black.withValues(alpha: 0.40), blurRadius: 32, offset: const Offset(0, 8))],
+        shadows: [BoxShadow(color: black.withValues(alpha: 0.50), blurRadius: 40, offset: const Offset(10, 0))],
+      ),
+      sheet: GlassStyle(
+        fill: const Color(0xFF1C2029).withValues(alpha: 0.74),
+        fallbackFill: const Color(0xFF191C23).withValues(alpha: 0.97),
+        hairline: white.withValues(alpha: 0.11),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.15),
+        rimBottom: white.withValues(alpha: 0.07),
+        blurSigma: 28,
+        saturation: 1.2,
+        shadows: [BoxShadow(color: black.withValues(alpha: 0.45), blurRadius: 32, offset: const Offset(0, 8))],
+      ),
+      bar: GlassStyle(
+        fill: smoke.withValues(alpha: 0.58),
+        fallbackFill: const Color(0xFF1E222B).withValues(alpha: 0.97),
+        hairline: white.withValues(alpha: 0.11),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.18),
+        rimBottom: white.withValues(alpha: 0.08),
+        shadows: [BoxShadow(color: black.withValues(alpha: 0.45), blurRadius: 26, offset: const Offset(0, 8))],
+      ),
+      popup: GlassStyle(
+        fill: smoke.withValues(alpha: 0.90),
+        fallbackFill: smoke,
+        hairline: white.withValues(alpha: 0.12),
+        hairlineWidth: 0.75,
+        rim: white.withValues(alpha: 0.18),
+        rimBottom: white.withValues(alpha: 0.08),
+        blurSigma: 24,
+        saturation: 1.15,
+        shadows: [BoxShadow(color: black.withValues(alpha: 0.50), blurRadius: 30, offset: const Offset(0, 10))],
       ),
       card: GlassStyle(
-        fill: white.withValues(alpha: 0.05),
-        fallbackFill: white.withValues(alpha: 0.06),
-        hairline: white.withValues(alpha: 0.07),
-        rim: white.withValues(alpha: 0.06),
+        fill: white.withValues(alpha: 0.06),
+        fallbackFill: white.withValues(alpha: 0.08),
+        hairline: white.withValues(alpha: 0.10),
+        rim: white.withValues(alpha: 0.12),
+        rimBottom: white.withValues(alpha: 0.05),
       ),
       pill: GlassStyle(
-        fill: white.withValues(alpha: 0.06),
-        fallbackFill: white.withValues(alpha: 0.07),
-        hairline: white.withValues(alpha: 0.08),
-        rim: white.withValues(alpha: 0.08),
+        fill: white.withValues(alpha: 0.07),
+        fallbackFill: white.withValues(alpha: 0.09),
+        hairline: white.withValues(alpha: 0.10),
+        rim: white.withValues(alpha: 0.12),
+        rimBottom: white.withValues(alpha: 0.05),
       ),
     );
   }
@@ -332,10 +475,15 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
     Color? glowPrimary,
     Color? glowSecondary,
     Color? userBubble,
+    Color? userBubbleBorder,
     Color? onUserBubble,
     Color? scrim,
     GlassStyle? chrome,
+    GlassStyle? composer,
+    GlassStyle? drawer,
     GlassStyle? sheet,
+    GlassStyle? bar,
+    GlassStyle? popup,
     GlassStyle? card,
     GlassStyle? pill,
     AppAccent? accent,
@@ -349,10 +497,15 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
       glowPrimary: glowPrimary ?? this.glowPrimary,
       glowSecondary: glowSecondary ?? this.glowSecondary,
       userBubble: userBubble ?? this.userBubble,
+      userBubbleBorder: userBubbleBorder ?? this.userBubbleBorder,
       onUserBubble: onUserBubble ?? this.onUserBubble,
       scrim: scrim ?? this.scrim,
       chrome: chrome ?? this.chrome,
+      composer: composer ?? this.composer,
+      drawer: drawer ?? this.drawer,
       sheet: sheet ?? this.sheet,
+      bar: bar ?? this.bar,
+      popup: popup ?? this.popup,
       card: card ?? this.card,
       pill: pill ?? this.pill,
       accent: accent ?? this.accent,
@@ -372,10 +525,15 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
       glowPrimary: mix(glowPrimary, other.glowPrimary),
       glowSecondary: mix(glowSecondary, other.glowSecondary),
       userBubble: mix(userBubble, other.userBubble),
+      userBubbleBorder: mix(userBubbleBorder, other.userBubbleBorder),
       onUserBubble: mix(onUserBubble, other.onUserBubble),
       scrim: mix(scrim, other.scrim),
       chrome: GlassStyle.lerp(chrome, other.chrome, t),
+      composer: GlassStyle.lerp(composer, other.composer, t),
+      drawer: GlassStyle.lerp(drawer, other.drawer, t),
       sheet: GlassStyle.lerp(sheet, other.sheet, t),
+      bar: GlassStyle.lerp(bar, other.bar, t),
+      popup: GlassStyle.lerp(popup, other.popup, t),
       card: GlassStyle.lerp(card, other.card, t),
       pill: GlassStyle.lerp(pill, other.pill, t),
       accent: t < 0.5 ? accent : other.accent,
@@ -393,10 +551,15 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
       other.glowPrimary == glowPrimary &&
       other.glowSecondary == glowSecondary &&
       other.userBubble == userBubble &&
+      other.userBubbleBorder == userBubbleBorder &&
       other.onUserBubble == onUserBubble &&
       other.scrim == scrim &&
       other.chrome == chrome &&
+      other.composer == composer &&
+      other.drawer == drawer &&
       other.sheet == sheet &&
+      other.bar == bar &&
+      other.popup == popup &&
       other.card == card &&
       other.pill == pill &&
       other.accent == accent &&
@@ -411,10 +574,15 @@ class DshSurfaces extends ThemeExtension<DshSurfaces> {
     glowPrimary,
     glowSecondary,
     userBubble,
+    userBubbleBorder,
     onUserBubble,
     scrim,
     chrome,
+    composer,
+    drawer,
     sheet,
+    bar,
+    popup,
     card,
     pill,
     accent,

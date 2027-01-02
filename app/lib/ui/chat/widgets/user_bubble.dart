@@ -170,7 +170,10 @@ class UserBubble extends StatelessWidget {
     // Its own semantics node, carrying the text; a screen reader's long-press
     // opens the menu.
     final Decoration bubbleDecoration = themeStyle.pack == null
-        ? ShapeDecoration(color: surfaces.userBubble, shape: AppShape.bubble)
+        ? ShapeDecoration(
+            color: surfaces.userBubble,
+            shape: AppShape.outlined(surfaces.userBubbleBorder, radius: AppShape.lg, width: 0.8),
+          )
         : switch (bubbleVariant) {
             ThemeUserBubbleStyle.soft => ShapeDecoration(color: surfaces.userBubble, shape: themeStyle.bubbleShape()),
             ThemeUserBubbleStyle.outlined => ShapeDecoration(
@@ -210,7 +213,7 @@ class UserBubble extends StatelessWidget {
           decoration: bubbleDecoration,
           child: Padding(
             padding: themeStyle.pack == null
-                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
+                ? const EdgeInsets.symmetric(horizontal: 14, vertical: 9)
                 : EdgeInsets.symmetric(
                     horizontal: themeStyle.shapes.bubblePadH,
                     vertical: themeStyle.shapes.bubblePadV,

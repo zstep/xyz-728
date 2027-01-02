@@ -59,6 +59,8 @@ class AppAccent {
     required this.tintChroma,
     required this.haze,
     required this.hazeDark,
+    this.customBubbleBorder,
+    this.customBubbleBorderDark,
   });
 
   /// 持久化键:预设名,或 [customId] / [wallpaperId]。
@@ -89,9 +91,19 @@ class AppAccent {
   final Color container;
   final Color onContainer;
 
-  /// 浅色用户气泡:比页面深一档(OKLCH L 0.918),像轻轻按进纸里的一块。
-  /// 气泡里只用主文字 / 次级文字(≥ 5.8),三级文字和主色在这里不过 AA。
+  /// 浅色用户气泡:比页面深一档,像轻轻按进纸里的一块。
+  /// 气泡里只用主文字 / 次级文字,三级文字和主色在这里不过 AA。
   final Color bubble;
+
+  /// 预设手调的气泡细边;null 时由气泡色与主色混出。
+  final Color? customBubbleBorder;
+  final Color? customBubbleBorderDark;
+
+  /// 浅色气泡的淡主色细边(高光边);预设可手调,其余由气泡色与主色混出。
+  Color get bubbleBorder => customBubbleBorder ?? Color.lerp(bubble, seed, 0.39)!;
+
+  /// 深色气泡的淡主色细边。
+  Color get bubbleBorderDark => customBubbleBorderDark ?? Color.lerp(bubbleDark, seedDark, 0.40)!;
 
   /// 浅色背景光晕(使用时再乘透明度)。
   final Color glow;
@@ -126,18 +138,20 @@ class AppAccent {
   /// 默认:雾蓝。DeepSeek 色相,低彩度。
   static const mist = AppAccent(
     id: 'mist',
-    seed: Color(0xFF4B67B4),
-    pressed: Color(0xFF3D569D),
-    container: Color(0xFFDEE8FF),
-    onContainer: Color(0xFF213262),
-    bubble: Color(0xFFD9E4FD),
+    seed: Color(0xFF3D5FCC),
+    pressed: Color(0xFF304EB3),
+    container: Color(0xFFDCE6FF),
+    onContainer: Color(0xFF1B2E66),
+    bubble: Color(0xFFC4D5FF),
+    customBubbleBorder: Color(0xFF8FA9EA),
     glow: Color(0xFFABC3FC),
-    seedDark: Color(0xFF97B1F0),
-    pressedDark: Color(0xFF859EDC),
-    onSeedDark: Color(0xFF121C34),
-    containerDark: Color(0xFF2E3C5F),
-    onContainerDark: Color(0xFFD8E1F6),
-    bubbleDark: Color(0xFF293144),
+    seedDark: Color(0xFF9DB8FF),
+    pressedDark: Color(0xFF8AA5EB),
+    onSeedDark: Color(0xFF0E1B3D),
+    containerDark: Color(0xFF2B3A63),
+    onContainerDark: Color(0xFFD9E3FF),
+    bubbleDark: Color(0xFF34456F),
+    customBubbleBorderDark: Color(0xFF5A72AE),
     glowDark: Color(0xFF51679D),
     tintHue: NeutralTones.baseHue,
     tintChroma: 1,
@@ -336,14 +350,14 @@ class AppAccent {
 
   // ══ 现推:自定义、跟随壁纸 ═══════════════════════════════════════════
 
-  /// 强调彩度上限:再高就不"静"了(雾蓝 0.125)。
-  static const maxChroma = 0.13;
+  /// 强调彩度上限:再高就不"静"了(Liquid Mist 的雾蓝为 0.174)。
+  static const maxChroma = 0.18;
 
   /// 色相条、推荐色的明度(与雾蓝相同)。
-  static const lightSeedL = 0.53;
+  static const lightSeedL = 0.522;
 
-  /// 深色主色比浅色主色亮多少(雾蓝 0.53 → 0.764)。
-  static const darkLift = 0.234;
+  /// 深色主色比浅色主色亮多少(Liquid Mist 0.522 → 0.789)。
+  static const darkLift = 0.267;
 
   /// 由任意一个颜色推出整套配色:取它的色相、彩度(封顶 [maxChroma])和
   /// 明度(限在 0.30–0.60,深色再提 [darkLift]),按上面那张表推出各个
@@ -364,12 +378,12 @@ class AppAccent {
     final o = Oklch.fromColor(pick);
     final c = math.min(o.c, maxChroma);
     final h = o.h;
-    final k = math.min(1.0, c / 0.1255);
+    final k = math.min(1.0, c / 0.1735);
     final tintChroma = 0.8 * k;
     final neutrals = NeutralTones.of(tintHue: h, tintChroma: tintChroma);
     Color tone(double l, double ratio) => Oklch(l, c * ratio, h).toColor();
 
-    final onSeedDark = tone(0.231, 0.39);
+    final onSeedDark = tone(0.2327, 0.39);
     final lightL = o.l.clamp(0.30, 0.60);
     final seed = guard(
       Oklch(lightL, c, h),
@@ -378,7 +392,7 @@ class AppAccent {
       onAccent: const Color(0xFFFFFFFF),
     );
     final seedDark = guard(
-      Oklch(math.min(0.93, lightL + darkLift), c * 0.76, h),
+      Oklch(math.min(0.95, lightL + darkLift), c * 0.61, h),
       brightness: Brightness.dark,
       surface: neutrals.nightHighest,
       onAccent: onSeedDark,
@@ -390,16 +404,18 @@ class AppAccent {
       label: label,
       seed: seed,
       pressed: tone(sl - 0.06, 0.95),
-      container: tone(0.93, 0.26),
-      onContainer: tone(0.33, 0.70),
-      bubble: tone(0.918, 0.29),
-      glow: tone(0.819, 0.68),
+      container: tone(0.925, 0.206),
+      onContainer: tone(0.3206, 0.586),
+      bubble: tone(0.874, 0.353),
+      customBubbleBorder: Color.lerp(tone(0.874, 0.353), seed, 0.39),
+      glow: tone(0.8195, 0.49),
       seedDark: seedDark,
-      pressedDark: tone(sdl - 0.06, 0.76),
+      pressedDark: tone(sdl - 0.06, 0.61),
       onSeedDark: onSeedDark,
-      containerDark: tone(0.361, 0.51),
-      onContainerDark: tone(0.909, 0.24),
-      bubbleDark: tone(0.314, 0.29),
+      containerDark: tone(0.3566, 0.427),
+      onContainerDark: tone(0.917, 0.23),
+      bubbleDark: tone(0.3965, 0.43),
+      customBubbleBorderDark: Color.lerp(tone(0.3965, 0.43), seedDark, 0.40),
       glowDark: tone(0.52, 0.72),
       tintHue: h,
       tintChroma: tintChroma,

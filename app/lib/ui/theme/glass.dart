@@ -28,6 +28,7 @@ extension GlassFinishPainters on GlassFinish {
     hairline: style.hairline,
     hairlineWidth: style.hairlineWidth,
     rim: style.rim,
+    rimBottom: style.rimBottom,
     textDirection: direction,
   );
 
@@ -50,8 +51,10 @@ extension GlassFinishPainters on GlassFinish {
 ///
 /// ## 性能约定
 ///
-/// - 只有 [GlassTier.chrome] / [GlassTier.sheet] 默认真模糊;同屏真模糊的
-///   元素控制在 3 个以内(顶栏、输入条、弹层)。
+/// - 只有 [GlassTier.chrome] / [GlassTier.composer] / [GlassTier.drawer] /
+///   [GlassTier.sheet] / [GlassTier.popup] 会真模糊;同屏真模糊控制在 3 个以内
+///   (顶栏、输入条、停稳后的抽屉或弹层)。[GlassTier.bar] / [GlassTier.card] /
+///   [GlassTier.pill] 是静态玻璃:半透明填充 + 发丝线 + 高光,不创建 BackdropFilter。
 /// - 同屏多个**互不重叠**的模糊件(顶栏左圆钮 + 标题胶囊 + 右圆钮)放进同一个
 ///   `BackdropGroup`,并传 [grouped] = true,引擎只采一次背景。
 /// - 模糊用 `ImageFilterConfig.blur(bounded: true)`:采样不越出形状边界,
@@ -127,7 +130,9 @@ class GlassSurface extends StatelessWidget {
   BorderRadiusGeometry get _radius =>
       borderRadius ??
       switch (tier) {
-        GlassTier.chrome || GlassTier.sheet => AppShape.radiusXl,
+        GlassTier.chrome || GlassTier.composer || GlassTier.drawer || GlassTier.sheet || GlassTier.popup =>
+          AppShape.radiusXl,
+        GlassTier.bar => AppShape.radiusLg,
         GlassTier.card => AppShape.radiusMd,
         GlassTier.pill => AppShape.radiusLg,
       };
@@ -356,6 +361,7 @@ class _GlassEdgePainter extends CustomPainter {
     required this.hairline,
     required this.hairlineWidth,
     required this.rim,
+    required this.rimBottom,
     required this.textDirection,
   });
 
@@ -363,6 +369,7 @@ class _GlassEdgePainter extends CustomPainter {
   final Color hairline;
   final double hairlineWidth;
   final Color rim;
+  final Color rimBottom;
   final TextDirection? textDirection;
 
   @override
@@ -406,6 +413,22 @@ class _GlassEdgePainter extends CustomPainter {
         canvas.drawPath(path!, highlight);
       }
     }
+    if (rimBottom.a > 0) {
+      final reflection = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(width, 0.8)
+        ..shader = LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [rimBottom, rimBottom.withValues(alpha: 0)],
+          stops: const [0, 0.35],
+        ).createShader(rect);
+      if (exactRRect != null) {
+        canvas.drawRRect(exactRRect, reflection);
+      } else {
+        canvas.drawPath(path!, reflection);
+      }
+    }
   }
 
   @override
@@ -414,6 +437,7 @@ class _GlassEdgePainter extends CustomPainter {
       old.hairline != hairline ||
       old.hairlineWidth != hairlineWidth ||
       old.rim != rim ||
+      old.rimBottom != rimBottom ||
       old.textDirection != textDirection;
 }
 

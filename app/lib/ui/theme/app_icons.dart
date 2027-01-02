@@ -520,6 +520,9 @@ abstract final class AppIcons {
   static const hive = DshGlyphs.graph;
   static const conversations = DshGlyphs.chats;
   static const chat = DshGlyphs.chatCircle;
+
+  /// 选中态的会话页签(同骨架 Fill)。
+  static const chatActive = DshGlyphs.chatCircleFill;
   static const announcement = DshGlyphs.megaphone;
   static const nameTag = DshGlyphs.identificationBadge;
   static const botRole = DshGlyphs.briefcase;

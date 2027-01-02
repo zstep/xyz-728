@@ -9,9 +9,11 @@ import 'dart:io';
 import 'package:dsh_app/pengbao/pengbao_chat_cache.dart';
 import 'package:dsh_app/pengbao/pengbao_service.dart';
 import 'package:dsh_app/pengbao/pengbao_update.dart';
+import 'package:dsh_app/ui/chat/chat_header.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/common/pressable.dart';
 import 'package:dsh_app/ui/pengbao/pengbao_home.dart';
+import 'package:dsh_app/ui/pengbao/pengbao_widgets.dart';
 import 'package:dsh_app/ui/settings/appearance/appearance_page.dart' show PalettePicker;
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
@@ -494,11 +496,11 @@ void main() {
 
     // A later refresh failure keeps the already-shown content and explains it.
     await drawer(tester);
-    await tapMobile(tester, find.byKey(const ValueKey('session-refresh')));
+    await tapDrawerMore(tester, 'session-refresh');
     await closeDrawer(tester);
     server.failChat = true;
     await drawer(tester);
-    await tapMobile(tester, find.byKey(const ValueKey('session-refresh')));
+    await tapDrawerMore(tester, 'session-refresh');
     await closeDrawer(tester);
     await settle(tester);
     expect(find.text('fresh answer'), findsOneWidget);
@@ -867,7 +869,7 @@ void main() {
 
     // Refreshing the conversation rebuilds the body without moving the reader.
     await drawer(tester);
-    await tapMobile(tester, find.byKey(const ValueKey('session-refresh')));
+    await tapDrawerMore(tester, 'session-refresh');
     await closeDrawer(tester);
     await settle(tester);
     expect(_messageScroll(tester).pixels, closeTo(held, 1));
@@ -932,4 +934,147 @@ void main() {
     await settle(tester);
     expect(tester.getRect(find.textContaining(anchor).first).top, closeTo(anchorY, 1.5));
   });
+  testWidgets('shell drawers are full-height overlays that cover and block the bottom bar', (tester) async {
+    await pumpMobile(tester, service);
+    final headerBefore = tester.widget<ChatHeader>(find.byType(ChatHeader));
+    // Full-content swipe also starts on the header area.
+    await tester.dragFrom(const Offset(180, 70), const Offset(180, 0));
+    await settle(tester);
+    final rect = tester.getRect(find.byKey(const ValueKey('session-drawer')));
+    expect(rect.top, 0);
+    expect(rect.bottom, 844);
+    expect(rect.left, 0);
+    expect(rect.width, closeTo((390 * 0.86).clamp(320.0, 380.0), 0.5));
+    // Opening the drawer does not rebuild the chat page.
+    expect(identical(tester.widget<ChatHeader>(find.byType(ChatHeader)), headerBefore), isTrue);
+    // The bottom bar is covered by the drawer and the scrim: not hit-testable,
+    // and tapping its old spot neither switches tab nor dismisses via the bar.
+    expect(find.byKey(const ValueKey('pengbao-nav-sessions')).hitTestable(), findsNothing);
+    await tester.tapAt(const Offset(195, 818));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('session-drawer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bots-title')), findsNothing);
+    await closeDrawer(tester);
+    expect(find.byKey(const ValueKey('session-drawer')), findsNothing);
+
+    // System back closes the drawer first.
+    await drawer(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byKey(const ValueKey('session-drawer')), findsNothing);
+
+    // The right task panel is a full-height overlay too.
+    await tester.dragFrom(const Offset(270, 320), const Offset(-180, 0));
+    await settle(tester);
+    final tasks = tester.getRect(find.byKey(const ValueKey('session-tasks-panel')));
+    expect(tasks.top, 0);
+    expect(tasks.bottom, 844);
+    expect(tasks.right, 390);
+    await closeDrawer(tester);
+    expect(find.byKey(const ValueKey('session-tasks-panel')), findsNothing);
+
+    await switchTab(tester, 'Bots');
+    await botsDrawer(tester);
+    final botsRect = tester.getRect(find.byKey(const ValueKey('bots-drawer')));
+    expect(botsRect.top, 0);
+    expect(botsRect.bottom, 844);
+    expect(find.byKey(const ValueKey('pengbao-nav-bots')).hitTestable(), findsNothing);
+    await closeDrawer(tester);
+    await tester.dragFrom(const Offset(382, 320), const Offset(-160, 0));
+    await settle(tester);
+    final botTasks = tester.getRect(find.byKey(const ValueKey('bots-tasks-panel')));
+    expect(botTasks.top, 0);
+    expect(botTasks.bottom, 844);
+    expect(botTasks.right, 390);
+  });
+
+  testWidgets('switching tabs keeps the cached theme and hidden tabs skip stream rebuilds', (tester) async {
+    await pumpMobile(tester, service);
+    final ctx = tester.element(find.byKey(const ValueKey('pengbao-nav-sessions')));
+    final themeBefore = Theme.of(ctx);
+    final surfacesBefore = DshSurfaces.of(ctx);
+    await switchTab(tester, '发现');
+    await switchTab(tester, 'Bots');
+    await switchTab(tester, '会话');
+    final after = tester.element(find.byKey(const ValueKey('pengbao-nav-sessions')));
+    expect(identical(Theme.of(after), themeBefore), isTrue);
+    expect(identical(DshSurfaces.of(after), surfacesBefore), isTrue);
+  });
+
+  testWidgets('hidden tabs do not rebuild for streaming ticks until visible again', (tester) async {
+    final tick = ValueNotifier<int>(0);
+    addTearDown(tick.dispose);
+    var builds = 0;
+    var live = false;
+    late StateSetter setOuter;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            setOuter = setState;
+            return TickerMode(
+              enabled: live,
+              child: PengbaoLiveValueListenableBuilder<int>(
+                valueListenable: tick,
+                builder: (context, value) {
+                  builds++;
+                  return Text('value $value', textDirection: TextDirection.ltr);
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    final hiddenBuilds = builds;
+    tick.value++;
+    await tester.pump();
+    expect(builds, hiddenBuilds, reason: 'offstage tab ignores stream ticks');
+    live = true;
+    setOuter(() {});
+    await tester.pump();
+    expect(builds, greaterThan(hiddenBuilds));
+    expect(find.text('value 1'), findsOneWidget);
+    final visibleBuilds = builds;
+    tick.value++;
+    await tester.pump();
+    expect(builds, visibleBuilds + 1);
+    expect(find.text('value 2'), findsOneWidget);
+  });
+
+  testWidgets('shell drawer blurs only after it settles', (tester) async {
+    await pumpMobile(tester, service);
+    await tester.tap(find.byKey(const ValueKey('chat-menu')));
+    await tester.pump();
+    final drawer = find.byKey(const ValueKey('session-drawer'));
+    expect(drawer, findsOneWidget);
+    BackdropFilter filter() =>
+        tester.widget<BackdropFilter>(find.descendant(of: drawer, matching: find.byType(BackdropFilter)));
+    expect(filter().enabled, isFalse, reason: 'the opening motion stays opaque');
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(filter().enabled, isFalse, reason: 'sampling stays off while moving');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(filter().enabled, isTrue, reason: 'glass appears after the drawer settles');
+    await settle(tester);
+
+    // Closing drops the blur on the first moving frame.
+    await tester.tapAt(const Offset(382, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(filter().enabled, isFalse, reason: 'closing motion drops the blur');
+    await settle(tester);
+    expect(find.byKey(const ValueKey('session-drawer')), findsNothing);
+  });
+
+  test('pengbao phone UI copy has no desktop-parity design notes', () {
+    final root = Directory('lib/ui/pengbao');
+    for (final entity in root.listSync().whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final text = entity.readAsStringSync();
+      for (final phrase in ['与桌面端一致', '与电脑端一致', '和桌面端一致']) {
+        expect(text.contains(phrase), isFalse, reason: '${entity.path}: $phrase');
+      }
+    }
+  });
+
 }

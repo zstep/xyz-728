@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../pengbao/pengbao_service.dart';
@@ -193,21 +194,35 @@ class PengbaoDrawerController extends ChangeNotifier {
   }
 }
 
-/// A drawer over the tab it belongs to, animated from a [PengbaoDrawerController]
-/// so content swipes move it with the finger.
+/// Width of a shell drawer: left 86% clamped 320–380, right 84% clamped
+/// 280–360, never wider than 92% of the screen. Shared by the drawer panel and
+/// the content swipe so the finger travel matches the panel.
+double pengbaoDrawerWidth(BuildContext context, {bool right = false, double? explicit}) =>
+    _pengbaoDrawerWidthFor(MediaQuery.sizeOf(context).width, right: right, explicit: explicit);
+
+double _pengbaoDrawerWidthFor(double screenWidth, {bool right = false, double? explicit}) {
+  final width = explicit ?? (right ? (screenWidth * 0.84).clamp(280.0, 360.0) : (screenWidth * 0.86).clamp(320.0, 380.0));
+  return width.clamp(0.0, screenWidth * 0.92);
+}
+
+/// A full-height shell drawer rendered in the root [Overlay], above the tab
+/// content and the bottom bar. It is mounted by the tab that owns its content
+/// (so tab state keeps driving the list) and slides with [Transform.translate]
+/// (paint-only), with a [SlidingGlass] that stays opaque while moving and blurs
+/// only after it settles. The scrim covers the whole screen and the bottom bar.
 class PengbaoDrawer extends StatefulWidget {
   const PengbaoDrawer({
     super.key,
     required this.controller,
     required this.onClose,
-    required this.child,
+    required this.builder,
     this.width,
     this.drawerKey,
   });
 
   final PengbaoDrawerController controller;
   final VoidCallback onClose;
-  final Widget child;
+  final WidgetBuilder builder;
   final double? width;
   final Key? drawerKey;
 
@@ -215,10 +230,13 @@ class PengbaoDrawer extends StatefulWidget {
   State<PengbaoDrawer> createState() => _PengbaoDrawerState();
 }
 
-class _PengbaoDrawerState extends State<PengbaoDrawer> with SingleTickerProviderStateMixin {
+class _PengbaoDrawerState extends State<PengbaoDrawer> with TickerProviderStateMixin {
   late final AnimationController _anim = AnimationController(vsync: this);
+  late final AnimationController _held = AnimationController(vsync: this);
+  final _portal = OverlayPortalController();
   bool _wasDragging = false;
   double _target = 0;
+  bool _tickersEnabled = true;
 
   bool get _right => widget.controller.right;
 
@@ -226,6 +244,28 @@ class _PengbaoDrawerState extends State<PengbaoDrawer> with SingleTickerProvider
   void initState() {
     super.initState();
     widget.controller.addListener(_onController);
+    _anim.addStatusListener(_onStatus);
+    if (widget.controller.isOpen || widget.controller.dragging) {
+      _portal.show();
+      _anim.value = widget.controller.dragging ? widget.controller.progress : 1;
+      _target = _anim.value >= 1 ? 1 : 0;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickersEnabled = TickerMode.valuesOf(context).enabled;
+    if (!_tickersEnabled &&
+        _portal.isShowing &&
+        !widget.controller.isOpen &&
+        !widget.controller.dragging) {
+      // The tab was hidden mid-close: its ticker is muted, so finish at once.
+      _anim.value = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _hide();
+      });
+    }
   }
 
   @override
@@ -240,86 +280,167 @@ class _PengbaoDrawerState extends State<PengbaoDrawer> with SingleTickerProvider
   @override
   void dispose() {
     widget.controller.removeListener(_onController);
+    _anim.removeStatusListener(_onStatus);
     _anim.dispose();
+    _held.dispose();
     super.dispose();
   }
 
   void _onController() {
+    if (!mounted) return;
     final c = widget.controller;
     if (c.dragging) {
       _wasDragging = true;
       if (_anim.isAnimating) _anim.stop();
       _anim.value = c.progress;
-      if (mounted) setState(() {});
+      if (_held.value != 1) _held.value = 1;
+      if (!_portal.isShowing) _portal.show();
       return;
     }
+    if (_held.value != 0) _held.value = 0;
     final next = c.isOpen ? 1.0 : 0.0;
     if (_wasDragging || next != _target) {
       _wasDragging = false;
       _target = next;
-      if (_anim.value != next) {
-        _anim.animateTo(
-          next,
-          duration: AppMotion.of(context, AppMotion.emphasized),
-          curve: AppMotion.glide,
-        );
+      if (next > 0 && !_portal.isShowing) _portal.show();
+      if (next == 0 && !_tickersEnabled) {
+        _anim.value = 0;
+        _hide();
+      } else if (_anim.value != next) {
+        final duration = AppMotion.of(context, AppMotion.emphasized);
+        if (next == 0) {
+          // animateBack keeps the status reverse so SlidingGlass stays opaque
+          // for the whole closing motion.
+          _anim.animateBack(0, duration: duration, curve: AppMotion.glide);
+        } else {
+          _anim.animateTo(1, duration: duration, curve: AppMotion.glide);
+        }
+      } else if (next == 0) {
+        _hide();
       }
     }
-    if (mounted) setState(() {});
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (_anim.value == 0 &&
+        !_anim.isAnimating &&
+        !widget.controller.dragging &&
+        !widget.controller.isOpen) {
+      _hide();
+    }
+  }
+
+  void _hide() {
+    if (_portal.isShowing) _portal.hide();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _anim,
-      builder: (context, _) {
-        final progress = widget.controller.dragging ? widget.controller.progress : _anim.value;
-        if (progress <= 0 && !widget.controller.dragging && _anim.value <= 0) {
-          return const SizedBox.shrink();
-        }
-        final theme = Theme.of(context);
-        final size = MediaQuery.sizeOf(context);
-        final w = widget.width ?? (size.width * 0.84).clamp(280.0, 360.0);
-        final left = _right ? size.width - w * progress : -w + w * progress;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            GestureDetector(
-              onTap: widget.onClose,
-              behavior: HitTestBehavior.opaque,
-              child: ColoredBox(color: Color.fromARGB((0x66 * progress).round(), 0, 0, 0)),
-            ),
-            Positioned(
-              top: 0,
-              bottom: 0,
-              width: w,
-              left: left,
-              child: Material(
-                key: widget.drawerKey,
-                color: theme.colorScheme.surface,
-                elevation: 12,
-                borderRadius: BorderRadius.horizontal(
-                  left: _right ? const Radius.circular(0) : const Radius.circular(22),
-                  right: _right ? const Radius.circular(22) : const Radius.circular(0),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SafeArea(
-                  left: !_right,
-                  right: _right,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onHorizontalDragEnd: (details) {
-                      final velocity = details.primaryVelocity ?? 0;
-                      if (_right ? velocity > 180 : velocity < -180) widget.onClose();
-                    },
-                    child: widget.child,
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: _portal,
+    overlayLocation: OverlayChildLocation.rootOverlay,
+    overlayChildBuilder: _overlay,
+    child: const SizedBox.shrink(),
+  );
+
+  Widget _overlay(BuildContext overlayContext) {
+    final surfaces = DshSurfaces.of(overlayContext);
+    final scrim = surfaces.scrim;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final screenWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final width = _pengbaoDrawerWidthFor(screenWidth, right: _right, explicit: widget.width);
+        final panel = _panel(context, width);
+        return AnimatedBuilder(
+          animation: Listenable.merge([_anim, widget.controller]),
+          child: panel,
+          builder: (context, child) {
+            final progress = (widget.controller.dragging ? widget.controller.progress : _anim.value).clamp(0.0, 1.0);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    ignoring: progress == 0,
+                    child: GestureDetector(
+                      onTap: widget.onClose,
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      child: ColoredBox(
+                        color: scrim.withValues(alpha: scrim.a * progress),
+                        child: progress == 0
+                            ? null
+                            : Padding(
+                                padding: _right ? EdgeInsets.only(right: width) : EdgeInsets.only(left: width),
+                                child: Semantics(
+                                  container: true,
+                                  button: true,
+                                  label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+                                  onTap: widget.onClose,
+                                  onDismiss: widget.onClose,
+                                ),
+                              ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ],
+                // 位移只走 Transform(paint-only):每帧改 Positioned.left 会让
+                // Stack 与整块抽屉重新布局,拖动时白白多一层成本。
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  width: width,
+                  left: _right ? null : 0,
+                  right: _right ? 0 : null,
+                  child: Transform.translate(
+                    offset: Offset((progress - 1) * (width + 24) * (_right ? -1 : 1), 0),
+                    child: child,
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _panel(BuildContext overlayContext, double width) {
+    final radius = BorderRadius.horizontal(
+      left: _right ? Radius.zero : const Radius.circular(AppShape.xl),
+      right: _right ? const Radius.circular(AppShape.xl) : Radius.zero,
+    );
+    final content = Material(
+      type: MaterialType.transparency,
+      child: FocusScope(
+        child: SafeArea(
+          left: !_right,
+          right: _right,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragEnd: (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (_right ? velocity > 180 : velocity < -180) widget.onClose();
+            },
+            child: widget.builder(overlayContext),
+          ),
+        ),
+      ),
+    );
+    return RepaintBoundary(
+      child: SizedBox(
+        key: widget.drawerKey,
+        width: width,
+        height: double.infinity,
+        child: SlidingGlass(
+          motion: _anim,
+          held: _held,
+          tier: GlassTier.drawer,
+          borderRadius: radius,
+          child: content,
+        ),
+      ),
     );
   }
 }
@@ -376,8 +497,7 @@ class _PengbaoContentSwipeState extends State<PengbaoContentSwipe> {
     }
     final target = _target;
     if (target == null) return;
-    final width = MediaQuery.sizeOf(context).width;
-    final span = (width * 0.82).clamp(180.0, 420.0);
+    final span = pengbaoDrawerWidth(context, right: target.right);
     target.dragTo(_dx.abs() / span);
   }
 
@@ -490,10 +610,10 @@ class PengbaoDrawerFooter extends StatelessWidget {
     final colors = DshColors.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: colors.textTertiary.withValues(alpha: 0.16))),
+        border: Border(top: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.8), width: 0.75)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         child: Row(
           children: [
             CircleAvatar(
@@ -515,7 +635,7 @@ class PengbaoDrawerFooter extends StatelessWidget {
                         height: 7,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: online ? Colors.green : colors.textTertiary,
+                          color: online ? colors.success : colors.textTertiary,
                         ),
                       ),
                       const SizedBox(width: 5),
@@ -551,7 +671,56 @@ class PengbaoDrawerFooter extends StatelessWidget {
   }
 }
 
-/// A quiet row in a shell drawer.
+/// A 44dp primary circular key in a drawer header (new chat / new thread).
+class PengbaoPrimaryKey extends StatelessWidget {
+  const PengbaoPrimaryKey({
+    super.key,
+    required this.buttonKey,
+    required this.tooltip,
+    required this.icon,
+    this.onPressed,
+  });
+
+  final Key? buttonKey;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        child: Material(
+          color: enabled ? scheme.primary : scheme.onSurface.withValues(alpha: 0.10),
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: buttonKey,
+            customBorder: const CircleBorder(),
+            onTap: onPressed,
+            child: SizedBox.square(
+              dimension: 44,
+              child: Icon(
+                icon,
+                size: 22,
+                color: enabled ? scheme.onPrimary : scheme.onSurface.withValues(alpha: 0.38),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A quiet row in a shell drawer: 52dp tall, 32dp icon tile, selected as a
+/// primary@12% capsule with a hairline edge. Selectable rows carry no chevron.
 class PengbaoSideRow extends StatelessWidget {
   const PengbaoSideRow({
     super.key,
@@ -578,64 +747,142 @@ class PengbaoSideRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
+    final primary = theme.colorScheme.primary;
     final fg = muted ? colors.textTertiary : theme.colorScheme.onSurface;
+    final radius = BorderRadius.circular(AppShape.lg);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: Material(
-        color: selected ? theme.colorScheme.primary.withValues(alpha: 0.14) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        color: selected ? primary.withValues(alpha: 0.12) : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: selected ? BorderSide(color: primary.withValues(alpha: 0.22), width: 0.75) : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(
-              children: [
-                leading ??
-                    SizedBox(
-                      width: 34,
-                      height: 34,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(icon, size: 18, color: fg),
-                      ),
-                    ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: fg,
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                children: [
+                  leading ??
+                      SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? primary.withValues(alpha: 0.14)
+                                : theme.colorScheme.onSurface.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(AppShape.sm),
+                          ),
+                          child: Icon(icon, size: 18, color: selected ? primary : fg),
                         ),
                       ),
-                      if (subtitle != null && subtitle!.isNotEmpty)
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          subtitle!,
-                          maxLines: 2,
+                          title,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 15,
+                            height: 1.35,
+                            color: fg,
+                            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                          ),
                         ),
-                    ],
+                        if (subtitle != null && subtitle!.isNotEmpty)
+                          Text(
+                            subtitle!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11,
+                              height: 1.3,
+                              color: colors.textTertiary,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                trailing ?? Icon(AppIcons.disclosure, size: 16, color: colors.textTertiary),
-              ],
+                  ?trailing,
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+
+/// A [ValueListenableBuilder] that drops its subscription while its tab is
+/// hidden ([TickerMode] disabled) so streaming updates in an offstage tab do not
+/// rebuild or lay it out. Becoming visible rebuilds once with the latest value.
+class PengbaoLiveValueListenableBuilder<T> extends StatefulWidget {
+  const PengbaoLiveValueListenableBuilder({super.key, required this.valueListenable, required this.builder});
+
+  final ValueListenable<T> valueListenable;
+  final Widget Function(BuildContext context, T value) builder;
+
+  @override
+  State<PengbaoLiveValueListenableBuilder<T>> createState() => _PengbaoLiveValueListenableBuilderState<T>();
+}
+
+class _PengbaoLiveValueListenableBuilderState<T> extends State<PengbaoLiveValueListenableBuilder<T>> {
+  bool _live = false;
+  bool _attached = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final live = TickerMode.valuesOf(context).enabled;
+    if (live == _live) return;
+    _live = live;
+    if (live) {
+      if (!_attached) {
+        widget.valueListenable.addListener(_changed);
+        _attached = true;
+      }
+    } else if (_attached) {
+      widget.valueListenable.removeListener(_changed);
+      _attached = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(PengbaoLiveValueListenableBuilder<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.valueListenable == widget.valueListenable) return;
+    if (_attached) oldWidget.valueListenable.removeListener(_changed);
+    _attached = false;
+    if (_live) {
+      widget.valueListenable.addListener(_changed);
+      _attached = true;
+    }
+  }
+
+  void _changed() {
+    if (mounted && _live) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    if (_attached) widget.valueListenable.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, widget.valueListenable.value);
 }
 
 /// A quiet, non-blocking status line above the composer while a turn runs.

@@ -871,7 +871,7 @@ void main() {
     await tapMobile(tester, find.byKey(const ValueKey('cloud-session-c1')));
     await pumpUntil(tester, () => find.text('以后所有报告必须列出来源和口径，不要臆测').evaluate().isNotEmpty);
     await tapMobile(tester, find.byKey(const ValueKey('chat-menu')));
-    await tapMobile(tester, find.byKey(const ValueKey('session-extract')));
+    await tapDrawerMore(tester, 'session-extract');
     await pumpUntil(tester, () => find.byKey(const ValueKey('excerpt-0')).evaluate().isNotEmpty);
     await tapMobile(tester, find.byKey(const ValueKey('excerpt-0')));
     await tapMobile(tester, find.byKey(const ValueKey('excerpt-confirm')));

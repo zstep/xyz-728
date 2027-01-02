@@ -269,63 +269,78 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
       ],
     ];
     final title = _set?.title ?? (_picker ? '从资料库选择' : '资料库');
-    return Row(
-      children: [
-        if (_set != null)
-          IconButton(tooltip: '返回', onPressed: () => _go(_section), icon: const Icon(AppIcons.back))
-        else
-          const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-          ),
-        ),
-        ...actions,
-        if (_picker)
-          IconButton(tooltip: '关闭', icon: const Icon(AppIcons.close), onPressed: () => Navigator.pop(context)),
-      ],
-    );
-  }
-
-  Widget _tabs(BuildContext context) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    padding: const EdgeInsets.symmetric(horizontal: 8),
-    child: Row(
-      children: [
-        for (final tab in _sections.entries)
-          Semantics(
-            selected: _section == tab.key,
-            child: InkWell(
-              key: ValueKey('library-tab-${tab.key.name}'),
-              onTap: () => _go(tab.key),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 8),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      width: 2,
-                      color: _section == tab.key ? Theme.of(context).colorScheme.primary : Colors.transparent,
-                    ),
-                  ),
-                ),
-                child: Text(
-                  tab.value,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: _section == tab.key
-                        ? Theme.of(context).colorScheme.primary
-                        : DshColors.of(context).textTertiary,
-                  ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
+        children: [
+          if (_set != null)
+            IconButton(tooltip: '返回', onPressed: () => _go(_section), icon: const Icon(AppIcons.back))
+          else
+            const SizedBox(width: 16),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  fontSize: 24,
+                  height: 1.28,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
           ),
-      ],
-    ),
-  );
+          ...actions,
+          if (_picker)
+            IconButton(tooltip: '关闭', icon: const Icon(AppIcons.close), onPressed: () => Navigator.pop(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabs(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final tab in _sections.entries)
+            Semantics(
+              selected: _section == tab.key,
+              child: Material(
+                color: _section == tab.key ? primary.withValues(alpha: 0.14) : Colors.transparent,
+                shape: StadiumBorder(
+                  side: _section == tab.key
+                      ? BorderSide(color: primary.withValues(alpha: 0.22), width: 0.75)
+                      : BorderSide.none,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('library-tab-${tab.key.name}'),
+                  onTap: () => _go(tab.key),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Text(
+                      tab.value,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: _section == tab.key ? primary : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _filters() => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -388,13 +403,22 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
       'knowledge_set' => (AppIcons.files, Colors.orange),
       _ => (AppIcons.document, color.primary),
     };
-    return InkWell(
-      key: ValueKey('library-item-${item.id}'),
-      onTap: () => _open(item),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(_picker ? 4 : 16, 8, 4, 8),
-        child: Row(
-          children: [
+    final radius = BorderRadius.circular(AppShape.lg);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: GlassSurface(
+        tier: GlassTier.card,
+        borderRadius: radius,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: ValueKey('library-item-${item.id}'),
+            customBorder: RoundedRectangleBorder(borderRadius: radius),
+            onTap: () => _open(item),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(_picker ? 4 : 12, 10, 4, 10),
+              child: Row(
+                children: [
             if (_picker) Checkbox(value: selected, onChanged: (_) => _toggle(item)),
             Icon(icon, size: 25, color: tint),
             const SizedBox(width: 10),
@@ -442,7 +466,10 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
               ),
             if (!_picker)
               IconButton(tooltip: '${item.title} 的更多操作', icon: const Icon(AppIcons.more), onPressed: () => _menu(item)),
-          ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -563,15 +590,20 @@ class PengbaoDiscoverTabState extends State<PengbaoDiscoverTab> with WidgetsBind
           Expanded(child: _list()),
           if (_picker)
             Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(child: Text('已选 ${_picked.length} 项')),
-                  FilledButton(
-                    onPressed: _picked.isEmpty && widget.selection!.isEmpty ? null : _finish,
-                    child: Text(_picked.isEmpty ? '清空选择' : '添加到会话'),
-                  ),
-                ],
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: GlassSurface(
+                tier: GlassTier.bar,
+                borderRadius: BorderRadius.circular(AppShape.lg),
+                padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('已选 ${_picked.length} 项')),
+                    FilledButton(
+                      onPressed: _picked.isEmpty && widget.selection!.isEmpty ? null : _finish,
+                      child: Text(_picked.isEmpty ? '清空选择' : '添加到会话'),
+                    ),
+                  ],
+                ),
               ),
             ),
         ],

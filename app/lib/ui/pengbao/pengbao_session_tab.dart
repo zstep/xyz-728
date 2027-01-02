@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +24,7 @@ import '../chat/chat_header.dart';
 import '../chat/composer.dart';
 import '../chat/empty_actions.dart' show QuietChip, SuggestionTint;
 import '../chat/empty_state.dart' show ChatEmptyState, ChatSuggestion, defaultSuggestions;
-import '../chat/model_sheet.dart' show ComposerFootPill, ModelChip, shortModelName;
+import '../chat/model_sheet.dart' show ModelChip, shortModelName;
 import '../chat/voice/chat_voice.dart';
 import '../chat/voice/voice_controller.dart';
 import '../chat/widgets/attachments.dart' show AttachButton;
@@ -78,6 +79,8 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   final _edges = ChatScrollEdges();
   final _uploads = <PengbaoUpload>[];
   final _streamTick = ValueNotifier<int>(0);
+  final _tailTick = ValueNotifier<int>(0);
+  Object? _remoteUiSignature;
   PengbaoVoice? _voice;
   CloudChat? _chat;
   CloudTurn? _turn;
@@ -105,6 +108,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   int _conversationEpoch = 0;
   Timer? _draftTimer;
   bool _restoringDraft = false;
+  bool _visible = true;
 
   PengbaoService get _service => _session.service;
   PengbaoCloud get _cloud => _session.cloud;
@@ -130,6 +134,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
     if (_inited) return;
     final session = PengbaoSession.of(context);
     if (session == null) return;
@@ -174,6 +179,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _scroll.dispose();
     _edges.dispose();
     _streamTick.dispose();
+    _tailTick.dispose();
     _drawer.dispose();
     _right.dispose();
     _stop();
@@ -194,12 +200,39 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
   }
 
   void _rebuild() {
-    if (mounted) setState(() {});
+    if (!mounted || !_visible) return;
+    setState(() {});
+  }
+
+  Object _computerUiSignature() {
+    final desk = _computer;
+    return (
+      _remote,
+      _conversationKey,
+      _stayLocal,
+      desk.ready,
+      desk.offline,
+      desk.pending,
+      desk.syncing,
+      desk.canSend,
+      desk.running,
+      desk.problem,
+      desk.notice,
+      desk.local,
+      desk.device,
+      desk.active,
+      desk.sessions.map((s) => '${s.sessionId}:${s.title}:${s.running}').join(','),
+      desk.devices.map((d) => '${d.id}:${d.name}:${d.online}').join(','),
+      desk.approvals.map((a) => a.eventId).join(','),
+    );
   }
 
   void _onDevice() {
     if (!mounted) return;
-    widget.devices.value = List<DesktopDevice>.of(_computer.devices);
+    final devices = _computer.devices;
+    if (!listEquals(widget.devices.value, devices)) {
+      widget.devices.value = List<DesktopDevice>.of(devices);
+    }
     if (_autoConnecting && (_computer.pending || _computer.ready || _computer.offline)) {
       _stayLocal = _draft || _turn != null || _busy;
       if (!_computer.pending) _autoConnecting = false;
@@ -217,7 +250,16 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       _loadError = null;
       _conflict = false;
     }
-    _rebuild();
+    final signature = _computerUiSignature();
+    final shellChanged = changed || signature != _remoteUiSignature;
+    _remoteUiSignature = signature;
+    if (shellChanged) {
+      _rebuild();
+    } else {
+      // Streaming-only notifications rebuild just the conversation tail, not
+      // the whole page (header, composer and drawers stay put).
+      _streamTick.value++;
+    }
     if (changed && !assigningSession) _restoreDraftForCurrent();
   }
 
@@ -802,7 +844,10 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     _drawer.open();
   }
 
-  void _closeDrawer() => _drawer.close();
+  void _closeDrawer() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _drawer.close();
+  }
 
   void _openRight() {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -876,87 +921,141 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
         .toList();
     final desk = _computer;
     final remote = _remote;
+    final canExtract = _ready && _editable && !remote && _chat != null && _turn == null;
+    final canRefresh = _ready && !_busy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+          padding: const EdgeInsets.fromLTRB(20, 10, 10, 6),
           child: Row(
             children: [
-              Text('会话', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              TextButton.icon(
-                key: const ValueKey('session-new-chat'),
-                onPressed: _ready && _editable ? () {
-                  _closeDrawer();
-                  unawaited(_open(null));
-                } : null,
-                icon: const Icon(AppIcons.add, size: 18),
-                label: const Text('新对话'),
+              Expanded(
+                child: Text(
+                  '会话',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.headlineMedium?.copyWith(fontSize: 24, height: 1.28, fontWeight: FontWeight.w600),
+                ),
               ),
-              IconButton(
-                key: const ValueKey('session-extract'),
-                tooltip: '提炼为 Bot',
-                onPressed: _ready && _editable && !_remote && _chat != null && _turn == null ? () {
-                  _closeDrawer();
-                  unawaited(_extractWork());
-                } : null,
-                icon: const Icon(AppIcons.summary, size: 19),
+              PengbaoPrimaryKey(
+                buttonKey: const ValueKey('session-new-chat'),
+                tooltip: '新对话',
+                icon: AppIcons.add,
+                onPressed: _ready && _editable
+                    ? () {
+                        _closeDrawer();
+                        unawaited(_open(null));
+                      }
+                    : null,
               ),
-              IconButton(
-                key: const ValueKey('session-refresh'),
-                tooltip: '刷新',
-                onPressed: _ready && !_busy ? () {
-                  unawaited(_reloadHistory());
-                  if (_remote) {
-                    unawaited(_computer.refresh());
-                  } else if (_chat != null) {
-                    unawaited(_refreshChat(_chat!.id, ++_openSeq));
-                  } else {
-                    unawaited(_connect());
+              const SizedBox(width: 4),
+              PopupMenuButton<String>(
+                key: const ValueKey('session-more'),
+                tooltip: '更多',
+                icon: const Icon(AppIcons.more, size: 22),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'extract':
+                      _closeDrawer();
+                      unawaited(_extractWork());
+                    case 'refresh':
+                      unawaited(_reloadHistory());
+                      if (_remote) {
+                        unawaited(_computer.refresh());
+                      } else if (_chat != null) {
+                        unawaited(_refreshChat(_chat!.id, ++_openSeq));
+                      } else {
+                        unawaited(_connect());
+                      }
+                    case 'devices':
+                      _closeDrawer();
+                      unawaited(_devices());
                   }
-                } : null,
-                icon: const Icon(AppIcons.refresh, size: 19),
-              ),
-              IconButton(
-                key: const ValueKey('session-devices'),
-                tooltip: '切换设备',
-                onPressed: _ready ? () {
-                  _closeDrawer();
-                  unawaited(_devices());
-                } : null,
-                icon: Icon(remote ? AppIcons.computer : AppIcons.thisPhone, size: 20),
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    key: const ValueKey('session-extract'),
+                    value: 'extract',
+                    enabled: canExtract,
+                    child: const Row(
+                      children: [
+                        Icon(AppIcons.summary, size: 19),
+                        SizedBox(width: 10),
+                        Text('提炼为 Bot'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    key: const ValueKey('session-refresh'),
+                    value: 'refresh',
+                    enabled: canRefresh,
+                    child: const Row(
+                      children: [
+                        Icon(AppIcons.refresh, size: 19),
+                        SizedBox(width: 10),
+                        Text('刷新'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    key: const ValueKey('session-devices'),
+                    value: 'devices',
+                    enabled: _ready,
+                    child: Row(
+                      children: [
+                        Icon(remote ? AppIcons.computer : AppIcons.thisPhone, size: 20),
+                        const SizedBox(width: 10),
+                        const Text('切换设备'),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: TextField(
-            key: const ValueKey('session-search'),
-            controller: _filter,
-            decoration: InputDecoration(
-              hintText: '搜索会话',
-              prefixIcon: const Icon(AppIcons.search, size: 19),
-              isDense: true,
-              filled: true,
-              fillColor: theme.colorScheme.onSurface.withValues(alpha: 0.05),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
+          child: SizedBox(
+            height: 44,
+            child: TextField(
+              key: const ValueKey('session-search'),
+              controller: _filter,
+              decoration: InputDecoration(
+                hintText: '搜索会话',
+                prefixIcon: const Icon(AppIcons.search, size: 18),
+                prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 44),
+                isDense: true,
+                filled: true,
+                fillColor: theme.colorScheme.surfaceContainerLowest.withValues(alpha: 0.55),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                constraints: const BoxConstraints(minHeight: 44, maxHeight: 44),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7), width: 0.75),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7), width: 0.75),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: theme.colorScheme.primary, width: 1),
+                ),
               ),
             ),
           ),
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+            padding: const EdgeInsets.fromLTRB(0, 0, 0, 12),
             children: [
               if (!remote) ...[
                 _eyebrow(context, '云端会话'),
                 if (cloudRows.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                     child: Text('暂无会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
                   ),
                 for (final row in cloudRows)
@@ -973,7 +1072,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 _eyebrow(context, '本地会话'),
                 if (localRows.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                     child: Text('暂无本地会话', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
                   ),
                 for (final chat in localRows)
@@ -991,7 +1090,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
               _eyebrow(context, '同账号电脑'),
               if (desk.devices.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                   child: Text('暂无同账号电脑', style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
                 ),
               for (final device in desk.devices)
@@ -1011,7 +1110,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 _eyebrow(context, desk.offline ? '电脑会话 · 离线缓存' : '电脑会话'),
                 if (desk.sessions.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                     child: Text(
                       desk.offline ? '该设备暂无已缓存会话' : '暂无电脑会话',
                       style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
@@ -1066,7 +1165,10 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
           child: Row(
             children: [
-              Text('任务', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                '任务',
+                style: theme.textTheme.headlineMedium?.copyWith(fontSize: 24, height: 1.28, fontWeight: FontWeight.w600),
+              ),
               const Spacer(),
               TextButton(onPressed: _closeRight, child: const Text('关闭')),
             ],
@@ -1202,7 +1304,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
         : shortModelName(selectedModel.name.isEmpty ? selectedModel.id : selectedModel.name);
     final desktopModelLabel = remote ? pengbaoDesktopModelLabel(desk) : null;
     final shownModelLabel = remote ? (desk.ready ? desktopModelLabel ?? '选择模型' : null) : modelLabel;
-    final deviceName = desk.device?.name ?? l10n.commonRemoteHost;
+    final deviceName = remote ? _shortDeviceName(desk.device) : (desk.device?.name ?? l10n.commonRemoteHost);
     final statusLabel = remote
         ? (offline
               ? '$deviceName · 离线'
@@ -1213,7 +1315,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
     final title = remote
         ? desk.sessions.where((s) => s.sessionId == desk.active).firstOrNull?.title ?? '电脑会话'
         : _chat?.title ?? l10n.commonNewChat;
-    final viewport = ChatViewport.of(context);
     final header = ChatChrome.headerHeightOf(context, typing: false);
     final generating = !remote && _turn != null && _cancel != null;
     final canStop = remote ? (desk.ready && desk.running) : (_cancel != null);
@@ -1240,14 +1341,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
       offline: offline,
       chatSuggestions: settings.$1,
     );
-    if (swipe) {
-      body = PengbaoContentSwipe(left: _drawer, right: _right, enabled: !_drawer.isOpen && !_right.isOpen, child: body);
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        KeyboardInsetScope(
+    Widget page = KeyboardInsetScope(
           child: Scaffold(
             backgroundColor: Colors.transparent,
             resizeToAvoidBottomInset: true,
@@ -1293,7 +1387,7 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                 if (!_ready && !_busy && _error != null)
                   TextButton(onPressed: () => _run(_connect), child: const Text('重试连接')),
                 if (desk.pending && !_stayLocal)
-                  TextButton(onPressed: _busy ? null : _local, child: Text('正在连接 $deviceName · 保持本机')),
+                  TextButton(onPressed: _busy ? null : _local, child: const Text('已保留本机草稿 · 去电脑')),
                 if (!remote && !desk.pending && desk.notice != null && !desk.local && !_stayLocal)
                   TextButton(onPressed: _busy ? null : _devices, child: Text(desk.notice!)),
                 if (_ready && !remote && _model == null) const Text('当前账号没有可用的文本模型'),
@@ -1343,13 +1437,6 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
                           ? AttachButton(onPressed: _ready && _editable && _uploads.length < maxAttachments ? _pick : null)
                           : null,
                       voice: remote ? _remoteVoice : _cloudVoice,
-                      footer: viewport.composerOpens && shownModelLabel != null
-                          ? ComposerFootPill(
-                              label: shownModelLabel,
-                              semanticsLabel: l10n.viewModelLabel(shownModelLabel),
-                              onTap: _modelsSheet,
-                            )
-                          : null,
                       accessory: (generating || remoteRunning) && (prompt.text.isNotEmpty || hasAttachments)
                           ? IconButton(
                               key: const ValueKey('session-stop'),
@@ -1370,7 +1457,15 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
               ],
             ),
           ),
-        ),
+        );
+    if (swipe) {
+      page = PengbaoContentSwipe(left: _drawer, right: _right, enabled: !_drawer.isOpen && !_right.isOpen, child: page);
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        page,
         if (!_drawer.visible && !_right.visible) ...[
           PengbaoEdgeSwipe(onOpen: _openDrawer),
           PengbaoEdgeSwipe(right: true, onOpen: _openRight),
@@ -1379,21 +1474,28 @@ class PengbaoSessionTabState extends ConsumerState<PengbaoSessionTab> with Widge
           controller: _drawer,
           onClose: _closeDrawer,
           drawerKey: const ValueKey('session-drawer'),
-          child: _drawerContent(),
+          builder: (context) => _drawerContent(),
         ),
         PengbaoDrawer(
           controller: _right,
           onClose: _closeRight,
-          width: 320,
           drawerKey: const ValueKey('session-tasks-panel'),
-          child: _rightPanel(),
+          builder: (context) => _rightPanel(),
         ),
       ],
     );
   }
+
+  static String _shortDeviceName(DesktopDevice? device) {
+    if (device == null) return '';
+    final name = device.name.trim();
+    final parts = name.split('·').map((part) => part.trim()).where((part) => part.isNotEmpty).toList();
+    if (parts.length <= 1) return name.isEmpty ? device.suffix : name;
+    return '${parts.last} · ${device.suffix}';
+  }
 }
 
-class _SessionConversationBody extends StatelessWidget {
+class _SessionConversationBody extends StatefulWidget {
   const _SessionConversationBody({
     required this.state,
     required this.l10n,
@@ -1415,99 +1517,191 @@ class _SessionConversationBody extends StatelessWidget {
   final bool chatSuggestions;
 
   @override
+  State<_SessionConversationBody> createState() => _SessionConversationBodyState();
+}
+
+class _SessionConversationBodyState extends State<_SessionConversationBody> {
+  bool _live = false;
+  bool _attached = false;
+  String _signature = '';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final live = TickerMode.valuesOf(context).enabled;
+    if (live == _live) return;
+    _live = live;
+    if (live) {
+      if (!_attached) {
+        widget.state._streamTick.addListener(_tick);
+        _attached = true;
+      }
+    } else if (_attached) {
+      widget.state._streamTick.removeListener(_tick);
+      _attached = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(_SessionConversationBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state != widget.state && _attached) {
+      oldWidget.state._streamTick.removeListener(_tick);
+      widget.state._streamTick.addListener(_tick);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_attached) widget.state._streamTick.removeListener(_tick);
+    super.dispose();
+  }
+
+  String _signatureOf({
+    required List<CloudJson> messages,
+    required bool partialTail,
+    required bool generating,
+    required bool remote,
+    required bool loading,
+    required bool offline,
+  }) {
+    final b = StringBuffer('$partialTail|$generating|$remote|$loading|$offline|${messages.length}|');
+    for (final message in messages) {
+      final id = message['id'];
+      b.write(id is String ? id : (message['role']?.toString() ?? ''));
+      b.write(',');
+    }
+    return b.toString();
+  }
+
+  void _tick() {
+    if (!mounted || !_live) return;
+    final state = widget.state;
+    final messages = state._messagesFor(state._computer.messages, state._computer.partial);
+    final remote = state._remote;
+    final partialTail = remote && state._computer.partial.isNotEmpty;
+    final generating = !remote && state._cancel != null;
+    final signature = _signatureOf(
+      messages: messages,
+      partialTail: partialTail,
+      generating: generating,
+      remote: remote,
+      loading: widget.loadingChat,
+      offline: widget.offline,
+    );
+    if (signature != _signature) {
+      setState(() {});
+    } else {
+      state._tailTick.value++;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
-      valueListenable: state._streamTick,
-      builder: (context, _, _) {
-        final messages = state._messagesFor(state._computer.messages, state._computer.partial);
-        if (messages.isEmpty && loadingChat) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (messages.isEmpty) {
-          final remote = state._remote;
-          final desk = state._computer;
-          return Align(
-            alignment: const Alignment(0, -0.25),
-            child: SingleChildScrollView(
-              child: ChatEmptyState(
-                connected: true,
-                hero: const BrandMark(size: 60),
-                workspace: remote ? desk.device?.name : l10n.commonThisPhone,
-                onWorkspace: remote || !ready ? null : state._devices,
-                options: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    QuietChip(
-                      label: 'Bots',
-                      icon: AppIcons.bot,
-                      onTap: ready ? state.widget.onSwitchToBots : null,
+    final state = widget.state;
+    final l10n = widget.l10n;
+    final messages = state._messagesFor(state._computer.messages, state._computer.partial);
+    final loadingChat = widget.loadingChat;
+    final remote = state._remote;
+    final desk = state._computer;
+    final partialTail = remote && desk.partial.isNotEmpty;
+    final generating = !remote && state._cancel != null;
+    _signature = _signatureOf(
+      messages: messages,
+      partialTail: partialTail,
+      generating: generating,
+      remote: remote,
+      loading: loadingChat,
+      offline: widget.offline,
+    );
+    if (messages.isEmpty && loadingChat) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (messages.isEmpty) {
+      return Align(
+        alignment: const Alignment(0, -0.25),
+        child: SingleChildScrollView(
+          child: ChatEmptyState(
+            connected: true,
+            hero: const BrandMark(size: 60),
+            workspace: remote ? PengbaoSessionTabState._shortDeviceName(desk.device) : l10n.commonThisPhone,
+            onWorkspace: remote || !widget.ready ? null : state._devices,
+            options: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                QuietChip(
+                  label: 'Bots',
+                  icon: AppIcons.bot,
+                  onTap: widget.ready ? state.widget.onSwitchToBots : null,
+                ),
+                QuietChip(
+                  label: '历史会话',
+                  icon: AppIcons.history,
+                  onTap: widget.ready ? state._openDrawer : null,
+                ),
+              ],
+            ),
+            suggestions: !widget.chatSuggestions || widget.offline
+                ? const []
+                : remote
+                ? defaultSuggestions
+                : const [
+                    ChatSuggestion(AppIcons.tip, '整理思路', '帮我梳理下面的想法，提炼关键问题和下一步行动。'),
+                    ChatSuggestion(
+                      AppIcons.code,
+                      '检查代码',
+                      '帮我检查这段代码，解释问题并给出修改建议。',
+                      tint: SuggestionTint.violet,
                     ),
-                    QuietChip(
-                      label: '历史会话',
-                      icon: AppIcons.history,
-                      onTap: ready ? state._openDrawer : null,
+                    ChatSuggestion(
+                      AppIcons.file,
+                      '总结资料',
+                      '请提炼这份资料的要点，并列出需要进一步确认的细节。',
+                      tint: SuggestionTint.teal,
+                    ),
+                    ChatSuggestion(
+                      AppIcons.bot,
+                      '制定计划',
+                      '请先了解我的目标和时间安排，再帮我制定一份可执行的计划。',
+                      tint: SuggestionTint.amber,
                     ),
                   ],
-                ),
-                tips: const ['语音输入和朗读使用网页端配置'],
-                suggestions: !chatSuggestions || offline
-                    ? const []
-                    : remote
-                    ? defaultSuggestions
-                    : const [
-                        ChatSuggestion(AppIcons.tip, '整理思路', '帮我梳理下面的想法，提炼关键问题和下一步行动。'),
-                        ChatSuggestion(
-                          AppIcons.code,
-                          '检查代码',
-                          '帮我检查这段代码，解释问题并给出修改建议。',
-                          tint: SuggestionTint.violet,
-                        ),
-                        ChatSuggestion(
-                          AppIcons.file,
-                          '总结资料',
-                          '请提炼这份资料的要点，并列出需要进一步确认的细节。',
-                          tint: SuggestionTint.teal,
-                        ),
-                        ChatSuggestion(
-                          AppIcons.bot,
-                          '制定计划',
-                          '请先了解我的目标和时间安排，再帮我制定一份可执行的计划。',
-                          tint: SuggestionTint.amber,
-                        ),
-                      ],
-                onSuggestion: (suggestion) => state._prompt.text = suggestion.prompt,
-              ),
-            ),
-          );
-        }
-        final generating = !state._remote && state._cancel != null;
-        final remote = state._remote
-            ? PengbaoMessageRemote(computer: state._computer, sessionId: state._computer.active)
-            : null;
-        final partialTail = state._remote && state._computer.partial.isNotEmpty;
-        return _ChatMessageList(
-          // Another conversation starts at its newest message, never at the
-          // previous conversation's reading position.
-          key: ValueKey('${state._conversationKey}#${state._conversationEpoch}'),
-          messages: messages,
-          partialTail: partialTail,
-          generating: generating,
-          scroll: scroll,
-          edges: edges,
-          itemBuilder: (context, message, streaming) {
-            final text = message['content'] is String ? message['content'] as String : '';
-            return pengbaoMessageBubble(
-              context,
-              message,
-              streaming: streaming,
-              remote: remote,
-              onReadAloud: state._busy || (state._remote && state._computer.running)
-                  ? null
-                  : () => state._readAloud(maskSecrets(text, mark: '')),
-            );
-          },
+            onSuggestion: (suggestion) => state._prompt.text = suggestion.prompt,
+          ),
+        ),
+      );
+    }
+    final remoteInfo = remote ? PengbaoMessageRemote(computer: desk, sessionId: desk.active) : null;
+    final tailTick = state._tailTick;
+    return _ChatMessageList(
+      // Another conversation starts at its newest message, never at the
+      // previous conversation's reading position.
+      key: ValueKey('${state._conversationKey}#${state._conversationEpoch}'),
+      messages: messages,
+      partialTail: partialTail,
+      generating: generating,
+      scroll: widget.scroll,
+      edges: widget.edges,
+      itemBuilder: (context, message, streaming, partial) {
+        String contentOf(CloudJson msg) => msg['content'] is String ? msg['content'] as String : '';
+        Widget bubble(CloudJson msg) => pengbaoMessageBubble(
+          context,
+          msg,
+          streaming: streaming,
+          remote: remoteInfo,
+          onReadAloud: state._busy || (state._remote && state._computer.running)
+              ? null
+              : () => state._readAloud(maskSecrets(contentOf(msg), mark: '')),
+        );
+        if (!streaming && !partial) return bubble(message);
+        // Streaming tail: only this bubble rebuilds for each coalesced chunk.
+        return PengbaoLiveValueListenableBuilder<int>(
+          valueListenable: tailTick,
+          builder: (context, _) => partial
+              ? bubble(<String, Object?>{'role': 'assistant', 'content': state._computer.partial})
+              : bubble(message),
         );
       },
     );
@@ -1541,7 +1735,7 @@ class _ChatMessageList extends StatefulWidget {
   final bool generating;
   final ScrollController scroll;
   final ChatScrollEdges edges;
-  final Widget Function(BuildContext context, CloudJson message, bool streaming) itemBuilder;
+  final Widget Function(BuildContext context, CloudJson message, bool streaming, bool partial) itemBuilder;
 
   @override
   State<_ChatMessageList> createState() => _ChatMessageListState();
@@ -1688,10 +1882,11 @@ class _ChatMessageListState extends State<_ChatMessageList> {
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
                     final message = messages[count - 1 - index];
-                    final streaming = index == 0 && widget.generating && message['role'] == 'assistant';
+                    final partial = index == 0 && widget.partialTail;
+                    final streaming = index == 0 && ((widget.generating && message['role'] == 'assistant') || partial);
                     return KeyedSubtree(
                       key: keys[index],
-                      child: widget.itemBuilder(context, message, streaming),
+                      child: widget.itemBuilder(context, message, streaming, partial),
                     );
                   },
                   childCount: count,

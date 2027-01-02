@@ -1072,7 +1072,7 @@ class _ComposerGlass extends StatelessWidget {
     final border = themeStyle.composerBorder;
     final overrideStyle = fill == null && border == null
         ? variantStyle
-        : (variantStyle ?? DshSurfaces.of(context).chrome).copyWith(
+        : (variantStyle ?? DshSurfaces.of(context).composer).copyWith(
             fill: fill,
             // Without blur the fill has to be opaque: flattened onto the page.
             fallbackFill: fill == null ? null : Color.alphaBlend(fill, scheme.surface),
@@ -1081,7 +1081,7 @@ class _ComposerGlass extends StatelessWidget {
     return AnimatedBuilder(
       animation: open,
       builder: (context, child) => GlassSurface(
-        tier: GlassTier.chrome,
+        tier: GlassTier.composer,
         style: overrideStyle,
         borderRadius: BorderRadius.lerp(closedRadius, openedRadius, open.value),
         settled: keyboardMoving ? 0 : null,

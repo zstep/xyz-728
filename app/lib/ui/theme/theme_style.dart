@@ -397,7 +397,11 @@ DshSurfaces applyThemePackSurfaces(
   var top = o.backdropTop != null ? Color(o.backdropTop!) : base.backdropTop;
   var bottom = o.backdropBottom != null ? Color(o.backdropBottom!) : base.backdropBottom;
   var chrome = base.chrome;
+  var composer = base.composer;
+  var drawer = base.drawer;
   var sheet = base.sheet;
+  var bar = base.bar;
+  var popup = base.popup;
   var card = base.card;
   var pill = base.pill;
 
@@ -578,6 +582,14 @@ DshSurfaces applyThemePackSurfaces(
       );
   }
 
+  if (s.preset != ThemeSurfacePreset.glass) {
+    // Presets that opt out of glass keep their own opaque surfaces on the new tiers.
+    composer = chrome;
+    drawer = sheet;
+    bar = pill.copyWith(shadows: chrome.shadows);
+    popup = chrome;
+  }
+
   GlassStyle tuneTier(GlassStyle style, {double? blur, double? fillOpacity}) {
     var next = style;
     if (blur != null) next = next.copyWith(blurSigma: blur);
@@ -615,9 +627,13 @@ DshSurfaces applyThemePackSurfaces(
   }
 
   chrome = tuneTier(chrome, blur: s.chromeBlur);
+  composer = tuneTier(composer, blur: s.chromeBlur);
   sheet = tuneTier(sheet, blur: s.sheetBlur);
+  drawer = tuneTier(drawer, blur: s.sheetBlur);
   card = tuneTier(card, fillOpacity: s.cardOpacity);
   pill = tuneTier(pill, fillOpacity: s.pillOpacity);
+  bar = tuneTier(bar, fillOpacity: s.pillOpacity);
+  popup = tuneTier(popup);
 
   // Explicit tokens win over the preset and its tuning. The no-blur fill has
   // to stay opaque, so a translucent token is flattened onto the page.
@@ -631,15 +647,17 @@ DshSurfaces applyThemePackSurfaces(
   }
 
   chrome = tokens(chrome, o.chromeFill);
+  composer = tokens(composer, o.chromeFill);
   sheet = tokens(sheet, o.sheetFill);
+  drawer = tokens(drawer, o.sheetFill);
   card = tokens(card, o.cardFill);
   pill = tokens(pill, null);
 
   final rawGlow1 = o.glowPrimary != null
-      ? Color(o.glowPrimary!).withValues(alpha: isDark ? 0.28 : 0.42)
+      ? Color(o.glowPrimary!).withValues(alpha: isDark ? 0.32 : 0.46)
       : base.glowPrimary;
   final rawGlow2 = o.glowSecondary != null
-      ? Color(o.glowSecondary!).withValues(alpha: isDark ? 0.24 : 0.38)
+      ? Color(o.glowSecondary!).withValues(alpha: isDark ? 0.24 : 0.36)
       : base.glowSecondary;
 
   final glow1 = glowMul <= 0 ? Colors.transparent : rawGlow1.withValues(alpha: (rawGlow1.a * glowMul).clamp(0.0, 1.0));
@@ -653,7 +671,11 @@ DshSurfaces applyThemePackSurfaces(
     userBubble: o.userBubble != null ? Color(o.userBubble!) : base.userBubble,
     onUserBubble: o.onUserBubble != null ? Color(o.onUserBubble!) : base.onUserBubble,
     chrome: chrome,
+    composer: composer,
+    drawer: drawer,
     sheet: sheet,
+    bar: bar,
+    popup: popup,
     card: card,
     pill: pill,
     blurEnabled: blurEnabled,

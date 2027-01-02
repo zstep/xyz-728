@@ -10,7 +10,6 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../l10n/l10n.dart';
 import '../../pengbao/pengbao_bot_host.dart';
 import '../../pengbao/pengbao_chat_cache.dart';
 import '../../pengbao/pengbao_computer.dart';
@@ -23,7 +22,7 @@ import '../chat/chat_chrome.dart';
 import '../chat/composer.dart';
 import '../chat/empty_actions.dart' show QuietChip, SuggestionTint;
 import '../chat/empty_state.dart' show ChatEmptyState, ChatSuggestion;
-import '../chat/model_sheet.dart' show ComposerFootPill, shortModelName;
+import '../chat/model_sheet.dart' show ModelChip, shortModelName;
 import '../chat/voice/chat_voice.dart';
 import '../chat/voice/voice_controller.dart';
 import '../chat/widgets/read_only_bar.dart';
@@ -79,6 +78,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   final _scroll = ScrollController();
   final _edges = ChatScrollEdges();
   final _streamTick = ValueNotifier<int>(0);
+  final _tailTick = ValueNotifier<int>(0);
   List<PengbaoModel> _models = const [];
   String? _model;
   String? _running;
@@ -99,6 +99,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   Timer? _scrollTimer;
   bool _restoringDraft = false;
   bool _restoringScroll = false;
+  bool _visible = true;
+  bool _followBottom = true;
+  String _lastConversationKey = '';
+  final _botSearch = TextEditingController();
 
   PengbaoService get _service => _session.service;
   PengbaoCloud get _cloud => _session.cloud;
@@ -174,6 +178,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
     if (_inited) return;
     final session = PengbaoSession.of(context);
     if (session == null) return;
@@ -185,6 +190,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     _work = PengbaoWorkController(_host)..addListener(_rebuild);
     _botVoice = chatVoiceInput(ref, _prompt, () => mounted);
     _prompt.addListener(_draftChanged);
+    _botSearch.addListener(_rebuild);
     _scroll.addListener(_scrollChanged);
     widget.devices.addListener(_devicesChanged);
     unawaited(_connectBots());
@@ -196,9 +202,11 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     _scrollTimer?.cancel();
     _botVoice.dispose();
     _prompt.dispose();
+    _botSearch.dispose();
     _scroll.dispose();
     _edges.dispose();
     _streamTick.dispose();
+    _tailTick.dispose();
     _drawer.dispose();
     _tasks.dispose();
     widget.devices.removeListener(_devicesChanged);
@@ -217,7 +225,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     final length = _host.streamingText.length;
     final grew = _desktop && length > _lastStreamLength;
     _lastStreamLength = length;
-    if (grew) _bottom();
+    if (grew && _followBottom) _bottom();
   }
 
   void _hostChanged() {
@@ -229,19 +237,24 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
       _prompt.clear();
       _wasHostReady = ready;
     }
+    final key = _conversationKey;
+    final switched = key != _lastConversationKey;
+    _lastConversationKey = key;
     final count = _host.items.length;
-    final grew = _desktop && count != _lastDesktopItems;
+    final grew = _desktop && !switched && count > _lastDesktopItems;
     _lastDesktopItems = count;
+    if (switched) _lastStreamLength = _host.streamingText.length;
     _rebuild();
-    if (grew) {
-      _bottom();
-    } else if (_desktopSurface) {
+    if (switched) {
       _restoreScrollForCurrent();
+    } else if (grew) {
+      _bottom();
     }
   }
 
   void _rebuild() {
-    if (mounted) setState(() {});
+    if (!mounted || !_visible) return;
+    setState(() {});
   }
 
   void _draftChanged() {
@@ -269,6 +282,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   }
 
   void _scrollChanged() {
+    if (_scroll.hasClients) {
+      final position = _scroll.position;
+      _followBottom = position.pixels >= position.maxScrollExtent - 80;
+    }
     if (_restoringScroll) return;
     _scrollTimer?.cancel();
     _scrollTimer = Timer(const Duration(milliseconds: 250), _saveScrollNow);
@@ -281,14 +298,16 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
 
   void _restoreScrollForCurrent() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted || !_visible || !_scroll.hasClients) return;
       final offset = _cache?.scrollOffset(_account, _conversationKey);
       if (offset != null) {
         _restoringScroll = true;
-        _scroll.jumpTo(offset.clamp(0.0, _scroll.position.maxScrollExtent));
+        final max = _scroll.position.maxScrollExtent;
+        _scroll.jumpTo(offset.clamp(0.0, max));
+        _followBottom = offset >= max - 80;
         _restoringScroll = false;
       } else {
-        _bottom();
+        _bottom(force: true);
       }
     });
   }
@@ -303,6 +322,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
       _models = models;
       _selectBotModel();
       _ready = true;
+      _lastConversationKey = _conversationKey;
       _restoreDraftForCurrent();
       _rebuild();
       _restoreScrollForCurrent();
@@ -343,9 +363,12 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   Future<bool> _allowBotChange() async =>
       _prompt.text.isEmpty || await confirmPengbao(context, '切换并舍弃未发送的 Bot 草稿？');
 
-  void _bottom() {
+  void _bottom({bool force = false}) {
+    if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      if (!mounted || !_visible || !_scroll.hasClients) return;
+      if (!force && !_followBottom) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
     });
   }
 
@@ -401,6 +424,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
       _answer = '';
       _action = null;
     });
+    _bottom(force: true);
     try {
       await for (final text in ws.run(
         _model!,
@@ -413,9 +437,14 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
       )) {
         if (!mounted) return;
         _action = null;
+        final first = _answer.isEmpty;
         _answer += text;
-        _streamTick.value++;
-        _bottom();
+        if (first) {
+          _streamTick.value++;
+        } else {
+          _tailTick.value++;
+        }
+        if (_followBottom) _bottom();
       }
       _draftRefs.remove(key);
       if (mounted && _prompt.text.trim() == draft) _prompt.clear();
@@ -452,7 +481,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     }
     if (ok && _prompt.text.trim() == prompt) _prompt.clear();
     if (!ok) setState(() => _error = _host.actionError ?? '消息未发送');
-    _bottom();
+    if (ok) _bottom(force: true);
   }
 
   DispatchTarget? _currentDesktopTarget() {
@@ -585,7 +614,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     _closeDrawer();
     await _host.selectBot(id);
     if (!mounted) return;
-    _bottom();
+    _bottom(force: true);
   }
 
   Future<void> _pickDesktopRoom(String id) async {
@@ -602,7 +631,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     _closeDrawer();
     await _host.selectRoom(id);
     if (!mounted) return;
-    _bottom();
+    _bottom(force: true);
   }
 
   Future<void> _openThread(String id) async {
@@ -641,7 +670,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
       _prompt.clear();
       _restoreDraftForCurrent();
       _rebuild();
-      _bottom();
+      _bottom(force: true);
     });
   }
 
@@ -1151,7 +1180,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     _drawer.open();
   }
 
-  void _closeDrawer() => _drawer.close();
+  void _closeDrawer() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _drawer.close();
+  }
 
   void _openTasks() {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -1185,42 +1217,98 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final ws = _workspace;
-    final choices = ws?.choices ?? const <BotChoice>[];
-    final history = ws?.history ?? const <CloudTitle>[];
+    final query = _botSearch.text.trim().toLowerCase();
+    bool matches(String? text) => query.isEmpty || (text ?? '').toLowerCase().contains(query);
+    final choices = (ws?.choices ?? const <BotChoice>[])
+        .where((item) => matches(item.title) || matches(item.version))
+        .toList();
+    final history = (ws?.history ?? const <CloudTitle>[]).where((row) => matches(row.title)).toList();
+    final bots = _sortedBots.where((bot) => matches(bot.name) || matches(bot.role)).toList();
+    final rooms = _host.rooms.where((room) => matches(room.name)).toList();
     final desktop = _host.ready;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+          padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
           child: Row(
             children: [
-              Text('Bots', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              IconButton(
-                key: const ValueKey('bots-new-thread'),
+              Expanded(
+                child: Text(
+                  'Bots',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontSize: 24,
+                    height: 1.28,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              PengbaoPrimaryKey(
+                buttonKey: const ValueKey('bots-new-thread'),
                 tooltip: '新对话',
-                onPressed: _busy || _desktopSurface ? null : () {
-                  _closeDrawer();
-                  unawaited(_newBotThread());
-                },
-                icon: const Icon(AppIcons.newChat, size: 19),
+                icon: AppIcons.add,
+                onPressed: _busy || _desktopSurface
+                    ? null
+                    : () {
+                        _closeDrawer();
+                        unawaited(_newBotThread());
+                      },
               ),
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: SizedBox(
+            height: 44,
+            child: TextField(
+              key: const ValueKey('bots-search'),
+              controller: _botSearch,
+              decoration: InputDecoration(
+                hintText: '搜索 Bots',
+                prefixIcon: const Icon(AppIcons.search, size: 18),
+                prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 44),
+                isDense: true,
+                filled: true,
+                fillColor: theme.colorScheme.surfaceContainerLowest.withValues(alpha: 0.55),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                constraints: const BoxConstraints(minHeight: 44, maxHeight: 44),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(
+                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+                    width: 0.75,
+                  ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(
+                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+                    width: 0.75,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: theme.colorScheme.primary, width: 1),
+                ),
+              ),
+            ),
+          ),
+        ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+            padding: const EdgeInsets.fromLTRB(0, 0, 0, 12),
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
                 child: Text('Bot 与群聊会话', style: AppType.eyebrow(color: colors.textTertiary)),
               ),
               if (desktop) ...[
-                if (_host.bots.isEmpty)
+                if (bots.isEmpty)
                   const Padding(padding: EdgeInsets.all(12), child: Text('桌面 Host 暂无 Bot')),
-                for (final bot in _sortedBots)
+                for (final bot in bots)
                   PengbaoSideRow(
                     key: ValueKey('desk-bot-row-${bot.id}'),
                     icon: AppIcons.bot,
@@ -1232,7 +1320,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                         : null,
                     onTap: () => unawaited(_pickDesktopBot(bot.id)),
                   ),
-                for (final room in _host.rooms)
+                for (final room in rooms)
                   PengbaoSideRow(
                     key: ValueKey('desk-room-row-${room.id}'),
                     icon: AppIcons.team,
@@ -1291,7 +1379,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                     padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
                     child: Text('桌面缓存 · 只读', style: AppType.eyebrow(color: colors.textTertiary)),
                   ),
-                  for (final bot in _sortedBots)
+                  for (final bot in bots)
                     PengbaoSideRow(
                       key: ValueKey('desk-bot-row-${bot.id}'),
                       icon: AppIcons.bot,
@@ -1304,7 +1392,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                           : null,
                       onTap: () => unawaited(_pickDesktopBot(bot.id)),
                     ),
-                  if (_host.rooms.isEmpty)
+                  if (rooms.isEmpty)
                     PengbaoSideRow(
                       key: const ValueKey('desk-room-empty'),
                       icon: AppIcons.team,
@@ -1314,7 +1402,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                       onTap: () => showPengbaoBrief(context, '桌面离线，群聊需桌面在线后查看'),
                     )
                   else
-                    for (final room in _host.rooms)
+                    for (final room in rooms)
                       PengbaoSideRow(
                         key: ValueKey('desk-room-row-${room.id}'),
                         icon: AppIcons.team,
@@ -1571,85 +1659,167 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
+    final scheme = theme.colorScheme;
     final approvals = _work.pendingApprovals;
+    final selectedModel = _models.where((m) => m.id == _model).firstOrNull;
+    final modelLabel = selectedModel == null
+        ? null
+        : shortModelName(selectedModel.name.isEmpty ? selectedModel.id : selectedModel.name);
+    final desktopModel = _desktop && _activeBot != null
+        ? _host.team?.models.where((m) => m.ref == _activeBot!.modelRef).firstOrNull
+        : null;
+    final desktopModelLabel = desktopModel == null
+        ? null
+        : shortModelName(desktopModel.name.isEmpty ? desktopModel.ref : desktopModel.name);
+    final chipLabel = _desktopSurface ? desktopModelLabel : modelLabel;
+    final Widget? chip = chipLabel == null
+        ? null
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 132),
+            child: ModelChip.custom(
+              label: chipLabel,
+              grouped: true,
+              onTap: _desktopSurface
+                  ? () => showPengbaoBrief(context, '模型由桌面 Host 决定')
+                  : _modelsSheet,
+            ),
+          );
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                IconButton(
-                  key: const ValueKey('chat-menu'),
-                  tooltip: '打开 Bots 列表',
-                  onPressed: _openDrawer,
-                  icon: const Icon(AppIcons.menu),
-                ),
-                _botAvatar(context),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: InkWell(
-                    key: const ValueKey('bots-title'),
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: _desktopSurface ? null : () => unawaited(_chooseBot()),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  _activeTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              if (!_desktopSurface) ...[
-                                const SizedBox(width: 4),
-                                Icon(AppIcons.dropdown, size: 15, color: colors.textTertiary),
-                              ] else if (_activeIsMain) ...[
-                                const SizedBox(width: 4),
-                                Icon(AppIcons.favoriteActive, size: 14, color: theme.colorScheme.primary),
-                              ],
-                            ],
-                          ),
-                          Text(
-                            _statusLine,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
-                          ),
-                        ],
+            BackdropGroup(
+              child: SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    SizedBox.square(
+                      key: const ValueKey('chat-menu'),
+                      dimension: 44,
+                      child: GlassSurface(
+                        tier: GlassTier.chrome,
+                        circle: true,
+                        grouped: true,
+                        onTap: _openDrawer,
+                        child: Tooltip(
+                          message: '打开 Bots 列表',
+                          child: Center(child: Icon(AppIcons.menu, size: 22, color: scheme.onSurface)),
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GlassSurface(
+                        tier: GlassTier.chrome,
+                        stadium: true,
+                        grouped: true,
+                        onTap: _desktopSurface ? null : () => unawaited(_chooseBot()),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 8, right: 14),
+                            child: Row(
+                              children: [
+                                _botAvatar(context, radius: 16),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              _activeTitle,
+                                              key: const ValueKey('bots-title'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.titleSmall?.copyWith(
+                                                fontSize: 15,
+                                                height: 1.3,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          if (!_desktopSurface) ...[
+                                            const SizedBox(width: 4),
+                                            Icon(AppIcons.dropdown, size: 15, color: colors.textTertiary),
+                                          ] else if (_activeIsMain) ...[
+                                            const SizedBox(width: 4),
+                                            Icon(AppIcons.favoriteActive, size: 14, color: scheme.primary),
+                                          ],
+                                        ],
+                                      ),
+                                      Text(
+                                        _statusLine,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          fontSize: 11,
+                                          height: 1.25,
+                                          color: colors.textTertiary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (chip != null) ...[const SizedBox(width: 8), chip],
+                    const SizedBox(width: 8),
+                    SizedBox.square(
+                      key: const ValueKey('bots-create'),
+                      dimension: 44,
+                      child: GlassSurface(
+                        tier: GlassTier.chrome,
+                        circle: true,
+                        grouped: true,
+                        onTap: _busy ? null : () => unawaited(_createSheet()),
+                        child: Tooltip(
+                          message: '新建',
+                          child: Center(child: Icon(AppIcons.add, size: 22, color: scheme.onSurface)),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  key: const ValueKey('bots-create'),
-                  tooltip: '新建',
-                  onPressed: _busy ? null : () => unawaited(_createSheet()),
-                  icon: const Icon(AppIcons.add),
-                ),
-              ],
+              ),
             ),
             if (approvals.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 2),
+                padding: const EdgeInsets.only(top: 6),
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 54),
-                    child: ActionChip(
+                    padding: const EdgeInsets.only(left: 52),
+                    child: GlassSurface(
                       key: const ValueKey('bots-approval-chip'),
-                      avatar: const Icon(AppIcons.permissions, size: 16),
-                      label: Text('审批 ${approvals.length}'),
-                      onPressed: () => unawaited(_approvalsSheet()),
+                      tier: GlassTier.pill,
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => unawaited(_approvalsSheet()),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(AppIcons.permissions, size: 16, color: scheme.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              '审批 ${approvals.length}',
+                              style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1736,9 +1906,9 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     }
     if (_desktop) {
       children.add(
-        ValueListenableBuilder<String>(
+        PengbaoLiveValueListenableBuilder<String>(
           valueListenable: _host.streamingTextListenable,
-          builder: (context, text, _) => text.isEmpty
+          builder: (context, text) => text.isEmpty
               ? const SizedBox.shrink()
               : pengbaoMessageBubble(context, {'role': 'assistant', 'content': text}, streaming: true),
         ),
@@ -1806,18 +1976,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final settings = ref.watch(settingsProvider.select((s) => (s.chatSuggestions, s.hardwareEnterSends)));
-    final selectedModel = _models.where((m) => m.id == _model).firstOrNull;
-    final modelLabel = selectedModel == null
-        ? null
-        : shortModelName(selectedModel.name.isEmpty ? selectedModel.id : selectedModel.name);
-    final desktopModel = _desktop && _activeBot != null
-        ? _host.team?.models.where((m) => m.ref == _activeBot!.modelRef).firstOrNull
-        : null;
-    final desktopModelLabel = desktopModel == null
-        ? null
-        : shortModelName(desktopModel.name.isEmpty ? desktopModel.ref : desktopModel.name);
     final placeholder = _desktopSurface
         ? (_activeRoom != null ? '在「$_activeTitle」里说点什么…' : '给$_activeTitle发消息')
         : (_activeTitle == '鹏宝' ? '给鹏宝发消息' : '给 $_activeTitle 发消息');
@@ -1826,14 +1985,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
     final canSendDesktop = desktopReady && !_host.sending;
     final canSendPhone = _ready && _editable && _model != null && !_desktopSurface;
     final question = _desktop ? _host.activeQuestion : null;
-    final l10nContext = context;
     final errorText = _desktopSurface ? (_host.actionError ?? _error) : _error;
     final swipe = pengbaoContentSwipeEnabled(context);
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        KeyboardInsetScope(
+    Widget page = KeyboardInsetScope(
           child: Scaffold(
             backgroundColor: Colors.transparent,
             resizeToAvoidBottomInset: true,
@@ -1843,9 +1998,9 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                 Expanded(
                   child: Builder(
                     builder: (context) {
-                      final content = ValueListenableBuilder<int>(
+                      final content = PengbaoLiveValueListenableBuilder<int>(
                         valueListenable: _streamTick,
-                        builder: (context, _, _) {
+                        builder: (context, _) {
                           if (_desktopSurface) {
                             final empty = _host.items.isEmpty && !_host.streaming;
                             if (empty) {
@@ -1892,6 +2047,16 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                                 itemBuilder: (context, index) {
                                   final message = messages[index];
                                   final streaming = generating && index == messages.length - 1 && message['role'] != 'user';
+                                  if (streaming) {
+                                    return PengbaoLiveValueListenableBuilder<int>(
+                                      valueListenable: _tailTick,
+                                      builder: (context, _) => pengbaoMessageBubble(
+                                        context,
+                                        {'role': 'assistant', 'content': _answer},
+                                        streaming: true,
+                                      ),
+                                    );
+                                  }
                                   return pengbaoMessageBubble(context, message, streaming: streaming);
                                 },
                               ),
@@ -1899,13 +2064,7 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                           );
                         },
                       );
-                      if (!swipe) return content;
-                      return PengbaoContentSwipe(
-                        left: _drawer,
-                        right: _tasks,
-                        enabled: !_drawer.isOpen && !_tasks.isOpen,
-                        child: content,
-                      );
+                      return content;
                     },
                   ),
                 ),
@@ -1955,17 +2114,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                                 onStop: _stop,
                                 leading: IconButton(
                                   tooltip: '桌面 Bot 当前仅支持文本消息',
-                                  onPressed: () => showPengbaoBrief(l10nContext, '桌面 Bot 当前仅支持文本消息'),
+                                  onPressed: () => showPengbaoBrief(context, '桌面 Bot 当前仅支持文本消息'),
                                   icon: const Icon(AppIcons.add),
                                 ),
                                 voice: _botVoice,
-                                footer: ChatViewport.of(context).composerOpens && desktopModelLabel != null
-                                    ? ComposerFootPill(
-                                        label: desktopModelLabel,
-                                        semanticsLabel: l10n.viewModelLabel(desktopModelLabel),
-                                        onTap: () => showPengbaoBrief(l10nContext, '模型由桌面 Host 决定'),
-                                      )
-                                    : null,
                                 accessory: generating && _prompt.text.isNotEmpty
                                     ? IconButton(
                                         key: const ValueKey('bots-stop'),
@@ -1985,10 +2137,10 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                                 widget.computer.ready && _host.phase == PengbaoBotHostPhase.unavailable
                                     ? (_host.problem ?? '桌面端未安装或未启用 DS Bot，已使用手机 Bot')
                                     : widget.computer.ready && _host.phase == PengbaoBotHostPhase.connecting
-                                    ? '正在连接桌面 Host，可继续使用手机 Bot'
+                                    ? '正在连接桌面 Host'
                                     : _host.ready
-                                    ? '桌面端在线，当前使用手机 Bot。'
-                                    : '桌面端离线，已切换到手机 Bot。可继续用云端模型对话和查看本机技能。',
+                                    ? '桌面端在线，当前使用手机 Bot'
+                                    : '桌面端离线，已切换到手机 Bot',
                                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                                   color: DshColors.of(context).textTertiary,
                                 ),
@@ -2027,13 +2179,6 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
                                 icon: const Icon(AppIcons.add),
                               ),
                               voice: _botVoice,
-                              footer: ChatViewport.of(context).composerOpens && modelLabel != null
-                                  ? ComposerFootPill(
-                                      label: modelLabel,
-                                      semanticsLabel: l10n.viewModelLabel(modelLabel),
-                                      onTap: _modelsSheet,
-                                    )
-                                  : null,
                               accessory: generating && _prompt.text.isNotEmpty
                                   ? IconButton(
                                       key: const ValueKey('bots-stop'),
@@ -2052,7 +2197,19 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
               ],
             ),
           ),
-        ),
+        );
+    if (swipe) {
+      page = PengbaoContentSwipe(
+        left: _drawer,
+        right: _tasks,
+        enabled: !_drawer.isOpen && !_tasks.isOpen,
+        child: page,
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        page,
         if (!_drawer.visible && !_tasks.visible) ...[
           PengbaoEdgeSwipe(onOpen: _openDrawer),
           PengbaoEdgeSwipe(right: true, onOpen: _openTasks),
@@ -2061,14 +2218,13 @@ class PengbaoBotsTabState extends ConsumerState<PengbaoBotsTab> {
           controller: _drawer,
           onClose: _closeDrawer,
           drawerKey: const ValueKey('bots-drawer'),
-          child: _drawerContent(),
+          builder: (context) => _drawerContent(),
         ),
         PengbaoDrawer(
           controller: _tasks,
           onClose: _closeTasks,
-          width: 320,
           drawerKey: const ValueKey('bots-tasks-panel'),
-          child: _tasksPanel(),
+          builder: (context) => _tasksPanel(),
         ),
       ],
     );

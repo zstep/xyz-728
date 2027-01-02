@@ -83,8 +83,17 @@ Future<void> botsDrawer(WidgetTester tester) async {
 }
 
 Future<void> closeDrawer(WidgetTester tester) async {
-  await tester.tapAt(const Offset(382, 300));
+  final rightOpen =
+      find.byKey(const ValueKey('session-tasks-panel')).evaluate().isNotEmpty ||
+      find.byKey(const ValueKey('bots-tasks-panel')).evaluate().isNotEmpty;
+  await tester.tapAt(rightOpen ? const Offset(8, 300) : const Offset(382, 300));
   await settle(tester);
+}
+
+/// Opens the drawer's 更多 menu and taps one of its actions (提炼 / 刷新 / 设备).
+Future<void> tapDrawerMore(WidgetTester tester, String key) async {
+  await tapMobile(tester, find.byKey(const ValueKey('session-more')));
+  await tapMobile(tester, find.byKey(ValueKey(key)));
 }
 
 Future<void> switchTab(WidgetTester tester, String label) async {
@@ -100,7 +109,7 @@ Future<void> switchTab(WidgetTester tester, String label) async {
 
 Future<void> openDevices(WidgetTester tester) async {
   await drawer(tester);
-  await tapMobile(tester, find.byKey(const ValueKey('session-devices')));
+  await tapDrawerMore(tester, 'session-devices');
   await settle(tester);
   expect(find.text('选择设备'), findsOneWidget);
 }

@@ -121,7 +121,7 @@ Map<String, TextStyle> _neutralTheme(bool dark, NeutralTones n) {
 final _tinted = <(bool, NeutralTones), Map<String, TextStyle>>{};
 
 const _light = <String, TextStyle>{
-  'root': TextStyle(color: Color(0xFF1E232E)),
+  'root': TextStyle(color: DshPalette.ink),
   'keyword': TextStyle(color: Color(0xFF6A499B)),
   'doctag': TextStyle(color: Color(0xFF6A499B)),
   'template-tag': TextStyle(color: Color(0xFF6A499B)),

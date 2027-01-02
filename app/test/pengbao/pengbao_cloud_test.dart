@@ -730,7 +730,7 @@ void main() {
     expect(find.textContaining('demo.txt'), findsOneWidget);
     server.nodes[server.cursor]['content'] = 'from web';
     await drawer(tester);
-    await tapMobile(tester, find.byTooltip('刷新'));
+    await tapDrawerMore(tester, 'session-refresh');
     await tester.tapAt(const Offset(382, 300));
     await settle(tester);
     expect(find.text('from web'), findsOneWidget);

@@ -180,8 +180,8 @@ ThemeData _build(
       : SquircleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(rXl)));
   // 输入框 / Chip 的填充:与卡片玻璃同值,保证"表单是长在页面上的"。
   final fieldFill = surfaces.card.fallbackFill;
-  // 弹出层(对话框、菜单)用不透明面:它们压在遮罩上,不需要也不应该透。
-  final popupFill = isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest;
+  // 弹出层(对话框、菜单)用 popup 兜底面:它们压在遮罩上,不采样背景。
+  final popupFill = surfaces.popup.fallbackFill;
 
   return ThemeData(
     useMaterial3: true,
@@ -474,9 +474,9 @@ ThemeData _build(
       shape: AppShape.bubble,
     ),
 
-    // 抽屉默认不透明兜底;会话抽屉自己用 sheet 玻璃画。
+    // 抽屉默认不透明兜底;移动端抽屉自己用 drawer 玻璃画。
     drawerTheme: DrawerThemeData(
-      backgroundColor: surfaces.sheet.fallbackFill,
+      backgroundColor: surfaces.drawer.fallbackFill,
       surfaceTintColor: Colors.transparent,
       scrimColor: surfaces.scrim,
       elevation: 0,

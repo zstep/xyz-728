@@ -1,6 +1,6 @@
 // Every palette (the six presets, custom picks across the hue circle, odd
 // picks) keeps the contrast rules of docs/design/polish-guide.md §1.1, in
-// light and dark. Mist stays byte-identical to the original Mist Glass tokens.
+// light and dark, and the Liquid Glass tiers keep their blur/fallback budget.
 
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
@@ -26,21 +26,92 @@ final _palettes = <AppAccent>[
 ];
 
 void main() {
-  test('mist is the original Mist Glass, untouched', () {
+  test('mist is Liquid Mist with the Liquid Glass tiers', () {
     final light = buildLightTheme();
     final dark = buildDarkTheme();
-    expect(light.colorScheme.primary, const Color(0xFF4B67B4));
+    expect(light.colorScheme.primary, const Color(0xFF3D5FCC));
     expect(light.colorScheme.surface, DshPalette.mist);
     expect(light.colorScheme.onSurface, DshPalette.ink);
+    expect(dark.colorScheme.primary, const Color(0xFF9DB8FF));
     expect(dark.colorScheme.surface, DshPalette.night);
     expect(identical(light.extension<DshColors>(), DshColors.light), isTrue);
     expect(identical(dark.extension<DshColors>(), DshColors.dark), isTrue);
     final s = light.extension<DshSurfaces>()!;
+    final d = dark.extension<DshSurfaces>()!;
     expect(s.backdropTop, DshPalette.mistTop);
-    expect(s.glowSecondary, const Color(0xFFD5CBEB).withValues(alpha: 0.38));
+    expect(s.backdropBottom, DshPalette.mistBottom);
+    expect(s.glowSecondary, const Color(0xFFD5CBEB).withValues(alpha: 0.36));
     expect(s.accent, AppAccent.mist);
     expect(identical(NeutralTones.forAccent(AppAccent.mist), NeutralTones.defaults), isTrue);
-    expect(dshHighlightTheme(Brightness.light)['root']!.color, const Color(0xFF1E232E));
+    expect(dshHighlightTheme(Brightness.light)['root']!.color, DshPalette.ink);
+
+    // User bubble + its hairline read apart from the page.
+    expect(s.userBubble, const Color(0xFFC4D5FF));
+    expect(s.userBubbleBorder, const Color(0xFF8FA9EA));
+    expect(d.userBubble, const Color(0xFF34456F));
+    expect(d.userBubbleBorder, const Color(0xFF5A72AE));
+    expect(contrastRatio(s.userBubble, light.colorScheme.surface), greaterThanOrEqualTo(1.3));
+    expect(contrastRatio(d.userBubble, dark.colorScheme.surface), greaterThanOrEqualTo(1.9));
+    expect(contrastRatio(s.userBubbleBorder, light.colorScheme.surface), greaterThanOrEqualTo(2.0));
+    expect(contrastRatio(s.onUserBubble, s.userBubble), greaterThanOrEqualTo(7));
+    expect(contrastRatio(d.onUserBubble, d.userBubble), greaterThanOrEqualTo(7));
+    expect(s.scrim, const Color(0xFF0B111F).withValues(alpha: 0.32));
+    expect(d.scrim, const Color(0x00000000).withValues(alpha: 0.48));
+
+    // Tier budget: real blur only on chrome / composer / drawer / sheet / popup.
+    expect(s.chrome.blurSigma, 20);
+    expect(s.chrome.saturation, 1.5);
+    expect(s.chrome.fill, const Color(0xFFFFFFFF).withValues(alpha: 0.54));
+    expect(s.composer.blurSigma, 24);
+    expect(s.composer.fill, const Color(0xFFFFFFFF).withValues(alpha: 0.58));
+    expect(s.drawer.blurSigma, 28);
+    expect(s.drawer.fill, const Color(0xFFF7F9FF).withValues(alpha: 0.68));
+    expect(s.sheet.blurSigma, 28);
+    expect(s.popup.blurSigma, 24);
+    expect(s.bar.blurSigma, 0);
+    expect(s.bar.fill, const Color(0xFFFFFFFF).withValues(alpha: 0.58));
+    expect(s.card.blurSigma, 0);
+    expect(s.pill.blurSigma, 0);
+    expect(d.chrome.blurSigma, 20);
+    expect(d.composer.blurSigma, 24);
+    expect(d.drawer.blurSigma, 28);
+    expect(d.bar.blurSigma, 0);
+    expect(d.card.blurSigma, 0);
+    // Every style keeps an opaque-enough fallback (blur off / high contrast).
+    for (final theme in [s, d]) {
+      for (final tier in GlassTier.values) {
+        expect(theme.glass(tier).rimBottom.a, greaterThan(0), reason: '$tier bottom rim');
+      }
+      for (final tier in [
+        GlassTier.chrome,
+        GlassTier.composer,
+        GlassTier.drawer,
+        GlassTier.sheet,
+        GlassTier.bar,
+        GlassTier.popup,
+      ]) {
+        expect(theme.glass(tier).fallbackFill.a, greaterThanOrEqualTo(0.96), reason: '$tier fallback');
+      }
+      for (final tier in [GlassTier.chrome, GlassTier.composer, GlassTier.drawer, GlassTier.sheet, GlassTier.popup]) {
+        expect(theme.glass(tier).blurs, isTrue, reason: '$tier');
+      }
+      for (final tier in [GlassTier.bar, GlassTier.card, GlassTier.pill]) {
+        expect(theme.glass(tier).blurs, isFalse, reason: '$tier');
+      }
+    }
+  });
+
+  test('theme pack presets keep the new tiers wired and non-blurring', () {
+    final paper = ThemePack.builtInById('paper')!;
+    for (final theme in [buildLightTheme(themePack: paper), buildDarkTheme(themePack: paper)]) {
+      final s = theme.extension<DshSurfaces>()!;
+      for (final tier in GlassTier.values) {
+        expect(s.glass(tier).blurSigma, 0, reason: '$tier');
+      }
+      for (final tier in [GlassTier.chrome, GlassTier.composer, GlassTier.drawer, GlassTier.sheet, GlassTier.popup]) {
+        expect(s.glass(tier).fallbackFill.a, 1.0, reason: '$tier');
+      }
+    }
   });
 
   test('the derivation reproduces mist from its seed (one recipe for every hue)', () {

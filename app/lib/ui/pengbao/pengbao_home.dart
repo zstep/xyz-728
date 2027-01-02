@@ -1,9 +1,11 @@
 // The lightweight authenticated Pengbao shell: three persistent tabs (Bots /
-// 会话 / 发现), a bottom navigation bar, and lightweight settings/all-features
-// sheets. It deliberately does not mount DshApp's upstream tree or HomeShell.
+// 会话 / 发现), a floating Liquid Glass bottom capsule, and lightweight
+// settings/all-features sheets. It deliberately does not mount DshApp's
+// upstream tree or HomeShell.
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -33,8 +35,10 @@ import 'pengbao_bots_tab.dart';
 import 'pengbao_discover_tab.dart';
 import 'pengbao_session_tab.dart';
 
+/// The theme-carrying root: rebuilds its [ThemeData] only when the appearance
+/// inputs change, never when the shell switches tabs.
 class PengbaoHome extends ConsumerStatefulWidget {
-  const PengbaoHome({super.key,this.navigatorKey});
+  const PengbaoHome({super.key, this.navigatorKey});
   final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
@@ -42,10 +46,130 @@ class PengbaoHome extends ConsumerStatefulWidget {
 }
 
 class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingObserver {
+  late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
+  AppAccent? _themeAccent;
+  ThemePack? _themePack;
+  Map<String, String>? _themeFonts;
+  bool? _themeBlur;
+  Locale? _themeLocale;
+  Locale? _themeGlyph;
+  ThemeData? _lightTheme;
+  ThemeData? _darkTheme;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (mounted) setState(() {});
+  }
+
+  ThemeData _theme({
+    required bool dark,
+    required AppAccent accent,
+    required ThemePack? themePack,
+    required Map<String, String> loadedFonts,
+    required bool glassBlur,
+    required Locale? locale,
+    required Locale? glyphLocale,
+  }) {
+    final stale =
+        _lightTheme == null ||
+        _darkTheme == null ||
+        _themeAccent != accent ||
+        !identical(_themePack, themePack) ||
+        _themeBlur != glassBlur ||
+        _themeLocale != locale ||
+        _themeGlyph != glyphLocale ||
+        !mapEquals(_themeFonts, loadedFonts);
+    if (stale) {
+      _themeAccent = accent;
+      _themePack = themePack;
+      _themeFonts = Map<String, String>.of(loadedFonts);
+      _themeBlur = glassBlur;
+      _themeLocale = locale;
+      _themeGlyph = glyphLocale;
+      _lightTheme = buildLightTheme(
+        accent: accent,
+        glassBlur: glassBlur,
+        glyphLocale: glyphLocale,
+        locale: locale,
+        themePack: themePack,
+        loadedFonts: loadedFonts,
+      );
+      _darkTheme = buildDarkTheme(
+        accent: accent,
+        glassBlur: glassBlur,
+        glyphLocale: glyphLocale,
+        locale: locale,
+        themePack: themePack,
+        loadedFonts: loadedFonts,
+      );
+    }
+    return dark ? _darkTheme! : _lightTheme!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final accent = ref.watch(accentProvider);
+    final themePack = ref.watch(activeThemePackProvider);
+    final loadedFonts = themePack == null ? const <String, String>{} : ref.watch(activeThemeFontsProvider);
+    final glassBlur = ref.watch(performanceDefaultsProvider.select((p) => p.blur));
+    final locale = AppLocale.resolve(
+      AppLanguageController.initial.locale,
+      WidgetsBinding.instance.platformDispatcher.locales,
+    );
+    AppLocale.use(locale);
+    final glyphLocale = AppLocale.glyphLocaleFor(locale);
+    ThemeData themeFor(bool dark) => _theme(
+      dark: dark,
+      accent: accent,
+      themePack: themePack,
+      loadedFonts: loadedFonts,
+      glassBlur: glassBlur,
+      locale: locale,
+      glyphLocale: glyphLocale,
+    );
+    return MaterialApp(
+      title: AppInfo.name,
+      debugShowCheckedModeBanner: false,
+      navigatorKey: _navigatorKey,
+      theme: themeFor(false),
+      darkTheme: themeFor(true),
+      themeMode: themeMode,
+      // Theme switches are instant: the shell's animated theme interpolation
+      // would repaint and relayout the whole tree on every theme change.
+      themeAnimationDuration: Duration.zero,
+      locale: AppLocale.delegateLocale(locale),
+      supportedLocales: AppLocale.supported,
+      localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
+      builder: (context, child) => MirroredSideInsets(child: child!),
+      home: const _PengbaoShell(),
+    );
+  }
+}
+
+class _PengbaoShell extends ConsumerStatefulWidget {
+  const _PengbaoShell();
+
+  @override
+  ConsumerState<_PengbaoShell> createState() => _PengbaoShellState();
+}
+
+class _PengbaoShellState extends ConsumerState<_PengbaoShell> {
   int _tab = 1;
   int _epoch = 0;
   PengbaoCloud? _cloud;
-  late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
   final _botsKey = GlobalKey<PengbaoBotsTabState>();
   final _sessionKey = GlobalKey<PengbaoSessionTabState>();
   final _discoverKey = GlobalKey<PengbaoDiscoverTabState>();
@@ -73,7 +197,6 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     // The in-app update check runs once per launch (never on every resume).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -87,26 +210,14 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _updateCheck?.cancel();
     _devices.dispose();
     _computer?.dispose();
     super.dispose();
   }
 
-  @override
-  void didChangeLocales(List<Locale>? locales) {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void didChangePlatformBrightness() {
-    if (mounted) setState(() {});
-  }
-
-  BuildContext? get _sheetContext => _navigatorKey.currentContext;
-
   void _switchTab(int index) {
+    _closeDrawers();
     if (_tab == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _tab = index);
@@ -119,8 +230,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
 
   Future<void> _showAllFeatures() async {
     _closeDrawers();
-    final context = _sheetContext;
-    if (context == null) return;
+    final context = this.context;
     await showAppSheet<void>(
       context,
       isScrollControlled: true,
@@ -206,10 +316,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                 onTap: () {
                   Navigator.pop(sheet);
                   final updater = PengbaoSession.of(sheet)?.updater;
-                  final target = _sheetContext;
-                  if (updater != null && target != null) {
-                    unawaited(checkPengbaoUpdate(target, updater));
-                  }
+                  if (updater != null) unawaited(checkPengbaoUpdate(context, updater));
                 },
               ),
               ListTile(
@@ -230,8 +337,6 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
 
   Future<void> _showSettings() async {
     _closeDrawers();
-    final context = _sheetContext;
-    if (context == null) return;
     await showAppSheet<void>(
       context,
       isScrollControlled: true,
@@ -241,8 +346,6 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
 
   Future<void> _showAppearance() async {
     _closeDrawers();
-    final context = _sheetContext;
-    if (context == null) return;
     await showAppSheet<void>(
       context,
       isScrollControlled: true,
@@ -252,43 +355,11 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    final accent = ref.watch(accentProvider);
-    final themePack = ref.watch(activeThemePackProvider);
-    final loadedFonts = themePack == null ? const <String, String>{} : ref.watch(activeThemeFontsProvider);
-    final glassBlur = ref.watch(performanceDefaultsProvider.select((p) => p.blur));
-    final locale = AppLocale.resolve(
-      AppLanguageController.initial.locale,
-      WidgetsBinding.instance.platformDispatcher.locales,
-    );
-    AppLocale.use(locale);
-    final glyphLocale = AppLocale.glyphLocaleFor(locale);
-    return MaterialApp(
-      title: AppInfo.name,
-      debugShowCheckedModeBanner: false,
-      navigatorKey: _navigatorKey,
-      theme: buildLightTheme(
-        accent: accent,
-        glassBlur: glassBlur,
-        glyphLocale: glyphLocale,
-        locale: locale,
-        themePack: themePack,
-        loadedFonts: loadedFonts,
-      ),
-      darkTheme: buildDarkTheme(
-        accent: accent,
-        glassBlur: glassBlur,
-        glyphLocale: glyphLocale,
-        locale: locale,
-        themePack: themePack,
-        loadedFonts: loadedFonts,
-      ),
-      themeMode: themeMode,
-      locale: AppLocale.delegateLocale(locale),
-      supportedLocales: AppLocale.supported,
-      localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
-      builder: (context, child) => MirroredSideInsets(child: child!),
-      home: AppBackdrop(
+    final computer = _computer!;
+    final brightness = Theme.of(context).brightness;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dshSystemOverlay(brightness),
+      child: AppBackdrop(
         child: PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
@@ -323,7 +394,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                               child: PengbaoBotsTab(
                                 key: _botsKey,
                                 devices: _devices,
-                                computer: _computer!,
+                                computer: computer,
                                 onOpenAllFeatures: _showAllFeatures,
                                 onOpenSettings: _showSettings,
                                 onSwitchToSessions: () => _switchTab(1),
@@ -338,7 +409,7 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                               child: PengbaoSessionTab(
                                 key: _sessionKey,
                                 devices: _devices,
-                                computer: _computer!,
+                                computer: computer,
                                 onOpenAllFeatures: _showAllFeatures,
                                 onOpenSettings: _showSettings,
                                 onSwitchToBots: () => _switchTab(0),
@@ -349,13 +420,17 @@ class _PengbaoHomeState extends ConsumerState<PengbaoHome> with WidgetsBindingOb
                             offstage: _tab != 2,
                             child: TickerMode(
                               enabled: _tab == 2,
-                              child: PengbaoDiscoverTab(key: _discoverKey,add:(refs){
-                                _switchTab(1);
-                                _sessionKey.currentState?.useLibrary(refs);
-                              },openChat:(id){
-                                _switchTab(1);
-                                unawaited(_sessionKey.currentState?.openLibraryChat(id));
-                              }),
+                              child: PengbaoDiscoverTab(
+                                key: _discoverKey,
+                                add: (refs) {
+                                  _switchTab(1);
+                                  _sessionKey.currentState?.useLibrary(refs);
+                                },
+                                openChat: (id) {
+                                  _switchTab(1);
+                                  unawaited(_sessionKey.currentState?.openLibraryChat(id));
+                                },
+                              ),
                             ),
                           ),
                         ],
@@ -568,9 +643,6 @@ IconData _themeModeIcon(ThemeMode mode) => switch (mode) {
 };
 
 
-/// Compact icon-only bottom navigation that hides itself while the keyboard is
-/// up. Kept in its own widget so the keyboard animation never rebuilds the tab
-/// subtree. Labels remain as semantics labels for accessibility.
 /// Removes the outer safe-area bottom padding for the tab subtree without
 /// subscribing the whole shell to keyboard inset changes.
 class _PengbaoRemoveBottomPadding extends StatelessWidget {
@@ -583,6 +655,10 @@ class _PengbaoRemoveBottomPadding extends StatelessWidget {
       MediaQuery.removePadding(context: context, removeBottom: true, child: child);
 }
 
+/// Compact icon-only bottom navigation: a floating static-glass capsule
+/// (208×48 in a 52dp slot) that hides itself while the keyboard is up. Kept in
+/// its own widget so the keyboard animation never rebuilds the tab subtree.
+/// Labels remain as semantics labels for accessibility.
 class _PengbaoBottomNav extends StatelessWidget {
   const _PengbaoBottomNav({required this.index, required this.onSelected});
 
@@ -590,55 +666,89 @@ class _PengbaoBottomNav extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   static const _items = [
-    (key: 'pengbao-nav-bots', icon: AppIcons.bot, label: 'Bots'),
-    (key: 'pengbao-nav-sessions', icon: AppIcons.chat, label: '会话'),
-    (key: 'pengbao-nav-discover', icon: AppIcons.allFeatures, label: '发现'),
+    (key: 'pengbao-nav-bots', icon: AppIcons.bot, active: AppIcons.bot, label: 'Bots'),
+    (key: 'pengbao-nav-sessions', icon: AppIcons.chat, active: AppIcons.chatActive, label: '会话'),
+    (key: 'pengbao-nav-discover', icon: AppIcons.allFeatures, active: AppIcons.allFeatures, label: '发现'),
   ];
+
+  static const double _slot = 52;
+  static const double _itemWidth = 64;
+  static const double _capsuleHeight = 48;
+  static const double _inset = 8;
 
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return const SizedBox.shrink();
     final theme = Theme.of(context);
-    final colors = DshColors.of(context);
+    final primary = theme.colorScheme.primary;
+    final capsuleWidth = _itemWidth * _items.length + _inset * 2;
     return SafeArea(
       top: false,
       child: SizedBox(
-        height: 52,
-        child: Row(
-          children: [
-            for (var i = 0; i < _items.length; i++)
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: i == index,
-                  label: _items[i].label,
-                  child: InkWell(
-                    key: ValueKey(_items[i].key),
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () => onSelected(i),
-                    child: Center(
-                      child: AnimatedContainer(
-                        duration: AppMotion.of(context, AppMotion.quick),
-                        curve: AppMotion.std,
-                        width: 48,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: i == index
-                              ? theme.colorScheme.primary.withValues(alpha: 0.16)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Icon(
-                          _items[i].icon,
-                          size: i == index ? 23 : 22,
-                          color: i == index ? theme.colorScheme.primary : colors.textTertiary,
-                        ),
-                      ),
-                    ),
+        height: _slot,
+        child: Center(
+          child: SizedBox(
+            height: _slot,
+            width: capsuleWidth,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: (_slot - _capsuleHeight) / 2,
+                  bottom: (_slot - _capsuleHeight) / 2,
+                  child: GlassSurface(
+                    tier: GlassTier.bar,
+                    borderRadius: const BorderRadius.all(Radius.circular(_capsuleHeight / 2)),
+                    child: const SizedBox.expand(),
                   ),
                 ),
-              ),
-          ],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < _items.length; i++)
+                      SizedBox(
+                        width: _itemWidth,
+                        height: _slot,
+                        child: Semantics(
+                          button: true,
+                          selected: i == index,
+                          label: _items[i].label,
+                          child: InkWell(
+                            key: ValueKey(_items[i].key),
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => onSelected(i),
+                            child: SizedBox.expand(
+                              child: Center(
+                                child: AnimatedContainer(
+                                  duration: AppMotion.of(context, AppMotion.quick),
+                                  curve: AppMotion.std,
+                                  width: 48,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: i == index ? primary.withValues(alpha: 0.14) : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: i == index
+                                        ? Border.all(color: primary.withValues(alpha: 0.22), width: 0.75)
+                                        : null,
+                                  ),
+                                  child: Icon(
+                                    i == index ? _items[i].active : _items[i].icon,
+                                    size: 24,
+                                    color: i == index ? primary : theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
