@@ -816,6 +816,66 @@ void main() {
   });
 
 
+  test('host coalesces stream chunks per frame and keeps echo/dedupe behavior', () async {
+    final (_, cloud) = await connect();
+    final computer = PengbaoComputer(cloud);
+    final host = PengbaoBotHost(cloud, computer);
+    addTearDown(() {
+      host.dispose();
+      computer.dispose();
+    });
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    await _until(() => host.ready && host.team != null);
+    await host.selectBot('b2');
+    await _until(() => host.items.any((item) => item.text == '新消息'));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    var hostNotifies = 0;
+    var textUpdates = 0;
+    host.addListener(() => hostNotifies++);
+    host.streamingTextListenable.addListener(() => textUpdates++);
+    desk.emitFeed('stream', {'botId': 'b2', 'sessionId': 'b2c', 'attemptId': 'x1', 'phase': 'start'});
+    final parts = [for (var i = 0; i < 200; i++) '[$i]'];
+    for (final part in parts) {
+      desk.emitFeed('stream', {'botId': 'b2', 'sessionId': 'b2c', 'attemptId': 'x1', 'text': part});
+    }
+    final expected = parts.join();
+    await _until(() => host.streamingText == expected);
+    expect(host.streaming, isTrue);
+    expect(textUpdates, lessThan(60), reason: '$textUpdates updates for ${parts.length} chunks');
+    expect(hostNotifies, lessThan(10));
+    expect(host.streamingText, expected);
+
+    desk.emitFeed('stream', {'botId': 'b2', 'sessionId': 'b2c', 'attemptId': 'x1', 'phase': 'end'});
+    await _until(() => !host.streaming && host.streamingText.isEmpty);
+
+    // Echo validation still replaces the optimistic user row exactly once.
+    expect(await host.send('回显检查'), isTrue);
+    final requestId = desk.dsBotCalls.lastWhere((call) => call.endpoint == 'send').payload['requestId'] as String;
+    expect(host.items.where((item) => item.kind == DsBotItemKind.user && item.text == '回显检查'), hasLength(1));
+    desk.emitFeed('message', {
+      'botId': 'b2',
+      'sessionId': 'b2c',
+      'item': {
+        'kind': 'user',
+        'text': '回显检查',
+        'time': 1700000012000,
+        'id': 'u-echo',
+        'requestId': requestId,
+      },
+    });
+    await _until(() => host.items.any((item) => item.id == 'u-echo'));
+    expect(host.items.where((item) => item.text == '回显检查'), hasLength(1));
+    expect(host.wasDelivered(requestId), isTrue);
+    desk.emitFeed('message', {
+      'botId': 'b2',
+      'sessionId': 'b2c',
+      'item': {'kind': 'bot', 'text': '收到', 'time': 1700000013000, 'id': 'a-echo'},
+    });
+    await _until(() => host.items.last.text == '收到');
+    expect(host.items.where((item) => item.text == '收到'), hasLength(1));
+  });
+
   testWidgets('Bots tab shows the real desktop Host, streams, approves, lists tasks, creates and caches offline', (tester) async {
     final svc = await buildService();
     await pumpMobile(tester, svc);

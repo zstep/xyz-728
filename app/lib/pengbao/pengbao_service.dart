@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io' show Platform, WebSocket, gzip;
 import 'dart:isolate';
@@ -61,6 +62,58 @@ class PengbaoModel {
   final String name;
 }
 
+/// UTF-8 byte length of [value] without allocating an encoded copy.
+int pengbaoUtf8Length(String value) {
+  var bytes = 0;
+  for (var i = 0; i < value.length; i++) {
+    final unit = value.codeUnitAt(i);
+    if (unit < 0x80) {
+      bytes += 1;
+    } else if (unit < 0x800) {
+      bytes += 2;
+    } else if (unit >= 0xD800 && unit <= 0xDBFF && i + 1 < value.length) {
+      bytes += 4;
+      i++;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+/// Approximate UTF-8 JSON size of [value]. Stops once [cap] is exceeded, so
+/// large payloads can be routed to a background isolate without encoding them
+/// on the UI isolate first.
+int pengbaoJsonBytesEstimate(Object? value, {int cap = 1 << 30}) {
+  var total = 0;
+  final stack = <Object?>[value];
+  while (stack.isNotEmpty) {
+    final item = stack.removeLast();
+    if (item == null) {
+      total += 4;
+    } else if (item is String) {
+      total += pengbaoUtf8Length(item) + 2;
+    } else if (item is num || item is bool) {
+      total += 4;
+    } else if (item is Uint8List) {
+      total += item.length * 4;
+    } else if (item is Map) {
+      total += 2;
+      item.forEach((key, entry) {
+        total += pengbaoUtf8Length(key.toString()) + 4;
+        stack.add(entry);
+      });
+    } else if (item is List) {
+      total += 2;
+      stack.addAll(item);
+    } else {
+      total += 8;
+    }
+    if (total >= cap) return total;
+  }
+  return total;
+}
+
 class PengbaoService {
   PengbaoService({http.Client? client, AppSecureStorage? storage, this.socket = openPengbaoSocket})
     : _client = client ?? http.Client(),
@@ -85,6 +138,10 @@ class PengbaoService {
   String? _account;
   Future<void>? _rotating;
   String? _rotationId;
+
+  /// Per-storage-key message index kept in memory so saving a large history
+  /// does not re-read and re-decode the index from secure storage.
+  final Map<String, Set<String>> _deviceMessageIndex = {};
 
   void _check(int session) {
     if (session != _session) throw const PengbaoFailure('鹏宝账号已切换');
@@ -163,6 +220,7 @@ class PengbaoService {
     _refresh = _access = _challenge = _rotationId = null;
     if (had) onSessionLost?.call();
     PengbaoChatCache.instance?.clearAll();
+    PengbaoAttachmentCache.shared.clear();
     await clearDeviceCache();
     await _storage.delete(key: _refreshKey);
   }
@@ -384,7 +442,10 @@ class PengbaoService {
       throw const PengbaoFailure('鹏宝账号尚未获准使用', statusCode: 403);
     }
     final id = _id(account['id']);
-    if (_account != null && _account != id) _session++;
+    if (_account != null && _account != id) {
+      _session++;
+      PengbaoAttachmentCache.shared.clear();
+    }
     _account = id;
     final cloud = PengbaoCloud._(this, _session, id);
     await rememberDeviceAccount(cloud.account);

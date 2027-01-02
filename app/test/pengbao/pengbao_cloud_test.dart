@@ -668,6 +668,33 @@ void main() {
     expect(await store.read(key: 'pengbao.device.pengbao.ecombus.net.second'), isNull);
   });
 
+  test('large device histories encode off the main isolate and round-trip through encrypted storage', () async {
+    final rows = [
+      for (var i = 0; i < 4; i++)
+        {'role': 'assistant', 'content': '记录 $i ${'x' * 9000}'},
+    ];
+    await cloud.cacheMessages('d1', 'large', rows);
+    final decoded = await cloud.cachedMessages('d1', 'large');
+    expect(decoded, rows);
+    final store = const FlutterSecureStorage();
+    expect(await store.read(key: 'pengbao.desktop.first.device.d1.message.large'), isNotNull);
+    expect(await store.read(key: 'pengbao.desktop.first.device.d1.messages'), isNotNull);
+
+    // The in-memory index avoids rewriting the index row for the same session.
+    await cloud.cacheMessages('d1', 'large', rows);
+    await cloud.cacheMessages('d1', 'second', [
+      {'role': 'user', 'content': 'second'},
+    ]);
+    await cloud.cacheMessages('d1', 'second', [
+      {'role': 'user', 'content': 'second updated'},
+    ]);
+    expect(await cloud.cachedMessages('d1', 'second'), [
+      {'role': 'user', 'content': 'second updated'},
+    ]);
+    expect(await store.read(key: 'pengbao.desktop.first.device.d1.messages'), contains('large'));
+    expect(await store.read(key: 'pengbao.desktop.first.device.d1.messages'), contains('second'));
+  });
+
   testWidgets('select, retry, send, refresh web history and isolate new draft', (tester) async {
     server.failedProcessing = true;
     await pumpMobile(tester, service, picker: _Picker());

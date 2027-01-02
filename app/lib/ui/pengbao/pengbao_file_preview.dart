@@ -311,7 +311,8 @@ class PengbaoCloudImage extends StatelessWidget {
     final displayName = name ?? pengbaoAttachmentName(file);
     return _FileImageCard(
       name: displayName,
-      load: () => cloud.attachmentContent(file),
+      cacheKey: cloud.attachmentCacheKey(file),
+      acquire: () => cloud.loadAttachment(file),
       sourceLabel: '云端图片',
       width: width,
       height: height,
@@ -320,16 +321,25 @@ class PengbaoCloudImage extends StatelessWidget {
   }
 }
 
+String _remoteImageCacheKey(PengbaoMessageRemote? remote, String kind, String identity) =>
+    'remote:${identityHashCode(remote?.computer)}:${remote?.sessionId ?? ''}:$kind:$identity';
+
 /// Inline Markdown image loaded over the relay for a connected computer.
 Widget _remoteImageCard({
   required String name,
   required PengbaoFileLoad load,
+  required String cacheKey,
   String? copyPath,
   double? width,
   double? height,
 }) => _FileImageCard(
   name: name,
-  load: load,
+  cacheKey: cacheKey,
+  acquire: () => PengbaoAttachmentCache.shared.acquire(
+    cacheKey,
+    (abort) async => load(),
+    maxBytes: maxPengbaoFileBytes,
+  ),
   sourceLabel: '电脑图片',
   copyPath: copyPath,
   width: width,
@@ -340,16 +350,18 @@ Widget _remoteImageCard({
 class _FileImageCard extends StatefulWidget {
   const _FileImageCard({
     required this.name,
-    required this.load,
+    required this.acquire,
     required this.sourceLabel,
     required this.keyPrefix,
+    this.cacheKey,
     this.copyPath,
     this.width,
     this.height,
   });
 
   final String name;
-  final PengbaoFileLoad load;
+  final PengbaoAttachmentLoad Function() acquire;
+  final String? cacheKey;
   final String sourceLabel;
   final String keyPrefix;
   final String? copyPath;
@@ -361,7 +373,7 @@ class _FileImageCard extends StatefulWidget {
 }
 
 class _FileImageCardState extends State<_FileImageCard> {
-  Future<({Uint8List bytes, String? contentType})>? _future;
+  PengbaoAttachmentLoad? _handle;
   Uint8List? _bytes;
   String? _mediaType;
   Object? _error;
@@ -369,26 +381,77 @@ class _FileImageCardState extends State<_FileImageCard> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _bind(initial: true);
+  }
+
+  @override
+  void didUpdateWidget(_FileImageCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cacheKey != widget.cacheKey || oldWidget.name != widget.name) {
+      _handle?.release();
+      _handle = null;
+      _bytes = null;
+      _mediaType = null;
+      _error = null;
+      _bind(initial: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _handle?.release();
+    _handle = null;
+    super.dispose();
+  }
+
+  void _bind({bool initial = false}) {
+    final key = widget.cacheKey;
+    final cached = key == null ? null : PengbaoAttachmentCache.shared.peek(key);
+    if (cached != null) {
+      _bytes = cached.bytes;
+      _mediaType = cached.contentType;
+      return;
+    }
+    _startLoad(initial: initial);
   }
 
   void _load() {
-    final future = widget.load();
+    final key = widget.cacheKey;
+    if (key != null) PengbaoAttachmentCache.shared.evict(key);
+    _handle?.release();
+    _handle = null;
     setState(() {
-      _future = future;
       _bytes = null;
+      _mediaType = null;
       _error = null;
     });
-    future.then(
+    _startLoad();
+  }
+
+  void _startLoad({bool initial = false}) {
+    final PengbaoAttachmentLoad handle;
+    try {
+      handle = widget.acquire();
+    } on Object catch (error) {
+      if (initial) {
+        _error = error;
+      } else {
+        setState(() => _error = error);
+      }
+      return;
+    }
+    _handle = handle;
+    handle.future.then(
       (value) {
-        if (!mounted || _future != future) return;
+        if (!mounted || !identical(_handle, handle)) return;
         setState(() {
           _bytes = value.bytes;
           _mediaType = value.contentType;
+          _error = null;
         });
       },
       onError: (Object error) {
-        if (!mounted || _future != future) return;
+        if (!mounted || !identical(_handle, handle)) return;
         setState(() => _error = error);
       },
     );
@@ -455,6 +518,16 @@ class _FileImageCardState extends State<_FileImageCard> {
     );
   }
 
+  /// Decode the inline card at the physical size it is drawn instead of the
+  /// full original (a 12 MP photo is ~48 MB RGBA decoded). The full preview
+  /// page decodes its own viewport-sized copy.
+  ImageProvider _thumbnail(Uint8List bytes) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final width = ((widget.width ?? 260) * dpr).round().clamp(1, 4096);
+    final height = ((widget.height ?? 360) * dpr).round().clamp(1, 4096);
+    return ResizeImage(MemoryImage(bytes), width: width, height: height, policy: ResizeImagePolicy.fit);
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = widget.name;
@@ -464,9 +537,10 @@ class _FileImageCardState extends State<_FileImageCard> {
         key: ValueKey('${widget.keyPrefix}-$name'),
         onTap: _open,
         child: _frame(
-          Image.memory(
-            bytes,
+          Image(
+            image: _thumbnail(bytes),
             fit: BoxFit.contain,
+            gaplessPlayback: true,
             errorBuilder: (_, _, _) => _failed(name, '图片无法显示，点击重试'),
           ),
         ),
@@ -967,8 +1041,11 @@ Widget pengbaoMessageImageBuilder(
       if (match['type'] == 'remote_image') {
         final displayName = pengbaoAttachmentName(match);
         final mediaType = pengbaoAttachmentMime(match, name: displayName);
+        final attachment = match['attachment_id'];
+        final id = pengbaoFileIdOf(match) ?? (attachment is String && attachment.isNotEmpty ? attachment : displayName);
         return _remoteImageCard(
           name: displayName,
+          cacheKey: _remoteImageCacheKey(remote, 'attachment', id),
           load: () => _remoteAttachmentImage(remote, match, displayName, mediaType),
           copyPath: remote == null ? null : _remoteAttachmentPath(remote, match),
           width: width,
@@ -980,6 +1057,7 @@ Widget pengbaoMessageImageBuilder(
         if (path != null) {
           return _remoteImageCard(
             name: name.isEmpty ? pengbaoAttachmentName(match) : name,
+            cacheKey: _remoteImageCacheKey(remote, 'workspace', path),
             load: () => _remoteWorkspaceImage(remote, path),
             copyPath: path,
             width: width,
@@ -1004,6 +1082,7 @@ Widget pengbaoMessageImageBuilder(
     final path = resolveWorkspaceLink(trimmed, baseDir: remote.cwd) ?? trimmed;
     return _remoteImageCard(
       name: name.isEmpty ? '图片' : name,
+      cacheKey: _remoteImageCacheKey(remote, 'workspace', path),
       load: () => _remoteWorkspaceImage(remote, path),
       copyPath: path,
       width: width,

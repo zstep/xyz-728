@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -166,6 +167,7 @@ class _FileServer {
 class _FilesMock {
   final calls = <MethodCall>[];
   String? openError;
+  int pdfPageCount = 2;
 
   Future<Object?> call(MethodCall call) async {
     calls.add(call);
@@ -176,8 +178,7 @@ class _FilesMock {
         return null;
       case 'pdfInfo':
         return [
-          {'width': 100, 'height': 200},
-          {'width': 100, 'height': 200},
+          for (var i = 0; i < pdfPageCount; i++) {'width': 100, 'height': 200},
         ];
       case 'pdfPage':
         return _png;
@@ -359,6 +360,61 @@ void main() {
     );
   });
 
+  test('attachment cache keeps a byte-bounded LRU and aborts a cancelled download', () async {
+    final cache = PengbaoAttachmentCache(maxBytes: 10, maxEntries: 4);
+    cache.put('a', (bytes: Uint8List(6), contentType: 'image/png'));
+    cache.put('b', (bytes: Uint8List(4), contentType: 'image/png'));
+    expect(cache.currentBytes, 10);
+    cache.put('c', (bytes: Uint8List(4), contentType: 'image/png'));
+    expect(cache.peek('a'), isNull);
+    expect(cache.peek('b'), isNotNull);
+    expect(cache.currentBytes, 8);
+    cache.put('huge', (bytes: Uint8List(11), contentType: null));
+    expect(cache.peek('huge'), isNull);
+    expect(cache.currentBytes, lessThanOrEqualTo(10));
+
+    // Two consumers share one flight; the last release aborts it and a late
+    // completion is not cached.
+    var calls = 0;
+    final gate = Completer<({Uint8List bytes, String? contentType})>();
+    final aborted = Completer<void>();
+    PengbaoAttachmentLoad start() => cache.acquire('shared', (signal) async {
+      calls++;
+      signal.then((_) {
+        if (!aborted.isCompleted) aborted.complete();
+      });
+      return gate.future;
+    });
+    final first = start();
+    final second = start();
+    expect(calls, 1);
+    first.release();
+    await Future<void>.delayed(Duration.zero);
+    expect(aborted.isCompleted, isFalse);
+    second.release();
+    await Future<void>.delayed(Duration.zero);
+    expect(aborted.isCompleted, isTrue);
+    expect(cache.pendingRequests, 0);
+    gate.complete((bytes: Uint8List(4), contentType: null));
+    await Future<void>.delayed(Duration.zero);
+    expect(cache.peek('shared'), isNull);
+  });
+
+  test('cloud attachment bytes are served from the cache on repeat opens', () async {
+    server.files['f-cache'] = (bytes: List.filled(4096, 7), type: 'application/octet-stream', status: 200);
+    final file = {'type': 'file', 'name': '缓存.bin', 'id': 'f-cache'};
+    final first = await cloud.attachmentContent(file);
+    final second = await cloud.attachmentContent(file);
+    expect(first.bytes, second.bytes);
+    expect(identical(first.bytes, second.bytes), isTrue);
+    expect(server.requests.where((path) => path == '/api/v1/files/f-cache/content'), hasLength(1));
+    // A smaller maxBytes limit is still enforced for a cached file.
+    await expectLater(
+      cloud.attachmentContent(file, maxBytes: 8),
+      throwsA(isA<PengbaoFailure>().having((error) => error.message, 'message', '文件过大，无法在手机内打开')),
+    );
+  });
+
   testWidgets('reader previews common documents and leaves legacy formats to the system app', (tester) async {
     Future<Widget?> read(String name, Uint8List bytes, {String? mime}) =>
         tester.runAsync<Widget?>(() => readPengbaoFile(name, bytes, contentType: mime));
@@ -434,6 +490,91 @@ void main() {
       );
     });
     expect(pengbaoFileErrorText(PlatformException(code: 'no_app')), '没有可打开此文件的应用');
+  });
+
+  testWidgets('image preview decodes once at the viewport size', (tester) async {
+    final preview = await tester.runAsync<Widget?>(() => readPengbaoFile('图.png', _png, contentType: 'image/png'));
+    expect(preview, isNotNull);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLightTheme(),
+        home: Scaffold(body: SizedBox(width: 300, height: 500, child: preview)),
+      ),
+    );
+    final image = tester.widget<Image>(find.byType(Image));
+    expect(image.image, isA<ResizeImage>());
+    final resized = image.image as ResizeImage;
+    final dpr = tester.view.devicePixelRatio;
+    expect(resized.width, (300 * dpr).round());
+    expect(resized.height, (500 * dpr).round());
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('PDF page futures are cached across rebuilds and page changes', (tester) async {
+    filesMock.pdfPageCount = 3;
+    filesMock.calls.clear();
+    final pdf = await tester.runAsync<Widget?>(
+      () => readPengbaoFile('报告.pdf', Uint8List.fromList(utf8.encode('%PDF-1.4 fake')), contentType: 'application/pdf'),
+    );
+    expect(pdf, isNotNull);
+    int pageCalls(int page) => filesMock.calls
+        .where((call) => call.method == 'pdfPage' && (call.arguments as Map)['page'] == page)
+        .length;
+    expect(pageCalls(0), 1);
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildLightTheme(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return pdf!;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    rebuild(() {});
+    await tester.pump();
+    expect(pageCalls(0), 1);
+
+    await tester.drag(find.byKey(const ValueKey('library-preview-pdf')), const Offset(-500, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('2 / 3'), findsOneWidget);
+    final visited = {for (final page in [0, 1, 2]) page: pageCalls(page)};
+    rebuild(() {});
+    await tester.pump();
+    for (final page in [0, 1, 2]) {
+      expect(pageCalls(page), visited[page], reason: 'page $page was decoded again after rebuild');
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  });
+
+  testWidgets('large HTML and CSV previews parse off the main isolate', (tester) async {
+    final html = '<html><body><h1>大页面标题</h1>${'<p>${'内容' * 40}</p>' * 80}</body></html>';
+    expect(utf8.encode(html).length, greaterThan(16 * 1024));
+    final htmlPreview = await tester.runAsync<Widget?>(
+      () => readPengbaoFile('大页面.html', Uint8List.fromList(utf8.encode(html)), contentType: 'text/html'),
+    );
+    expect(htmlPreview, isNotNull);
+    await tester.pumpWidget(MaterialApp(theme: buildLightTheme(), home: Scaffold(body: htmlPreview)));
+    expect(find.textContaining('大页面标题'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+
+    final csv = ['名称,数量', for (var i = 0; i < 2000; i++) '行$i,$i'].join('\n');
+    final csvPreview = await tester.runAsync<Widget?>(
+      () => readPengbaoFile('大表.csv', Uint8List.fromList(utf8.encode(csv)), contentType: 'text/csv'),
+    );
+    expect(csvPreview, isNotNull);
+    await tester.pumpWidget(MaterialApp(theme: buildLightTheme(), home: Scaffold(body: csvPreview)));
+    expect(find.byType(SheetTable), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('cloud chat file cards preview in app, fall back to system apps and surface errors', (tester) async {
@@ -553,6 +694,35 @@ void main() {
     tester.widget<GptMarkdown>(find.byType(GptMarkdown).last).onLinkTap?.call('sandbox:/mnt/data/not-attached.txt', '未保存');
     await tester.pump();
     expect(find.text('该链接指向的文件未随消息保存，无法打开'), findsOneWidget);
+  });
+
+  testWidgets('inline cloud images decode at display size and reuse the downloaded bytes', (tester) async {
+    server.files['f-png'] = (bytes: _png, type: 'image/png', status: 200);
+    final assistant = _message(
+      'a1',
+      null,
+      'assistant',
+      '![图](/api/v1/files/f-png/content)',
+      files: [
+        {'type': 'image', 'name': '图.png', 'url': '/api/v1/files/f-png/content'},
+      ],
+    );
+    await openChat(tester, _chat('c1', [assistant]));
+    final card = find.byKey(const ValueKey('pengbao-cloud-image-图.png'));
+    await _waitFor(tester, card);
+    final image = tester.widget<Image>(find.descendant(of: card, matching: find.byType(Image)));
+    expect(image.image, isA<ResizeImage>());
+    final resized = image.image as ResizeImage;
+    expect(resized.width, 260);
+    expect(resized.height, 360);
+    int downloads() => server.requests.where((path) => path == '/api/v1/files/f-png/content').length;
+    expect(downloads(), 1);
+
+    await tapMobile(tester, card);
+    await _waitFor(tester, find.byType(InteractiveViewer));
+    expect(downloads(), 1);
+    await tapMobile(tester, find.byKey(const ValueKey('pengbao-file-back')));
+    expect(downloads(), 1);
   });
 
   testWidgets('library references from chat open items and sets and explain unsupported refs', (tester) async {

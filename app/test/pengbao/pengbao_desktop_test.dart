@@ -137,6 +137,7 @@ class _Desk {
                 } else if (endpoint == 'session/follow') {
                   _follow = stream;
                   _delivered = _records.length;
+                  _streamRevision = 0;
                   _item(_follow, {
                     'type': 'snapshot',
                     'header': {'version': 4, 'id': _session, 'createdAt': 1},
@@ -268,6 +269,40 @@ class _Desk {
   }
 
   void hostEvent(String event, List<Object?> args) => _item(_events, {'type': 'emit', 'event': event, 'args': args});
+
+  int _streamRevision = 0;
+
+  void emitStreamStart({String attemptId = 'a1'}) => _data({
+    'type': 'item',
+    'streamId': _follow,
+    'value': {
+      'type': 'assistant-stream',
+      'frame': {
+        'type': 'start',
+        'attemptId': attemptId,
+        'revision': ++_streamRevision,
+        'turn': 1,
+        'step': 1,
+        'startedAfterSeq': _records.length - 1,
+      },
+    },
+  });
+
+  void emitStreamText(String text, {String attemptId = 'a1'}) => _data({
+    'type': 'item',
+    'streamId': _follow,
+    'value': {
+      'type': 'assistant-stream',
+      'frame': {
+        'type': 'chunk',
+        'attemptId': attemptId,
+        'revision': ++_streamRevision,
+        'index': _streamRevision,
+        'time': 1700000000000 + _streamRevision,
+        'chunk': {'type': 'text-delta', 'index': 0, 'text': text},
+      },
+    },
+  });
 
   void failFollow(String code) => _data({
     'type': 'error',
@@ -1180,5 +1215,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  });
+
+  test('computer stream chunks coalesce into frame batches while keeping order', () async {
+    await connect('android');
+    final computer = PengbaoComputer(cloud);
+    addTearDown(computer.dispose);
+    await computer.discover(auto: true);
+    await _until(() => computer.ready && !computer.loading);
+    computer.open(_session);
+    await _until(() => desk.opened.contains('session/follow'));
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    var notified = 0;
+    computer.addListener(() => notified++);
+    final chunks = [for (var i = 0; i < 300; i++) '[$i]'];
+    desk.emitStreamStart();
+    for (final chunk in chunks) {
+      desk.emitStreamText(chunk);
+    }
+    final expected = chunks.join();
+    await _until(() => computer.partial == expected);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(notified, greaterThan(0));
+    expect(notified, lessThan(60), reason: '$notified notifications for ${chunks.length} chunks');
+    expect(computer.partial, expected);
+
+    // The durable assistant event still clears the live tail in order.
+    desk.addText('final');
+    desk._item(desk._follow, desk._records.last);
+    await _until(() => computer.messages.isNotEmpty && computer.messages.last['content'] == 'final');
+    expect(computer.partial, isEmpty);
+    expect(computer.messages.last, {'role': 'assistant', 'content': 'final'});
   });
 }

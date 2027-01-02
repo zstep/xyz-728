@@ -71,7 +71,63 @@ class PengbaoComputer extends ChangeNotifier {
   List<SessionSummary> sessions = [];
   String? active;
   final messages = <CloudJson>[];
-  String partial = '';
+
+  /// Streamed text of the active assistant attempt. Chunks are appended to a
+  /// buffer and materialized when read (once per coalesced UI frame) instead
+  /// of copying the whole growing reply for every token.
+  String _partial = '';
+  final StringBuffer _partialBuffer = StringBuffer();
+  bool _partialDirty = false;
+
+  String get partial {
+    if (_partialDirty) {
+      _partial = _partialBuffer.toString();
+      _partialDirty = false;
+    }
+    return _partial;
+  }
+
+  void _setPartial(String value) {
+    _partial = value;
+    _partialBuffer
+      ..clear()
+      ..write(value);
+    _partialDirty = false;
+  }
+
+  void _appendPartial(String text) {
+    _partialBuffer.write(text);
+    _partialDirty = true;
+  }
+
+  void _clearPartial() {
+    _partial = '';
+    _partialBuffer.clear();
+    _partialDirty = false;
+  }
+
+  /// Live chunks and paging pages publish at most once per frame so a fast
+  /// token stream does not rebuild the chat tab per chunk.
+  static const notifyBatch = Duration(milliseconds: 32);
+  Timer? _notifyTimer;
+
+  void _scheduleNotify() {
+    if (_disposed) return;
+    _notifyTimer ??= Timer(notifyBatch, () {
+      _notifyTimer = null;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  void _cancelScheduledNotify() {
+    _notifyTimer?.cancel();
+    _notifyTimer = null;
+  }
+
+  ({DesktopDevice target, String id, List<CloudJson> snapshot, int count, Object? last})? _pendingCache;
+  Future<void>? _cacheWrite;
+  int _cachedLength = -1;
+  Object? _cachedLast;
   String? problem;
   String? notice;
   bool local = false;
@@ -175,7 +231,7 @@ class PengbaoComputer extends ChangeNotifier {
           if (row is UserMessageEvent || row is AssistantMessageEvent) count++;
           if (row is TurnStartedEvent) turns++;
         }
-        notifyListeners();
+        _scheduleNotify();
         if (!page.hasMore) {
           _moreHistory = false;
           break;
@@ -189,7 +245,7 @@ class PengbaoComputer extends ChangeNotifier {
       if (_paging == snapshot && ready) {
         _paging = null;
         unawaited(_cacheActive());
-        notifyListeners();
+        _scheduleNotify();
       } else if (_paging == snapshot) {
         _paging = null;
       }
@@ -314,6 +370,10 @@ class PengbaoComputer extends ChangeNotifier {
     _selection++;
     _refreshDebounce?.cancel();
     _refreshDebounce = null;
+    _cancelScheduledNotify();
+    _pendingCache = null;
+    _cachedLength = -1;
+    _cachedLast = null;
     final relay = _relay;
     _relay = null;
     _listed = false;
@@ -347,7 +407,7 @@ class PengbaoComputer extends ChangeNotifier {
     sessions = [];
     active = null;
     messages.clear();
-    partial = '';
+    _clearPartial();
     problem = null;
     running = false;
   }
@@ -401,11 +461,49 @@ class PengbaoComputer extends ChangeNotifier {
     final id = active;
     final target = _viewing;
     if (id == null || target == null) return;
-    final snapshot = [for (final message in messages) Map<String, dynamic>.from(message)];
-    try {
-      await cloud.cacheMessages(target.id, id, snapshot);
-    } on PengbaoFailure {
-      // The account changed mid-write; the stale cache is dropped.
+    final snapshot = List<CloudJson>.of(messages);
+    _pendingCache = (
+      target: target,
+      id: id,
+      snapshot: snapshot,
+      count: snapshot.length,
+      last: snapshot.isEmpty ? null : snapshot.last,
+    );
+    while (true) {
+      final running = _cacheWrite;
+      if (running != null) {
+        await running;
+        continue;
+      }
+      final write = _drainCache();
+      _cacheWrite = write;
+      try {
+        await write;
+      } finally {
+        if (identical(_cacheWrite, write)) _cacheWrite = null;
+      }
+      if (_pendingCache == null) return;
+    }
+  }
+
+  /// Writes the latest queued snapshot, skipping identical consecutive
+  /// histories (a burst of events during one turn collapses to one write).
+  Future<void> _drainCache() async {
+    while (true) {
+      final next = _pendingCache;
+      _pendingCache = null;
+      if (next == null) return;
+      if (next.count == _cachedLength && identical(next.last, _cachedLast)) continue;
+      try {
+        await cloud.cacheMessages(next.target.id, next.id, next.snapshot);
+        _cachedLength = next.count;
+        _cachedLast = next.last;
+      } on PengbaoFailure {
+        // The account changed mid-write; the stale cache is dropped.
+        _cachedLength = -1;
+        _cachedLast = null;
+        return;
+      }
     }
   }
 
@@ -466,7 +564,7 @@ class PengbaoComputer extends ChangeNotifier {
     final target = _viewing ?? relay.device;
     if (partial.isNotEmpty) {
       messages.add({'role': 'assistant', 'content': partial});
-      partial = '';
+      _clearPartial();
     }
     running = false;
     if (_awaitingSnapshot || _paging != null) {
@@ -575,7 +673,7 @@ class PengbaoComputer extends ChangeNotifier {
           active = null;
           _resetHistory();
           messages.clear();
-          partial = '';
+          _clearPartial();
           running = false;
           notifyListeners();
         }
@@ -586,13 +684,14 @@ class PengbaoComputer extends ChangeNotifier {
   void open(String? id) {
     if (ready && active != null) unawaited(_cacheActive());
     final same = id != null && id == active;
+    _cancelScheduledNotify();
     _stopWatching();
     _window = _pageSize;
     _followBlocked = false;
     _resetHistory();
     active = id;
     messages.clear();
-    partial = '';
+    _clearPartial();
     problem = null;
     running = false;
     _approvals.clear();
@@ -633,7 +732,7 @@ class PengbaoComputer extends ChangeNotifier {
               active = null;
               _resetHistory();
               messages.clear();
-              partial = '';
+              _clearPartial();
               _scheduleRefresh();
             }
             notifyListeners();
@@ -831,7 +930,7 @@ class PengbaoComputer extends ChangeNotifier {
         _historyThroughSeq = event.cursor;
         _moreHistory = event.hasMore && event.events.isNotEmpty && (_oldestSeq ?? 0) > 0;
       }
-      partial = _activeAttemptText(event);
+      _setPartial(_activeAttemptText(event));
       if (_moreHistory && _paging == null) unawaited(_older(event));
     } else {
       _apply(event);
@@ -842,7 +941,7 @@ class PengbaoComputer extends ChangeNotifier {
         event is TurnEndedEvent) {
       unawaited(_cacheActive());
     }
-    notifyListeners();
+    _scheduleNotify();
   }
 
   void _apply(DshEvent event) {
@@ -856,7 +955,7 @@ class PengbaoComputer extends ChangeNotifier {
         messages.addAll(_remoteMessages(event));
       case AssistantMessageEvent(:final message):
         _rememberToolCalls(message);
-        partial = '';
+        _clearPartial();
         messages.addAll(_remoteMessages(event));
       case ToolCallEvent(:final callId, :final name, :final arguments):
         if (callId.isNotEmpty) _toolCalls[callId] = ToolCallPart(id: callId, name: name, arguments: arguments);
@@ -868,12 +967,12 @@ class PengbaoComputer extends ChangeNotifier {
         _approvals.remove(eventId);
         _answering.remove(eventId);
       case AssistantChunkEvent(chunk: TextDeltaChunk(:final text)):
-        partial += text;
+        _appendPartial(text);
       case TurnStartedEvent():
         running = true;
       case TurnEndedEvent(:final reason):
         running = false;
-        partial = '';
+        _clearPartial();
         if (!reason.isCompleted) problem = reason.isAborted ? '电脑端已停止' : '电脑端执行未完成，请在电脑上检查';
       default:
         break;
@@ -918,6 +1017,7 @@ class PengbaoComputer extends ChangeNotifier {
     _watch = null;
     _refreshDebounce?.cancel();
     _refreshDebounce = null;
+    _cancelScheduledNotify();
     _detach(clearView: true);
     super.dispose();
   }

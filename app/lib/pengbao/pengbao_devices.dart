@@ -2,6 +2,31 @@ part of 'pengbao_service.dart';
 
 String _deviceName(Object? value) => value is String && value.trim().isNotEmpty ? value : throw _invalid;
 
+/// Session lists and message histories above this size are encoded/decoded on
+/// a background isolate; the encrypted storage call stays on the platform
+/// channel, so credentials and history keep the same storage and format.
+const _deviceCacheLargeBytes = 24 * 1024;
+
+Object? _decodeDeviceCacheJson(String raw) {
+  try {
+    return jsonDecode(raw);
+  } on FormatException {
+    return null;
+  }
+}
+
+Future<Object?> _parseDeviceCacheJson(String raw) async {
+  if (raw.length < _deviceCacheLargeBytes) return _decodeDeviceCacheJson(raw);
+  return Isolate.run(() => _decodeDeviceCacheJson(raw));
+}
+
+Future<String> _encodeDeviceCacheJson(Object? value) async {
+  if (pengbaoJsonBytesEstimate(value, cap: _deviceCacheLargeBytes) < _deviceCacheLargeBytes) {
+    return jsonEncode(value);
+  }
+  return Isolate.run(() => jsonEncode(value));
+}
+
 extension PengbaoDevices on PengbaoCloud {
   String get _last => 'pengbao.device.${Uri.parse(_server).host}.$account';
   static const _thisPhone = 'this-phone';
@@ -88,24 +113,20 @@ extension PengbaoDevices on PengbaoCloud {
     final raw = await _service._storage.read(key: _sessionsKey(deviceId));
     _check();
     if (raw == null) return const [];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      return [
-        for (final row in decoded)
-          if (row is Map) SessionSummary.fromJson(row),
-      ];
-    } on FormatException {
-      return const [];
-    }
+    final decoded = await _parseDeviceCacheJson(raw);
+    _check();
+    if (decoded is! List) return const [];
+    return [
+      for (final row in decoded)
+        if (row is Map) SessionSummary.fromJson(row),
+    ];
   }
 
   Future<void> cacheSessions(String deviceId, List<SessionSummary> rows) async {
     _check();
-    await _service._storage.write(
-      key: _sessionsKey(deviceId),
-      value: jsonEncode([for (final row in rows) _sessionJson(row)]),
-    );
+    final encoded = await _encodeDeviceCacheJson([for (final row in rows) _sessionJson(row)]);
+    _check();
+    await _service._storage.write(key: _sessionsKey(deviceId), value: encoded);
     _check();
   }
 
@@ -114,34 +135,41 @@ extension PengbaoDevices on PengbaoCloud {
     final raw = await _service._storage.read(key: _messageKey(deviceId, sessionId));
     _check();
     if (raw == null) return const [];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      return [
-        for (final row in decoded)
-          if (row is Map) Map<String, dynamic>.from(row),
-      ];
-    } on FormatException {
-      return const [];
-    }
+    final decoded = await _parseDeviceCacheJson(raw);
+    _check();
+    if (decoded is! List) return const [];
+    return [
+      for (final row in decoded)
+        if (row is Map) Map<String, dynamic>.from(row),
+    ];
   }
 
   Future<void> cacheMessages(String deviceId, String sessionId, List<CloudJson> messages) async {
     _check();
-    final indexRaw = await _service._storage.read(key: _messageIndexKey(deviceId));
-    _check();
-    final ids = <String>{};
-    if (indexRaw != null) {
-      try {
-        final decoded = jsonDecode(indexRaw);
-        if (decoded is List) ids.addAll(decoded.whereType<String>());
-      } on FormatException {
-        // A damaged index only loses cache cleanup; the messages themselves stay readable.
+    final indexKey = _messageIndexKey(deviceId);
+    var ids = _service._deviceMessageIndex[indexKey];
+    if (ids == null) {
+      ids = <String>{};
+      final indexRaw = await _service._storage.read(key: indexKey);
+      _check();
+      if (indexRaw != null) {
+        try {
+          final decoded = jsonDecode(indexRaw);
+          if (decoded is List) ids.addAll(decoded.whereType<String>());
+        } on FormatException {
+          // A damaged index only loses cache cleanup; the messages themselves stay readable.
+        }
       }
+      _service._deviceMessageIndex[indexKey] = ids;
     }
-    ids.add(sessionId);
-    await _service._storage.write(key: _messageKey(deviceId, sessionId), value: jsonEncode(messages));
-    await _service._storage.write(key: _messageIndexKey(deviceId), value: jsonEncode(ids.toList()));
+    final encoded = await _encodeDeviceCacheJson(messages);
+    _check();
+    final added = !ids.contains(sessionId);
+    await _service._storage.write(key: _messageKey(deviceId, sessionId), value: encoded);
+    if (added) {
+      await _service._storage.write(key: indexKey, value: jsonEncode([...ids, sessionId]));
+      ids.add(sessionId);
+    }
     _check();
   }
 
@@ -178,6 +206,7 @@ extension PengbaoDeviceCache on PengbaoService {
   }
 
   Future<void> _deleteAccountCache(String account) async {
+    _deviceMessageIndex.removeWhere((key, _) => key.startsWith('pengbao.desktop.$account.'));
     final devices = <String>{};
     final known = await _storage.read(key: 'pengbao.desktop.$account.known');
     if (known != null) {

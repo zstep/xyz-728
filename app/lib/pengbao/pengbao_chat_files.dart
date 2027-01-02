@@ -289,14 +289,194 @@ List<Map<String, dynamic>> pengbaoMessageAttachments(Map<String, dynamic> messag
   return out;
 }
 
+typedef PengbaoAttachmentBytes = ({Uint8List bytes, String? contentType});
+
+class _PengbaoAttachmentFlight {
+  final Completer<void> abort = Completer<void>();
+  final Completer<PengbaoAttachmentBytes> completer = Completer<PengbaoAttachmentBytes>();
+  int waiters = 0;
+  bool settled = false;
+}
+
+/// One consumer's claim on an attachment load. Releasing the last claim of a
+/// request that is still downloading aborts it and starts fresh next time.
+class PengbaoAttachmentLoad {
+  PengbaoAttachmentLoad._(this.future, this._release);
+
+  final Future<PengbaoAttachmentBytes> future;
+  final void Function() _release;
+  bool _released = false;
+
+  void release() {
+    if (_released) return;
+    _released = true;
+    _release();
+  }
+}
+
+/// Byte-bounded LRU of attachment bytes shared by chat image cards, the file
+/// preview and repeated opens of the same file. Entries larger than [maxBytes]
+/// are returned to their caller but never retained.
+class PengbaoAttachmentCache {
+  PengbaoAttachmentCache({this.maxBytes = 32 * 1024 * 1024, this.maxEntries = 48});
+
+  static final PengbaoAttachmentCache shared = PengbaoAttachmentCache();
+
+  final int maxBytes;
+  final int maxEntries;
+  final LinkedHashMap<String, PengbaoAttachmentBytes> _entries = LinkedHashMap<String, PengbaoAttachmentBytes>();
+  final Map<String, _PengbaoAttachmentFlight> _flights = {};
+  int _bytes = 0;
+
+  int get currentBytes => _bytes;
+  int get length => _entries.length;
+  int get pendingRequests => _flights.length;
+
+  PengbaoAttachmentBytes? peek(String key, {int? maxBytes}) {
+    final entry = _entries.remove(key);
+    if (entry == null) return null;
+    _entries[key] = entry;
+    if (maxBytes != null && entry.bytes.length > maxBytes) return null;
+    return entry;
+  }
+
+  void put(String key, PengbaoAttachmentBytes entry) {
+    final previous = _entries.remove(key);
+    if (previous != null) _bytes -= previous.bytes.length;
+    if (entry.bytes.length > maxBytes || maxEntries <= 0) return;
+    _entries[key] = entry;
+    _bytes += entry.bytes.length;
+    while (_entries.length > maxEntries || _bytes > maxBytes) {
+      final oldest = _entries.keys.first;
+      final dropped = _entries.remove(oldest)!;
+      _bytes -= dropped.bytes.length;
+    }
+  }
+
+  void evict(String key) {
+    final dropped = _entries.remove(key);
+    if (dropped != null) _bytes -= dropped.bytes.length;
+  }
+
+  void clear() {
+    _entries.clear();
+    _bytes = 0;
+  }
+
+  /// Joins an in-flight download for [key] or starts one. The caller must
+  /// [PengbaoAttachmentLoad.release] when its widget goes away.
+  PengbaoAttachmentLoad acquire(
+    String key,
+    Future<PengbaoAttachmentBytes> Function(Future<void> abort) fetch, {
+    int? maxBytes,
+  }) {
+    final cached = peek(key, maxBytes: maxBytes);
+    if (cached != null) return PengbaoAttachmentLoad._(Future.value(cached), () {});
+    var flight = _flights[key];
+    if (flight == null) {
+      final started = flight = _PengbaoAttachmentFlight();
+      _flights[key] = started;
+      Future.sync(() => fetch(started.abort.future)).then(
+        (value) {
+          started.settled = true;
+          if (identical(_flights[key], started)) _flights.remove(key);
+          if (started.waiters > 0) put(key, value);
+          if (!started.completer.isCompleted) started.completer.complete(value);
+        },
+        onError: (Object error, StackTrace stack) {
+          started.settled = true;
+          if (identical(_flights[key], started)) _flights.remove(key);
+          if (!started.completer.isCompleted) started.completer.completeError(error, stack);
+        },
+      );
+    }
+    final target = flight;
+    target.waiters++;
+    return PengbaoAttachmentLoad._(target.completer.future, () {
+      if (target.settled) return;
+      target.waiters--;
+      if (target.waiters > 0) return;
+      if (identical(_flights[key], target)) _flights.remove(key);
+      if (!target.abort.isCompleted) target.abort.complete();
+    });
+  }
+
+  /// Loads through [acquire] and releases the claim once the value arrives.
+  Future<PengbaoAttachmentBytes> load(
+    String key,
+    Future<PengbaoAttachmentBytes> Function(Future<void> abort) fetch, {
+    int? maxBytes,
+  }) async {
+    final handle = acquire(key, fetch, maxBytes: maxBytes);
+    try {
+      return await handle.future;
+    } finally {
+      handle.release();
+    }
+  }
+}
+
 extension PengbaoChatFileFetch on PengbaoCloud {
-  /// Raw bytes of one chat attachment, wherever the message kept them:
-  /// inline text, a data URL, base64, or `/api/v1/files/<id>/content`.
-  Future<({Uint8List bytes, String? contentType})> attachmentContent(
+  /// Cache key for one attachment of this account, stable across the chat
+  /// card, the full preview and repeated opens.
+  String? attachmentCacheKey(Map<String, dynamic> file) {
+    final prefix = '${identityHashCode(this)}:$account:';
+    final id = pengbaoFileIdOf(file);
+    if (id != null) return '${prefix}file:$id';
+    final dataUrl = _pengbaoDataUrl(file);
+    if (dataUrl != null) return '${prefix}data:${dataUrl.length}:${dataUrl.hashCode}';
+    final rawBase64 = _pengbaoRawBase64(file);
+    if (rawBase64 != null) return '${prefix}b64:${rawBase64.length}:${rawBase64.hashCode}';
+    final text = _pengbaoInlineText(file);
+    if (text != null) return '${prefix}text:${text.length}:${text.hashCode}';
+    return null;
+  }
+
+  /// Starts (or joins) the cached load of one attachment, aborting the
+  /// download when the last consumer releases it.
+  PengbaoAttachmentLoad loadAttachment(
     Map<String, dynamic> file, {
     int maxBytes = maxPengbaoFileBytes,
+  }) {
+    _check();
+    final key = attachmentCacheKey(file);
+    if (key == null) throw const PengbaoFailure('该附件缺少文件地址，无法打开');
+    return PengbaoAttachmentCache.shared.acquire(
+      key,
+      (abort) => _attachmentBytes(file, maxBytes: maxBytes, abort: abort),
+      maxBytes: maxBytes,
+    );
+  }
+
+  /// Raw bytes of one chat attachment, wherever the message kept them:
+  /// inline text, a data URL, base64, or `/api/v1/files/<id>/content`.
+  Future<PengbaoAttachmentBytes> attachmentContent(
+    Map<String, dynamic> file, {
+    int maxBytes = maxPengbaoFileBytes,
+    Future<void>? abort,
   }) async {
     _check();
+    final key = attachmentCacheKey(file);
+    if (key == null) throw const PengbaoFailure('该附件缺少文件地址，无法打开');
+    if (abort == null) {
+      return PengbaoAttachmentCache.shared.load(
+        key,
+        (trigger) => _attachmentBytes(file, maxBytes: maxBytes, abort: trigger),
+        maxBytes: maxBytes,
+      );
+    }
+    final cached = PengbaoAttachmentCache.shared.peek(key, maxBytes: maxBytes);
+    if (cached != null) return cached;
+    final result = await _attachmentBytes(file, maxBytes: maxBytes, abort: abort);
+    PengbaoAttachmentCache.shared.put(key, result);
+    return result;
+  }
+
+  Future<PengbaoAttachmentBytes> _attachmentBytes(
+    Map<String, dynamic> file, {
+    required int maxBytes,
+    Future<void>? abort,
+  }) async {
     final text = _pengbaoInlineText(file);
     if (text != null) {
       return (
@@ -318,18 +498,41 @@ extension PengbaoChatFileFetch on PengbaoCloud {
     }
     final id = pengbaoFileIdOf(file);
     if (id == null) throw const PengbaoFailure('该附件缺少文件地址，无法打开');
-    return fileContent(id, maxBytes: maxBytes);
+    final safe = _id(id);
+    return _fileBytes(safe, maxBytes: maxBytes, abort: abort);
   }
 
   /// Content of one Pengbao upload (`/api/v1/files/<id>/content`).
-  Future<({Uint8List bytes, String? contentType})> fileContent(
+  Future<PengbaoAttachmentBytes> fileContent(
     String id, {
     int maxBytes = maxPengbaoFileBytes,
+    Future<void>? abort,
   }) async {
     _check();
     final safe = _id(id);
+    final key = '${identityHashCode(this)}:$account:file:$safe';
+    if (abort == null) {
+      return PengbaoAttachmentCache.shared.load(
+        key,
+        (trigger) => _fileBytes(safe, maxBytes: maxBytes, abort: trigger),
+        maxBytes: maxBytes,
+      );
+    }
+    final cached = PengbaoAttachmentCache.shared.peek(key, maxBytes: maxBytes);
+    if (cached != null) return cached;
+    final result = await _fileBytes(safe, maxBytes: maxBytes, abort: abort);
+    PengbaoAttachmentCache.shared.put(key, result);
+    return result;
+  }
+
+  Future<PengbaoAttachmentBytes> _fileBytes(
+    String safe, {
+    required int maxBytes,
+    Future<void>? abort,
+  }) async {
+    _check();
     final response = await _service._authorized(
-      () => http.AbortableRequest('GET', Uri.parse('$_server/api/v1/files/$safe/content')),
+      () => http.AbortableRequest('GET', Uri.parse('$_server/api/v1/files/$safe/content'), abortTrigger: abort),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final status = response.statusCode;

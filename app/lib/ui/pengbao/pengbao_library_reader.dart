@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
@@ -16,6 +15,13 @@ import '../../state/artifacts.dart' show FilesChannel;
 import '../../state/sheet_files.dart';
 import '../chat/dsh_ui/dsh_ui_app_session.dart' show dshAppWebViewSupported;
 import '../files/table_view.dart';
+
+/// Payloads above this size are parsed/decoded on a background isolate.
+const _isolateParseThreshold = 16 * 1024;
+
+/// Characters rendered in the plain-text preview; larger logs stay off the
+/// widget tree until opened in the system app.
+const _maxPreviewTextChars = 200 * 1024;
 
 const _imageExts = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'avif', 'svg'};
 
@@ -109,18 +115,44 @@ Future<void> openLibraryFile(LibraryItem item, LibraryRaw raw) {
   return openPengbaoFileBytes(name: name, contentType: raw.contentType, bytes: raw.bytes);
 }
 
-Widget _text(String value) => SingleChildScrollView(
-  padding: const EdgeInsets.all(20),
-  child: SelectableText(value, style: const TextStyle(height: 1.6)),
-);
+Widget _text(String value) {
+  final truncated = value.length > _maxPreviewTextChars;
+  final shown = truncated ? value.substring(0, _maxPreviewTextChars) : value;
+  return SingleChildScrollView(
+    padding: const EdgeInsets.all(20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (truncated)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text('仅显示前 ${_maxPreviewTextChars ~/ 1024} KB，完整内容请用系统默认程序打开'),
+          ),
+        SelectableText(shown, style: const TextStyle(height: 1.6)),
+      ],
+    ),
+  );
+}
 
-Future<Widget> _web(String source) async {
+class _HtmlParts {
+  const _HtmlParts(this.head, this.body, this.fallback);
+
+  final String head;
+  final String body;
+  final String fallback;
+}
+
+_HtmlParts _parseHtml(String source) {
   final tree = html.parse(source);
   for (final node in tree.querySelectorAll('script,iframe,frame,object,embed,base,meta,link,form')) {
     node.remove();
   }
-  final fallback = tree.body?.text ?? '';
-  if (!dshAppWebViewSupported) return _text(fallback);
+  return _HtmlParts(tree.head?.innerHtml ?? '', tree.body?.innerHtml ?? '', tree.body?.text ?? '');
+}
+
+Future<Widget> _web(String source) async {
+  final parts = source.length > _isolateParseThreshold ? await compute(_parseHtml, source) : _parseHtml(source);
+  if (!dshAppWebViewSupported) return _text(parts.fallback);
   // Never give a generated page the platform origin, cookies, a JS bridge
   // or network access. Live dashboards stay on the authenticated gateway.
   try {
@@ -137,10 +169,91 @@ Future<Widget> _web(String source) async {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{overflow-wrap:anywhere;padding:12px}img{max-width:100%}pre{white-space:pre-wrap}</style>
-${tree.head?.innerHtml ?? ''}${tree.body?.innerHtml ?? ''}''');
+${parts.head}${parts.body}''');
     return WebViewWidget(key: const ValueKey('library-preview-web'), controller: controller);
   } catch (_) {
-    return _text(fallback);
+    return _text(parts.fallback);
+  }
+}
+
+/// Cheap image header check so preview can reject corrupt payloads without
+/// decoding the full image once only to decode it again for display.
+bool _looksLikeImageBytes(Uint8List bytes) {
+  if (bytes.length < 4) return false;
+  // PNG
+  if (bytes.length >= 8 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47 &&
+      bytes[4] == 0x0D &&
+      bytes[5] == 0x0A &&
+      bytes[6] == 0x1A &&
+      bytes[7] == 0x0A) {
+    return true;
+  }
+  // JPEG
+  if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return true;
+  // GIF87a / GIF89a
+  if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38) return true;
+  // BMP
+  if (bytes[0] == 0x42 && bytes[1] == 0x4D) return true;
+  // TIFF (II*\0 / MM\0*)
+  if ((bytes[0] == 0x49 && bytes[1] == 0x49 && bytes[2] == 0x2A && bytes[3] == 0x00) ||
+      (bytes[0] == 0x4D && bytes[1] == 0x4D && bytes[2] == 0x00 && bytes[3] == 0x2A)) {
+    return true;
+  }
+  // WebP: RIFF....WEBP
+  if (bytes.length >= 12 &&
+      bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    return true;
+  }
+  // HEIC/AVIF/other ISO-BMFF: box size + 'ftyp'
+  if (bytes.length >= 12 &&
+      bytes[4] == 0x66 &&
+      bytes[5] == 0x74 &&
+      bytes[6] == 0x79 &&
+      bytes[7] == 0x70) {
+    return true;
+  }
+  return false;
+}
+
+/// Image preview decoded once at the viewport's physical size. Zooming past
+/// that uses the same raster instead of keeping a full 12 MP bitmap in memory.
+class _ImagePreview extends StatelessWidget {
+  const _ImagePreview({required this.bytes});
+
+  final Uint8List bytes;
+
+  @override
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        final width = size.width.isFinite && size.width > 0 ? (size.width * dpr).round().clamp(1, 4096) : 1440;
+        final height = size.height.isFinite && size.height > 0 ? (size.height * dpr).round().clamp(1, 4096) : 1440;
+        final provider = ResizeImage(MemoryImage(bytes), width: width, height: height, policy: ResizeImagePolicy.fit);
+        return InteractiveViewer(
+          maxScale: 8,
+          child: Center(
+            child: Image(
+              image: provider,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const Center(child: Text('文件内容无法解析，可能已损坏')),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -229,21 +342,9 @@ Future<Widget?> readPengbaoFile(
   if (image) {
     // SVG needs a vector renderer; the system app is the honest fallback.
     if (ext == 'svg' || mime.contains('svg')) return null;
-    try {
-      final codec = await ui.instantiateImageCodec(bytes);
-      try {
-        final frame = await codec.getNextFrame();
-        frame.image.dispose();
-      } finally {
-        codec.dispose();
-      }
-    } on Object {
-      throw const SheetFormatException('invalid image');
-    }
-    return InteractiveViewer(
-      maxScale: 8,
-      child: Center(child: Image.memory(bytes, fit: BoxFit.contain)),
-    );
+    // Validate the header cheaply; the widget decodes once at display size.
+    if (!_looksLikeImageBytes(bytes)) throw const SheetFormatException('invalid image');
+    return _ImagePreview(bytes: bytes);
   }
   if (kind == 'webpage' || _looksLikeHtmlBytes(bytes, ext, mime)) {
     return _web(utf8.decode(bytes, allowMalformed: true));
@@ -264,13 +365,20 @@ Future<Widget?> readPengbaoFile(
     return _Sheets(sheets: sheets);
   }
   if (ext == 'csv' || ext == 'tsv') {
-    final grid = parseDelimited(decodeTableText(bytes), delimiter: ext == 'csv' ? ',' : '\t');
+    final delimiter = ext == 'csv' ? ',' : '\t';
+    final grid = await compute(
+      (Uint8List value) => parseDelimited(decodeTableText(value), delimiter: delimiter),
+      bytes,
+    );
     return _Sheets(sheets: [grid]);
   }
   // Legacy binary Office files (.doc/.xls/.ppt) need the system app.
   if (const {'xls', 'doc', 'ppt'}.contains(ext)) return null;
   if (mime.startsWith('text/') || mime == 'application/json' || _textExts.contains(ext)) {
-    return _text(decodeTableText(bytes));
+    final text = bytes.length > _isolateParseThreshold
+        ? await compute(decodeTableText, bytes)
+        : decodeTableText(bytes);
+    return _text(text);
   }
   return null;
 }
@@ -366,31 +474,53 @@ class _Pdf extends StatefulWidget {
 
 class _PdfState extends State<_Pdf> {
   int _index = 0;
+  final Map<int, Future<Uint8List>> _pages = {};
+
+  Future<Uint8List> _page(int index) =>
+      _pages[index] ??= index == 0
+          ? SynchronousFuture(widget.first)
+          : const FilesChannel().pdfPage(widget.file.path, index, 1440);
+
+  void _prefetch(int index) {
+    if (index < 0 || index >= widget.count || _pages.containsKey(index)) return;
+    _pages[index] = const FilesChannel().pdfPage(widget.file.path, index, 1440);
+  }
+
   @override
   void dispose() {
+    _pages.clear();
     const FilesChannel().pdfClose().whenComplete(() => widget.file.parent.delete(recursive: true));
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Expanded(
-        child: PageView.builder(
-          key: const ValueKey('library-preview-pdf'),
-          itemCount: widget.count,
-          onPageChanged: (value) => setState(() => _index = value),
-          itemBuilder: (_, i) => FutureBuilder<Uint8List>(
-            future: i == 0 ? SynchronousFuture(widget.first) : const FilesChannel().pdfPage(widget.file.path, i, 1440),
-            builder: (_, snapshot) => snapshot.hasError
-                ? const Center(child: Text('无法读取此页'))
-                : !snapshot.hasData
-                ? const Center(child: CircularProgressIndicator())
-                : InteractiveViewer(maxScale: 5, child: Image.memory(snapshot.requireData, fit: BoxFit.contain)),
+  Widget build(BuildContext context) {
+    final width = (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 1440);
+    return Column(
+      children: [
+        Expanded(
+          child: PageView.builder(
+            key: const ValueKey('library-preview-pdf'),
+            itemCount: widget.count,
+            onPageChanged: (value) {
+              setState(() => _index = value);
+              _prefetch(value + 1);
+            },
+            itemBuilder: (_, i) => FutureBuilder<Uint8List>(
+              future: _page(i),
+              builder: (_, snapshot) => snapshot.hasError
+                  ? const Center(child: Text('无法读取此页'))
+                  : !snapshot.hasData
+                  ? const Center(child: CircularProgressIndicator())
+                  : InteractiveViewer(
+                      maxScale: 5,
+                      child: Image.memory(snapshot.requireData, fit: BoxFit.contain, cacheWidth: width),
+                    ),
+            ),
           ),
         ),
-      ),
-      Padding(padding: const EdgeInsets.all(10), child: Text('${_index + 1} / ${widget.count}')),
-    ],
-  );
+        Padding(padding: const EdgeInsets.all(10), child: Text('${_index + 1} / ${widget.count}')),
+      ],
+    );
+  }
 }

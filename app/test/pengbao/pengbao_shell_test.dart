@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 import 'mobile_harness.dart';
 
@@ -300,6 +301,118 @@ void main() {
       cache.saveDraft('alice', 'conv$i', 'draft $i');
     }
     expect(cache.memoryEntries, lessThanOrEqualTo(3));
+  });
+
+  test('chat cache memory LRU is byte bounded and evicted rows stay readable', () async {
+    final dir = Directory.systemTemp.createTempSync('pengbao-cache-bytes-');
+    addTearDown(() {
+      PengbaoChatCache.closeInstance();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final cache = await PengbaoChatCache.openForTest(directory: dir.path, maxEntries: 100, maxBytes: 1200);
+    final slice = 'x' * 700;
+    for (var i = 0; i < 5; i++) {
+      cache.saveDraft('alice', 'c$i', slice);
+    }
+    expect(cache.memoryEntries, 1);
+    expect(cache.memoryBytes, lessThanOrEqualTo(1200));
+    // SQLite still has every row after memory eviction.
+    expect(cache.draft('alice', 'c0'), slice);
+    expect(cache.draft('alice', 'c4'), slice);
+    expect(cache.memoryBytes, lessThanOrEqualTo(1200));
+    // A single row larger than the byte budget never enters memory.
+    cache.saveDraft('alice', 'huge', 'y' * 5000);
+    expect(cache.draft('alice', 'huge'), 'y' * 5000);
+    expect(cache.memoryBytes, lessThanOrEqualTo(1200));
+  });
+
+  test('chat cache writes large payloads off the main isolate and keeps format compatibility', () async {
+    final dir = Directory.systemTemp.createTempSync('pengbao-cache-large-');
+    addTearDown(() {
+      PengbaoChatCache.closeInstance();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    var cache = await PengbaoChatCache.openForTest(
+      directory: dir.path,
+      maxEntries: 10,
+      maxBytes: 16 * 1024 * 1024,
+    );
+    final big = <String, dynamic>{
+      'id': 'big',
+      'user_id': 'first',
+      'title': '大历史',
+      'updated_at': 2,
+      'chat': {
+        'models': ['m'],
+        'history': {
+          'messages': {
+            'u1': {'id': 'u1', 'role': 'user', 'content': '长问题 ' * 4000, 'childrenIds': ['a1']},
+            'a1': {
+              'id': 'a1',
+              'parentId': 'u1',
+              'role': 'assistant',
+              'content': '长回答 ' * 4000,
+              'done': true,
+            },
+          },
+          'currentId': 'a1',
+        },
+      },
+    };
+    expect(pengbaoJsonBytesEstimate(big), greaterThan(PengbaoChatCache.largeWriteThreshold));
+    cache.saveChat('first', 'big', big);
+    expect(cache.chat('first', 'big')!.path.last['content'], '长回答 ' * 4000);
+    await cache.flush();
+    PengbaoChatCache.closeInstance();
+    cache = await PengbaoChatCache.openForTest(directory: dir.path, maxEntries: 10, maxBytes: 16 * 1024 * 1024);
+    final loaded = cache.chat('first', 'big');
+    expect(loaded, isNotNull);
+    expect(loaded!.path.last['content'], '长回答 ' * 4000);
+    expect(cache.chats('first').map((chat) => chat.id), contains('big'));
+    expect(cache.chats('first').single.revision, isNotEmpty);
+
+    // A large write cleared before flush never comes back after restart.
+    final gone = {...big, 'id': 'gone', 'title': '已清除'};
+    cache.saveChat('first', 'gone', gone);
+    cache.clearAccount('first');
+    await cache.flush();
+    PengbaoChatCache.closeInstance();
+    cache = await PengbaoChatCache.openForTest(directory: dir.path);
+    expect(cache.chat('first', 'gone'), isNull);
+    expect(cache.chat('first', 'big'), isNull);
+  });
+
+  test('chat cache reads rows written in the legacy schema format', () async {
+    final dir = Directory.systemTemp.createTempSync('pengbao-cache-legacy-');
+    addTearDown(() {
+      PengbaoChatCache.closeInstance();
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final legacy = sqlite3.open('${dir.path}/chat_cache.sqlite3');
+    legacy.execute('''
+      CREATE TABLE cache (
+        account TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (account, kind, key)
+      )
+    ''');
+    void insert(String kind, String key, String value) => legacy.execute(
+      'INSERT INTO cache (account, kind, key, value, updated_at) VALUES (?, ?, ?, ?, ?)',
+      ['legacy', kind, key, value, 1],
+    );
+    insert('chat', 'c1', jsonEncode({..._chatRaw('legacy answer'), 'id': 'c1'}));
+    insert('titles', 'list', jsonEncode([{'id': 'c1', 'title': 'Cached chat'}]));
+    insert('draft', 'c1', 'legacy draft');
+    legacy.close();
+
+    final cache = await PengbaoChatCache.openForTest(directory: dir.path);
+    expect(cache.titles('legacy')!.single.title, 'Cached chat');
+    expect(cache.chat('legacy', 'c1')!.path.last['content'], 'legacy answer');
+    expect(cache.chats('legacy').single.id, 'c1');
+    expect(cache.draft('legacy', 'c1'), 'legacy draft');
   });
 
   testWidgets('three tabs keep drafts and do not reconnect on switch', (tester) async {

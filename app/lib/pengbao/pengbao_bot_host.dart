@@ -194,8 +194,14 @@ class PengbaoBotHost extends ChangeNotifier {
   String? _activeSessionId;
   List<DsBotItem> _items = const [];
   Object? _cursor;
-  final Map<String, String> _streamAttempts = {};
+  final Map<String, StringBuffer> _streamAttempts = {};
   final ValueNotifier<String> _streamingText = ValueNotifier('');
+
+  /// Chunks are buffered and published at most once per frame (32 ms) so a
+  /// fast Bot stream does not cascade a rebuild for every delta.
+  static const streamBatch = Duration(milliseconds: 32);
+  Timer? _streamTimer;
+  int? _persistedRevision;
   bool _loadingChat = false;
   bool _loadingOlder = false;
   bool _sending = false;
@@ -268,8 +274,30 @@ class PengbaoBotHost extends ChangeNotifier {
   bool get streaming => _streamAttempts.isNotEmpty;
 
   void _syncStreamingText() {
-    final next = _streamAttempts.values.where((part) => part.isNotEmpty).join('\n\n');
+    final next = _streamAttempts.values
+        .map((part) => part.toString())
+        .where((part) => part.isNotEmpty)
+        .join('\n\n');
     if (_streamingText.value != next) _streamingText.value = next;
+  }
+
+  void _scheduleStreamSync() {
+    if (_disposed) return;
+    _streamTimer ??= Timer(streamBatch, () {
+      _streamTimer = null;
+      if (!_disposed) _syncStreamingText();
+    });
+  }
+
+  void _cancelStreamSync() {
+    _streamTimer?.cancel();
+    _streamTimer = null;
+  }
+
+  void _resetStreamAttempts() {
+    _cancelStreamSync();
+    _streamAttempts.clear();
+    _syncStreamingText();
   }
 
   DsBotQuestion? get activeQuestion {
@@ -293,6 +321,7 @@ class PengbaoBotHost extends ChangeNotifier {
       _deviceName = device['name'] is String ? device['name'] as String : null;
       final state = cache.desktopBot(_acct, 'state:$_deviceId');
       if (state != null) {
+        _persistedRevision = state['revision'] is num ? (state['revision'] as num).toInt() : null;
         _applyState(state);
         final tasks = cache.desktopBot(_acct, 'tasks:$_deviceId');
         final rows = tasks?['items'];
@@ -315,6 +344,13 @@ class PengbaoBotHost extends ChangeNotifier {
   void _persistState(CloudJson raw) {
     final id = _deviceId;
     if (id == null) return;
+    final unchanged = raw['unchanged'] == true;
+    final revision = raw['revision'];
+    if (!unchanged && revision is num) {
+      final value = revision.toInt();
+      if (value == _persistedRevision) return;
+      _persistedRevision = value;
+    }
     final cache = _cache;
     cache?.saveDesktopBot(_acct, 'state:$id', raw);
     cache?.saveDesktopBot(_acct, 'tasks:$id', {
@@ -401,9 +437,9 @@ class PengbaoBotHost extends ChangeNotifier {
     _sending = false;
     _loadingChat = false;
     _loadingOlder = false;
-    _streamAttempts.clear();
+    _resetStreamAttempts();
     _deliveredRequests.clear();
-    _syncStreamingText();
+    _persistedRevision = null;
     _team = null;
     _live = const DsBotLive();
     _stateRaw = null;
@@ -421,6 +457,7 @@ class PengbaoBotHost extends ChangeNotifier {
       final cache = _cache;
       final state = cache?.desktopBot(_acct, 'state:${device.id}');
       if (state != null) {
+        _persistedRevision = state['revision'] is num ? (state['revision'] as num).toInt() : null;
         _applyState(state);
         final tasks = cache?.desktopBot(_acct, 'tasks:${device.id}');
         final rows = tasks?['items'];
@@ -507,8 +544,7 @@ class PengbaoBotHost extends ChangeNotifier {
     _problem = null;
     _actionError = null;
     _feedConnected = false;
-    _streamAttempts.clear();
-    _syncStreamingText();
+    _resetStreamAttempts();
     _sending = false;
     _loadingChat = false;
     _loadingOlder = false;
@@ -635,8 +671,7 @@ class PengbaoBotHost extends ChangeNotifier {
     switch (event) {
       case DsBotFeedHello():
         _feedConnected = true;
-        _streamAttempts.clear();
-        _syncStreamingText();
+        _resetStreamAttempts();
         _scheduleStateRefresh();
       case DsBotFeedRevision():
         _scheduleStateRefresh();
@@ -711,16 +746,23 @@ class PengbaoBotHost extends ChangeNotifier {
     final attempt = event.attemptId.isEmpty ? 'default' : event.attemptId;
     final wasStreaming = streaming;
     if (event.phase == 'start') {
-      _streamAttempts[attempt] = '';
+      _streamAttempts[attempt] = StringBuffer();
     } else if (event.phase == 'end') {
       _streamAttempts.remove(attempt);
     } else if (event.text != null) {
-      _streamAttempts[attempt] = (_streamAttempts[attempt] ?? '') + event.text!;
+      (_streamAttempts[attempt] ??= StringBuffer()).write(event.text!);
     } else {
       return;
     }
-    _syncStreamingText();
-    if (wasStreaming != streaming) notifyListeners();
+    if (wasStreaming != streaming || event.phase == 'end' || event.phase == 'start') {
+      // Start/end are rare boundaries: publish them at once so the stop
+      // control and the settled bubble do not wait a frame.
+      _cancelStreamSync();
+      _syncStreamingText();
+      if (wasStreaming != streaming) notifyListeners();
+      return;
+    }
+    _scheduleStreamSync();
   }
 
   Future<void> _refreshAvatars(int gen) async {
@@ -771,8 +813,7 @@ class PengbaoBotHost extends ChangeNotifier {
     _activeRoomId = null;
     _activeSessionId = _team?.bot(botId)?.sessionId ?? botId;
     _actionError = null;
-    _streamAttempts.clear();
-    _syncStreamingText();
+    _resetStreamAttempts();
     _loadCachedActive();
     notifyListeners();
     if (ready) await _refreshChat(_gen);
@@ -783,8 +824,7 @@ class PengbaoBotHost extends ChangeNotifier {
     _activeBotId = null;
     _activeSessionId = roomId;
     _actionError = null;
-    _streamAttempts.clear();
-    _syncStreamingText();
+    _resetStreamAttempts();
     _loadCachedActive();
     notifyListeners();
     if (ready) await _refreshChat(_gen);
@@ -1149,6 +1189,7 @@ class PengbaoBotHost extends ChangeNotifier {
     computer.removeListener(_onComputer);
     _stateDebounce?.cancel();
     _stateDebounce = null;
+    _cancelStreamSync();
     unawaited(_closeFeed());
     _api = null;
     _client = null;
